@@ -81,6 +81,14 @@ class ClaudeEventTest(unittest.TestCase):
         claude.prune(self.store, now=claude.STALE_SECONDS + 1)
         self.assertNotIn("s1", self.store.data["sessions"])
 
+    def test_agents_stay_watched_while_a_background_agent_runs(self) -> None:
+        late = claude.AGENTS_AFTER_DONE + 60
+        session = {"transcript": "/t.jsonl", "status": "done", "since": 0,
+                   "agents": [{"running": False}, {"running": True}]}
+        self.assertTrue(claude._wants_agents(session, late))
+        session["agents"][1]["running"] = False
+        self.assertFalse(claude._wants_agents(session, late))
+
     def test_prune_removes_session_whose_claude_process_is_gone(self) -> None:
         claude.handle_event(self.store, event("Stop", claude_pid=4242), now=0)
         claude.prune(self.store, now=60, alive=lambda pid: pid == 4242)

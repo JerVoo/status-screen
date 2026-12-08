@@ -184,6 +184,18 @@ class OverviewTest(unittest.TestCase):
         self.assertEqual(ov["p"], ["5/5", "groen vandaag", screen.GREEN])
         self.assertEqual((ov["mood"], ov["ti"], ov["su"]), ("working", "Druk aan het werk", "1 sessie · 1 agents bezig"))
 
+    def test_background_agent_keeps_a_finished_session_busy(self) -> None:
+        state = state_with(WORKTIME)
+        agents = [{"name": "hoofdagent", "running": False, "model": "Opus 5.5", "tokens": 1000},
+                  {"name": "general-purpose", "running": True, "model": "Opus 5.5", "tokens": 500}]
+        state["sessions"]["a"] = session("done", WORKTIME - 600, agents=agents)
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        self.assertEqual((frame["ov"]["ti"], frame["ss"]["r"][0][2]), ("Druk aan het werk", "BEZIG"))
+        state["sessions"]["a"]["since"] = WORKTIME - 5  # turn just ended, agent still running: no "klaar"
+        self.assertNotEqual(screen.build_frame(state, CFG, WORKTIME)["s"], "alert")
+        agents[1]["running"] = False
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["ov"]["ti"], "Alles rustig")
+
     def test_waiting_beats_working_in_bliep_tile(self) -> None:
         state = state_with(WORKTIME)
         state["sessions"]["a"] = session("working", 0)

@@ -207,6 +207,8 @@ def _wants_agents(session: dict, now: float) -> bool:
         return False
     if session.get("status") in ("working", "waiting") or "agents" not in session:
         return True
+    if any(agent.get("running") for agent in session["agents"][1:]):
+        return True  # a background agent outlives the main agent's turn: keep watching until it finishes
     return now - session.get("since", 0) < AGENTS_AFTER_DONE
 
 

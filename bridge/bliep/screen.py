@@ -154,11 +154,21 @@ def _joined(*parts: object) -> str:
     return " · ".join(str(p) for p in parts if p)
 
 
+def session_status(session: dict) -> str:
+    """The session's status, but 'working' while a subagent still runs after the main agent's turn ended."""
+    status = session.get("status", "")
+    agents_running = any(agent.get("running") for agent in (session.get("agents") or [])[1:])
+    if status != "waiting" and agents_running:
+        return "working"
+    return status
+
+
 def _counts(sessions: dict) -> dict[str, int]:
     counts = {"working": 0, "waiting": 0, "done": 0}
     for session in sessions.values():
-        if session.get("status") in counts:
-            counts[session["status"]] += 1
+        status = session_status(session)
+        if status in counts:
+            counts[status] += 1
     return counts
 
 
@@ -241,7 +251,8 @@ def _claude_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
             continue
         if session.get("status") == "waiting":
             waiting.append((session, event_id))
-        if session.get("status") == "done" and now - session.get("since", 0) < DONE_DISMISS:
+        # Not done while a background agent runs: the turn still waits for it.
+        if session_status(session) == "done" and now - session.get("since", 0) < DONE_DISMISS:
             done.append((session, event_id))
     result = []
     if waiting:
@@ -371,13 +382,13 @@ def _agent_rows(session: dict) -> list[list]:
 
 
 def _sessions_block(state: dict, cfg: dict) -> dict:
-    sessions = sorted((s for s in state["sessions"].values() if s.get("status") in SESSION_ORDER),
-                      key=lambda s: (SESSION_ORDER.index(s["status"]), -s.get("since", 0)))
+    sessions = sorted((s for s in state["sessions"].values() if session_status(s) in SESSION_ORDER),
+                      key=lambda s: (SESSION_ORDER.index(session_status(s)), -s.get("since", 0)))
     agents = [a for s in sessions for a in (s.get("agents") or [])]
     total = sum(int(a.get("tokens") or 0) for a in agents)
     rows = []
     for session in sessions[:SESSIONS_MAX]:
-        badge, color = SESSION_BADGE[session["status"]]
+        badge, color = SESSION_BADGE[session_status(session)]
         rows.append([shorten(session_client(session, cfg), 16), shorten(session_title(session), 26), badge, color,
                      _agent_rows(session)])
     running = sum(1 for a in agents if a.get("running"))
