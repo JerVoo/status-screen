@@ -1,0 +1,93 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from bliep import claude  # noqa: E402
+from bliep.store import Store  # noqa: E402
+
+
+def event(name: str, **extra) -> dict:
+    return {"hook_event_name": name, "session_id": "s1", "cwd": "/home/me/work/api-refactor", **extra}
+
+
+class ClaudeEventTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "state.json")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def session(self) -> dict:
+        return self.store.data["sessions"]["s1"]
+
+    def test_lifecycle(self) -> None:
+        claude.handle_event(self.store, event("UserPromptSubmit"), now=100)
+        self.assertEqual(self.session()["status"], "working")
+        self.assertEqual(self.session()["project"], "api-refactor")
+        claude.handle_event(self.store, event("Notification", notification_type="permission_prompt",
+                                              message="Claude needs your permission to use Bash"), now=110)
+        self.assertEqual(self.session()["status"], "waiting")
+        self.assertEqual(self.session()["detail"], "wil een commando uitvoeren")
+        claude.handle_event(self.store, event("PostToolUse", tool_name="Edit", tool_input={"file_path": "/a.py"}), now=120)
+        self.assertEqual(self.session()["status"], "working")
+        self.assertEqual(self.session()["files"], ["/a.py"])
+        claude.handle_event(self.store, event("Stop"), now=130)
+        self.assertEqual(self.session()["status"], "done")
+        self.assertEqual(self.session()["since"], 130)
+        claude.handle_event(self.store, event("SessionEnd"), now=140)
+        self.assertNotIn("s1", self.store.data["sessions"])
+
+    def test_project_dir_wins_over_cwd(self) -> None:
+        claude.handle_event(self.store, event("UserPromptSubmit", project_dir="/home/me/work/shop"), now=100)
+        self.assertEqual(self.session()["project"], "shop")
+
+    def test_magento2_folder_gets_client_name(self) -> None:
+        self.assertEqual(claude.project_name("/home/me/workspace/acme/magento2"), "acme/magento2")
+        self.assertEqual(claude.project_name("/home/me/workspace/werkdisplay/"), "werkdisplay")
+        self.assertEqual(claude.project_name(""), "claude")
+
+    def test_statusline_sets_session_name(self) -> None:
+        claude.handle_event(self.store, event("UserPromptSubmit"), now=100)
+        claude.handle_usage(self.store, {"session_id": "s1", "session_name": "Fix checkout"})
+        self.assertEqual(self.session()["name"], "Fix checkout")
+        claude.handle_usage(self.store, {"session_id": "s1", "context_window": {
+            "total_input_tokens": 83000, "total_output_tokens": 1200, "used_percentage": 42.4}})
+        self.assertEqual(self.session()["context"], {"tokens": 84200, "pct": 42})
+        claude.handle_usage(self.store, {"session_id": "unknown", "session_name": "Other"})
+        self.assertNotIn("unknown", self.store.data["sessions"])
+
+    def test_idle_prompt_does_not_turn_done_into_waiting(self) -> None:
+        claude.handle_event(self.store, event("Stop"), now=100)
+        claude.handle_event(self.store, event("Notification", notification_type="idle_prompt"), now=200)
+        self.assertEqual(self.session()["status"], "done")
+
+    def test_subagent_events_are_ignored(self) -> None:
+        claude.handle_event(self.store, event("Stop", agent_id="x"), now=100)
+        self.assertNotIn("s1", self.store.data["sessions"])
+
+    def test_usage_keeps_last_known_window(self) -> None:
+        claude.handle_usage(self.store, {"rate_limits": {"five_hour": {"used_percentage": 86.4, "resets_at": 5}}})
+        claude.handle_usage(self.store, {"rate_limits": {"seven_day": {"used_percentage": 41, "resets_at": 9}}})
+        usage = self.store.data["usage"]
+        self.assertEqual(usage["five_hour"], {"pct": 86, "resets_at": 5})
+        self.assertEqual(usage["seven_day"], {"pct": 41, "resets_at": 9})
+
+    def test_prune_removes_stale_sessions(self) -> None:
+        claude.handle_event(self.store, event("UserPromptSubmit"), now=0)
+        claude.prune(self.store, now=claude.STALE_SECONDS + 1)
+        self.assertNotIn("s1", self.store.data["sessions"])
+
+    def test_prune_removes_session_whose_claude_process_is_gone(self) -> None:
+        claude.handle_event(self.store, event("Stop", claude_pid=4242), now=0)
+        claude.prune(self.store, now=60, alive=lambda pid: pid == 4242)
+        self.assertIn("s1", self.store.data["sessions"])
+        claude.prune(self.store, now=60, alive=lambda _pid: False)
+        self.assertNotIn("s1", self.store.data["sessions"])
+
+
+if __name__ == "__main__":
+    unittest.main()

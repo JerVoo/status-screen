@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Bliep
+Comment=Instellingen en status van het Bliep-werkdisplay
+Exec=/usr/bin/python3 @ROOT@/companion/bliep_companion.py
+Icon=preferences-desktop-display
+Terminal=false
+Categories=Utility;

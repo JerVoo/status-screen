@@ -1,0 +1,402 @@
+"""Polls the GitLab API for events about the user's own merge requests and pipelines."""
+
+from __future__ import annotations
+
+import copy
+import http.client
+import json
+import logging
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from datetime import datetime
+
+from .claude import project_name
+from .store import Store
+
+log = logging.getLogger("bliep.gitlab")
+
+FIRST_POLL_WINDOW = 15 * 60
+EVENT_RETENTION = 24 * 3600
+LABEL_APPROVED = "Code review::approved"
+LABEL_DENIED = "Code review::denied"
+DEVELOPER_ACCESS = 30
+ROLE_CACHE_SECONDS = 24 * 3600
+TICKET_REF = re.compile(r"(?<![\w!])(?P<path>[\w.-]+(?:/[\w.-]+)+)?#(?P<iid>\d+)\b")
+
+
+class GitLabError(Exception):
+    def __init__(self, message: str, status: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class Client:
+    def __init__(self, url: str, token: str, timeout: float = 15) -> None:
+        self.base = url.rstrip("/") + "/api/v4"
+        self.token = token
+        self.timeout = timeout
+
+    def get(self, path: str, params: dict | list | None = None) -> object:
+        query = f"?{urllib.parse.urlencode(params, doseq=True)}" if params else ""
+        request = urllib.request.Request(self.base + path + query, headers={"PRIVATE-TOKEN": self.token})
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return json.loads(response.read())
+        except urllib.error.HTTPError as exc:
+            raise GitLabError(f"HTTP {exc.code} op {path}", exc.code) from exc
+        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as exc:
+            raise GitLabError(f"{type(exc).__name__}: {exc}") from exc
+
+
+def parse_time(value: str | None) -> float:
+    if not value:
+        return time.time()
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
+def reference_path(item: dict, separator: str) -> str:
+    """Project path from references.full ('group/project!12' or 'group/project#34')."""
+    full = (item.get("references") or {}).get("full", "")
+    return full.rsplit(separator, 1)[0]
+
+
+def linked_ticket(description: str, project_path: str) -> tuple[str, int]:
+    """First ticket reference in an MR description: '#123' or 'group/project#123'."""
+    match = TICKET_REF.search(description)
+    if not match:
+        return "", 0
+    return match.group("path") or project_path, int(match.group("iid"))
+
+
+def check_connection(url: str, token: str) -> str:
+    """Used by the companion app. Returns a human readable result or raises GitLabError."""
+    client = Client(url, token, timeout=10)
+    user = client.get("/user")
+    version = client.get("/version")
+    return f"Ingelogd als {user['username']} · GitLab {version.get('version', '?')}"
+
+
+class Poller:
+    def __init__(self, store: Store, get_config: Callable[[], dict]) -> None:
+        self.store = store
+        self.get_config = get_config
+        self._me: dict | None = None
+        self._me_key = ""
+        self._project_ids: dict[str, int] = {}
+        self._roles: dict[tuple[int, int], tuple[int, float]] = {}
+        self._project_labels: dict[int, str] = {}
+        self.wakeup = threading.Event()
+
+    def run(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            self.poll_once()
+            interval = max(int(self.get_config()["gitlab"].get("poll_seconds", 45)), 20)
+            self.wakeup.wait(interval)
+            self.wakeup.clear()
+
+    def poll_once(self) -> None:
+        cfg = self.get_config()["gitlab"]
+        if not cfg.get("url") or not cfg.get("token"):
+            self._set_status(configured=False, ok=True, error="")
+            return
+        client = Client(cfg["url"], cfg["token"])
+        try:
+            self._poll(client, cfg)
+        except GitLabError as exc:
+            log.warning("GitLab-poll mislukt: %s", exc)
+            self._set_status(configured=True, ok=False, error=str(exc))
+        except Exception as exc:  # noqa: BLE001 - the poller thread must survive any unexpected answer
+            log.exception("Onverwachte fout bij GitLab-poll")
+            self._set_status(configured=True, ok=False, error=f"Onverwachte fout: {exc}")
+
+    def _set_status(self, configured: bool, ok: bool, error: str) -> None:
+        with self.store.lock:
+            gitlab = self.store.data["gitlab"]
+            changed = (gitlab["configured"], gitlab["ok"]) != (configured, ok)
+            gitlab.update(configured=configured, ok=ok, error=error)
+        if changed:
+            self.store.changed(significant=False)
+
+    def _user(self, client: Client, cfg: dict) -> dict:
+        key = f"{cfg['url']}|{cfg['token'][-6:]}"
+        if self._me is None or self._me_key != key:
+            self._me = client.get("/user")
+            self._me_key = key
+            self._project_ids = {}
+        return self._me
+
+    def _poll(self, client: Client, cfg: dict) -> None:
+        me = self._user(client, cfg)
+        now = time.time()
+        with self.store.lock:
+            seen = copy.deepcopy(self.store.data["gitlab"].get("seen", {}))
+        first = not seen.get("initialized") or seen.get("user") != me["username"]
+        if first:
+            seen = {"user": me["username"]}
+        mrs = client.get("/merge_requests", {"scope": "created_by_me", "state": "opened", "per_page": 100})
+        new_events, active_keys, summary, listing = self._check_mrs(client, mrs, seen, first, now)
+        issue_events = self._check_issues(client, me, seen, first, now)
+        projects = {mr["project_id"] for mr in mrs} | self._extra_projects(client, cfg)
+        pipe_events, recovered = self._check_pipelines(client, projects, me, seen, first, now)
+        seen["initialized"] = True
+        seen["last_poll"] = now
+        self._commit(new_events + issue_events + pipe_events, active_keys, recovered, summary, listing, seen, now)
+
+    def _extra_projects(self, client: Client, cfg: dict) -> set[int]:
+        ids = set()
+        for path in cfg.get("extra_projects", []):
+            path = path.strip()
+            if not path:
+                continue
+            if path not in self._project_ids:
+                project = client.get(f"/projects/{urllib.parse.quote(path, safe='')}")
+                self._project_ids[path] = project["id"]
+            ids.add(self._project_ids[path])
+        return ids
+
+    def _check_mrs(self, client: Client, mrs: list, seen: dict, first: bool, now: float) -> tuple:
+        events: list[dict] = []
+        active_keys: set[str] = set()
+        summary = {"my_open_mrs": len(mrs), "approved": 0, "changes": 0}
+        listing: list[dict] = []
+        seen_mrs = seen.setdefault("mrs", {})
+        for mr in mrs:
+            key = f"{mr['project_id']}-{mr['iid']}"
+            prev = seen_mrs.get(key, {})
+            info = self._mr_info(client, mr, prev)
+            summary["approved"] += int(info["approved"])
+            summary["changes"] += int(info["denied"])
+            events += self._mr_events(mr, key, prev, info, first, now)
+            if info["denied"]:
+                active_keys.add(f"mr-{key}-denied-{info['round']}")
+            listing.append({"project": info["project"], "path": info["path"], "iid": mr["iid"], "title": mr["title"],
+                            "ticket": info["ticket"], "url": mr.get("web_url", ""),
+                            "status": "denied" if info["denied"] else "approved" if info["approved"] else "open"})
+            seen_mrs[key] = {"given": info["given"], "approved": info["approved"], "denied": info["denied"],
+                             "round": info["round"]}
+        for key in set(seen_mrs) - {f"{mr['project_id']}-{mr['iid']}" for mr in mrs}:
+            del seen_mrs[key]
+        return events, active_keys, summary, listing
+
+    def _mr_info(self, client: Client, mr: dict, prev: dict) -> dict:
+        approvals = client.get(f"/projects/{mr['project_id']}/merge_requests/{mr['iid']}/approvals")
+        given = len(approvals.get("approved_by", []))
+        project_path = reference_path(mr, "!")
+        ticket_path, ticket = linked_ticket(mr.get("description") or "", project_path)
+        labels = set(mr.get("labels", [])) | self._ticket_labels(client, ticket_path, ticket)
+        denied = LABEL_DENIED in labels
+        return {
+            "given": given,
+            "left": approvals.get("approvals_left", 0) or 0,
+            "approved": not denied and ((bool(approvals.get("approved")) and given > 0) or LABEL_APPROVED in labels),
+            "denied": denied,
+            "round": prev.get("round", 0) + int(denied and not prev.get("denied")),
+            "project": project_name(project_path),
+            "path": project_path,
+            "ticket": ticket,
+        }
+
+    @staticmethod
+    def _ticket_labels(client: Client, path: str, iid: int) -> set[str]:
+        if not path or not iid:
+            return set()
+        try:
+            issue = client.get(f"/projects/{urllib.parse.quote(path, safe='')}/issues/{iid}")
+        except GitLabError as exc:
+            log.info("Ticket %s#%s niet op te halen: %s", path, iid, exc)
+            return set()
+        return set(issue.get("labels", []))
+
+    def _mr_events(self, mr: dict, key: str, prev: dict, info: dict, first: bool, now: float) -> list[dict]:
+        if first or "approved" not in prev:
+            return []  # first sight of this MR (or of the stored format): baseline only
+        events = []
+        ticket = f" · #{info['ticket']}" if info["ticket"] else ""
+        body = f"{info['project']}{ticket} · !{mr['iid']}\n{mr['title']}"
+        fields = {"path": info["path"], "iid": mr["iid"], "title": mr["title"], "ticket": info["ticket"],
+                  "approvals": self._approval_text(info), "url": mr.get("web_url", "")}
+        newly_approved = info["approved"] and (not prev.get("approved") or info["given"] > prev.get("given", 0))
+        if newly_approved:
+            events.append({
+                "id": f"mr-{key}-approved-{info['given']}-{info['round']}", "kind": "mr_approved", "body": body,
+                "tag": self._approval_tag(info), "at": now, "active": True,
+                "mergeable": mr.get("detailed_merge_status") == "mergeable", **fields,
+            })
+        if info["denied"] and not prev.get("denied"):
+            events.append({
+                "id": f"mr-{key}-denied-{info['round']}", "kind": "mr_changes_requested", "body": body,
+                "tag": "CODE REVIEW DENIED", "at": now, "active": True, **fields,
+            })
+        return events
+
+    @staticmethod
+    def _approval_text(info: dict) -> str:
+        """'2/2' approvals, or '' when only the label approved it."""
+        if info["given"] == 0:
+            return ""
+        return f"{info['given']}/{info['given'] + info['left']}"
+
+    @staticmethod
+    def _approval_tag(info: dict) -> str:
+        if info["given"] == 0:
+            return "CODE REVIEW APPROVED"
+        if info["left"]:
+            return f"{info['given']}/{info['given'] + info['left']} APPROVALS"
+        return f"{info['given']} APPROVAL" + "S" * (info["given"] > 1)
+
+    def _check_issues(self, client: Client, me: dict, seen: dict, first: bool, now: float) -> list[dict]:
+        """Comments by clients (role below Developer) on open tickets assigned to me."""
+        events: list[dict] = []
+        seen_issues = seen.setdefault("issues", {})
+        issues = client.get("/issues", {"scope": "assigned_to_me", "state": "opened", "per_page": 100})
+        for issue in issues:
+            key = f"{issue['project_id']}-{issue['iid']}"
+            prev = seen_issues.get(key, {})
+            if not first and prev.get("updated_at") == issue["updated_at"]:
+                continue
+            notes = client.get(f"/projects/{issue['project_id']}/issues/{issue['iid']}/notes",
+                               {"sort": "desc", "order_by": "created_at", "per_page": 50})
+            newest = max((n["id"] for n in notes), default=prev.get("note_id", 0))
+            if not first and key in seen_issues:
+                fresh = [n for n in notes if n["id"] > prev.get("note_id", 0) and not n.get("system")
+                         and n["author"]["id"] != me["id"]]
+                events += self._client_comments(client, issue, fresh, now)
+            seen_issues[key] = {"updated_at": issue["updated_at"], "note_id": newest}
+        for key in set(seen_issues) - {f"{i['project_id']}-{i['iid']}" for i in issues}:
+            del seen_issues[key]
+        return events
+
+    def _client_comments(self, client: Client, issue: dict, notes: list[dict], now: float) -> list[dict]:
+        authors = [n["author"] for n in reversed(notes) if self._is_client(client, issue["project_id"], n["author"]["id"])]
+        if not authors:
+            return []
+        names = list(dict.fromkeys(a.get("name") or a["username"] for a in authors))
+        path = reference_path(issue, "#")
+        project = project_name(path)
+        count = len(authors)
+        return [{
+            "id": f"issue-{issue['project_id']}-{issue['iid']}-{max(n['id'] for n in notes)}", "kind": "client_comment",
+            "body": f"{project} · #{issue['iid']} · {', '.join(names)}\n{issue['title']}",
+            "tag": "1 REACTIE" if count == 1 else f"{count} REACTIES", "at": now, "active": True,
+            "path": path, "iid": issue["iid"], "title": issue["title"], "names": names,
+            "url": f"{issue.get('web_url', '')}#note_{max(n['id'] for n in notes)}" if issue.get("web_url") else "",
+        }]
+
+    def _is_client(self, client: Client, project_id: int, user_id: int) -> bool:
+        key = (project_id, user_id)
+        cached = self._roles.get(key)
+        if cached is None or time.time() - cached[1] > ROLE_CACHE_SECONDS:
+            try:
+                level = client.get(f"/projects/{project_id}/members/all/{user_id}").get("access_level", 0)
+            except GitLabError as exc:
+                if exc.status != 404:
+                    raise  # unknown role: better no alert than a colleague shown as client
+                level = 0  # not a member: someone from outside the team
+            cached = self._roles[key] = (level, time.time())
+        return cached[0] < DEVELOPER_ACCESS
+
+    def _check_pipelines(self, client: Client, projects: set[int], me: dict, seen: dict, first: bool, now: float) -> tuple:
+        events: list[dict] = []
+        recovered: set[tuple[int, str, int]] = set()
+        seen_pipes = seen.setdefault("pipes", {})
+        since = seen.get("last_poll", now - FIRST_POLL_WINDOW) - 120
+        for pid in projects:
+            params = {
+                "username": me["username"], "per_page": 20, "order_by": "id", "sort": "asc",
+                "updated_after": datetime.fromtimestamp(since).astimezone().isoformat(),
+            }
+            for pipe in client.get(f"/projects/{pid}/pipelines", params):
+                pipe_key = f"{pid}-{pipe['id']}"
+                if seen_pipes.get(pipe_key) == pipe["status"]:
+                    continue
+                seen_pipes[pipe_key] = pipe["status"]
+                self._remember_today(seen, pipe_key, pipe, self._project_path(client, pid), now)
+                if pipe["status"] == "success":
+                    recovered.add((pid, pipe["ref"], pipe["id"]))
+                if pipe["status"] == "success" and not first:
+                    events.append(self._success_event(client, pid, pipe))
+                if pipe["status"] == "failed":
+                    events.append(self._pipeline_event(client, pid, pipe))
+        if len(seen_pipes) > 500:
+            for key in sorted(seen_pipes, key=lambda k: int(k.split("-")[1]))[:-300]:
+                del seen_pipes[key]
+        return events, recovered
+
+    @staticmethod
+    def _remember_today(seen: dict, pipe_key: str, pipe: dict, path: str, now: float) -> None:
+        """Today's pipelines of mine: 'x/y groen vandaag' on the overview and the pipeline screen."""
+        today = datetime.fromtimestamp(now).date().isoformat()
+        day = seen.get("today", {})
+        if day.get("date") != today:
+            day = seen["today"] = {"date": today, "pipes": {}}
+        day["pipes"][pipe_key] = {"status": pipe["status"], "ref": pipe.get("ref", ""), "path": path,
+                                  "at": parse_time(pipe.get("updated_at")) or now, "url": pipe.get("web_url", "")}
+
+    def _success_event(self, client: Client, pid: int, pipe: dict) -> dict:
+        path = self._project_path(client, pid)
+        return {
+            "id": f"pipeok-{pid}-{pipe['id']}", "kind": "pipeline_success", "body": f"{project_name(path)}\n{pipe['ref']}",
+            "tag": f"#{pipe['id']}", "path": path, "ref": pipe["ref"], "url": pipe.get("web_url", ""),
+            "at": parse_time(pipe.get("updated_at")) or time.time(), "active": True,
+        }
+
+    def _project_path(self, client: Client, pid: int) -> str:
+        if pid not in self._project_labels:
+            self._project_labels[pid] = client.get(f"/projects/{pid}")["path_with_namespace"]
+        return self._project_labels[pid]
+
+    def _pipeline_event(self, client: Client, pid: int, pipe: dict) -> dict:
+        jobs = client.get(f"/projects/{pid}/pipelines/{pipe['id']}/jobs", [("scope[]", "failed")])
+        failed = f"{pipe['ref']} · job {jobs[0]['name']} faalt in {jobs[0]['stage']}" if jobs else f"{pipe['ref']} faalt"
+        path = self._project_path(client, pid)
+        body = f"{project_name(path)}\n{failed}"
+        return {
+            "id": f"pipe-{pid}-{pipe['id']}", "kind": "pipeline_failed", "body": body, "tag": f"#{pipe['id']}",
+            "project": pid, "ref": pipe["ref"], "pipeline": pipe["id"], "path": path,
+            "job": jobs[0]["name"] if jobs else "", "stage": jobs[0]["stage"] if jobs else "",
+            "url": jobs[0].get("web_url", "") if jobs else pipe.get("web_url", ""),
+            "at": parse_time(pipe.get("updated_at")), "active": True,
+        }
+
+    def _commit(self, new_events: list[dict], active_changes: set[str], recovered: set, summary: dict, listing: list[dict],
+                seen: dict, now: float) -> None:
+        with self.store.lock:
+            gitlab = self.store.data["gitlab"]
+            gitlab["seen"] = seen
+            events = {e["id"]: e for e in gitlab["events"]}
+            before = {e["id"]: e["active"] for e in events.values()}
+            for event in new_events:
+                events.setdefault(event["id"], event)
+            for event in events.values():
+                self._update_active(event, active_changes, recovered)
+            gitlab["events"] = [e for e in events.values() if e["active"] or now - e["at"] < EVENT_RETENTION]
+            summary["pipelines_failed"] = sum(1 for e in gitlab["events"] if e["kind"] == "pipeline_failed" and e["active"])
+            day = seen.get("today", {})
+            current = day.get("date") == datetime.fromtimestamp(now).date().isoformat()
+            today = [p["status"] if isinstance(p, dict) else p for p in day.get("pipes", {}).values()] if current else []
+            summary["pipelines_today"] = sum(1 for status in today if status in ("success", "failed"))
+            summary["pipelines_ok"] = today.count("success")
+            pipes = [p for p in day.get("pipes", {}).values() if isinstance(p, dict)] if current else []
+            after = {e["id"]: e["active"] for e in gitlab["events"]}
+            changed = (before != after or gitlab["summary"] != summary or gitlab.get("mrs") != listing
+                       or gitlab.get("pipes") != pipes or not gitlab["ok"])
+            gitlab.update(summary=summary, mrs=listing, pipes=pipes, configured=True, ok=True, error="", last_poll=now)
+        if changed:
+            self.store.changed(significant=before != after)
+
+    @staticmethod
+    def _update_active(event: dict, active_changes: set[str], recovered: set) -> None:
+        if not event["active"]:
+            return
+        if event["kind"] == "mr_changes_requested":
+            event["active"] = event["id"] in active_changes
+        if event["kind"] != "pipeline_failed":
+            return
+        for pid, ref, pipeline_id in recovered:
+            if (pid, ref) == (event["project"], event["ref"]) and pipeline_id > event["pipeline"]:
+                event["active"] = False

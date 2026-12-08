@@ -1,0 +1,307 @@
+import json
+import sys
+import unittest
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from bliep import demo, screen  # noqa: E402
+from bliep.config import DEFAULTS  # noqa: E402
+from bliep.store import empty_state  # noqa: E402
+
+TZ = ZoneInfo("Europe/Amsterdam")
+WORKTIME = datetime(2026, 12, 8, 13, 9, tzinfo=TZ).timestamp()
+EVENING = datetime(2026, 12, 8, 21, 0, tzinfo=TZ).timestamp()
+CFG = {**DEFAULTS, "clients": {"root": "/ws", "names": {"globex": "Globex B.V."}}}
+
+
+def state_with(now: float) -> dict:
+    state = empty_state()
+    state["last_change"] = now
+    state["gitlab"].update(configured=True, ok=True)
+    return state
+
+
+def gitlab_event(kind: str, at: float, **extra) -> dict:
+    return {"id": f"{kind}-1", "kind": kind, "body": "x", "tag": "t", "at": at, "active": True, **extra}
+
+
+def session(status: str, since: float, folder: str = "/ws/acme/magento2", **extra) -> dict:
+    return {"project": "acme/magento2", "folder": folder, "status": status, "detail": "", "since": since,
+            "files": [], **extra}
+
+
+class PriorityTest(unittest.TestCase):
+    def test_empty_state_is_overview(self) -> None:
+        frame = screen.build_frame(state_with(WORKTIME), CFG, WORKTIME)
+        self.assertEqual((frame["v"], frame["s"], frame["ack"], frame["al"]), (2, "overview", "", 0))
+        self.assertEqual(frame["hd"], "DI 8 DEC · WK 50")
+
+    def test_pipeline_failure_beats_everything(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["events"] = [
+            gitlab_event("mr_approved", WORKTIME),
+            gitlab_event("mr_changes_requested", WORKTIME),
+            gitlab_event("pipeline_failed", WORKTIME - 300, path="acme/zoekdienst", ref="main", job="unit-tests"),
+        ]
+        state["sessions"]["s"] = session("waiting", WORKTIME)
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        ev = frame["ev"]
+        self.assertEqual((frame["s"], frame["al"], frame["ack"]), ("alert", 3, "pipeline_failed-1"))
+        self.assertEqual((ev["bg"], ev["mood"], ev["fx"], ev["ago"]), ("FF4B4B", "failed", "tape", "5 min geleden"))
+        self.assertEqual(ev["cd"], [["Acme · zoekdienst", "main · unit-tests"]])
+        self.assertEqual(ev["ft"], ["Tik om te sluiten", "blijft staan"])
+        self.assertEqual(ev["du"], 0)
+
+    def test_approved_mr_shows_client_ticket_and_countdown(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["events"] = [gitlab_event("mr_approved", WORKTIME - 30, path="globex/magento2", iid=482,
+                                                  title="Caching", ticket=1234, approvals="2/2", mergeable=True)]
+        ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
+        self.assertEqual(ev["cd"], [["!482 Caching", "Globex B.V. · #1234 · 2/2 · klaar om te mergen"]])
+        self.assertEqual((ev["fx"], ev["at"], ev["du"]), ("confetti", int(WORKTIME - 30), 120))
+        self.assertEqual(ev["ft"][1], "verdwijnt over 2 min")
+
+    def test_waiting_combines_sessions_and_acks_them_together(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["events"] = [gitlab_event("mr_approved", WORKTIME)]
+        state["sessions"]["aaaaaaaa-1"] = session("waiting", WORKTIME - 60, name="Prijzen", detail="wil iets")
+        state["sessions"]["bbbbbbbb-2"] = session("waiting", WORKTIME, folder="/ws/globex/api")
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        ev = frame["ev"]
+        self.assertEqual((ev["ti"], ev["ago"], frame["al"]), ("Wacht op\njou", "2 sessies", 2))
+        self.assertEqual(ev["cd"], [["Globex B.V.", "magento2"], ["Acme", "Prijzen · wil iets"]])
+        self.assertEqual(frame["ack"], f"cwa-bbbbbbbb-{int(WORKTIME)}|cwa-aaaaaaaa-{int(WORKTIME - 60)}")
+        for part in frame["ack"].split("|"):
+            state["acked"][part] = WORKTIME
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["ev"]["mood"], "party")
+
+    def test_acked_event_is_skipped(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["events"] = [gitlab_event("pipeline_failed", WORKTIME)]
+        state["acked"]["pipeline_failed-1"] = WORKTIME
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["s"], "overview")
+
+    def test_approved_expires_after_two_minutes_and_done_after_thirty_seconds(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["events"] = [gitlab_event("mr_approved", WORKTIME - 121)]
+        state["sessions"]["a"] = session("done", WORKTIME - 31)
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["s"], "overview")
+        state["sessions"]["a"] = session("done", WORKTIME - 10)
+        ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
+        self.assertEqual((ev["at"], ev["du"], ev["ft"][1]), (int(WORKTIME - 10), 30, "verdwijnt zo"))
+
+    def test_done_card_counts_files(self) -> None:
+        state = state_with(WORKTIME)
+        state["sessions"]["a"] = session("done", WORKTIME, name="docs", files=["a", "b"])
+        ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
+        self.assertEqual((ev["bg"], ev["cd"]), ("6EC8FF", [["Acme", "docs · 2 bestanden"]]))
+
+    def test_old_events_without_fields_still_render(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["events"] = [gitlab_event("mr_changes_requested", WORKTIME, body="acme/magento2 · !4\nFix")]
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["ev"]["cd"], [["Fix", "acme/magento2 · !4"]])
+
+    def test_limit_card_above_threshold(self) -> None:
+        state = state_with(WORKTIME)
+        state["usage"]["five_hour"] = {"pct": 86, "resets_at": int(WORKTIME + 47 * 60)}
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        self.assertEqual((frame["s"], frame["al"]), ("overview", 1))
+        self.assertEqual(frame["lm"], [86, "5-uurslimiet bijna op", "86% gebruikt · reset over 47 min"])
+        self.assertEqual(frame["us"]["a"], [86, "reset over 47 min", 1])
+        self.assertEqual(frame["us"]["m"], "Rustig aan: nog 14% in dit venster")
+
+    def test_limit_card_returns_at_urgent_level(self) -> None:
+        state = state_with(WORKTIME)
+        resets = int(WORKTIME + 2 * 86400)
+        state["usage"]["seven_day"] = {"pct": 81, "resets_at": resets}
+        state["acked"][screen.build_frame(state, CFG, WORKTIME)["ack"]] = WORKTIME
+        self.assertNotIn("lm", screen.build_frame(state, CFG, WORKTIME))
+        state["usage"]["seven_day"]["pct"] = 96
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        self.assertEqual((frame["ack"], frame["al"]), (f"usage-seven_day-95-{resets}", 2))
+        self.assertEqual(frame["lm"][1], "Weeklimiet bijna op")
+
+    def test_limit_card_without_reset_moment_returns_in_a_later_block(self) -> None:
+        state = state_with(WORKTIME)
+        state["usage"]["five_hour"] = {"pct": 85, "resets_at": 0}
+        state["acked"][screen.build_frame(state, CFG, WORKTIME)["ack"]] = WORKTIME
+        self.assertNotIn("lm", screen.build_frame(state, CFG, WORKTIME + 60))
+        self.assertIn("lm", screen.build_frame(state, CFG, WORKTIME + 5 * 3600))
+
+    def test_alert_goes_before_limit_card(self) -> None:
+        state = state_with(WORKTIME)
+        state["usage"]["five_hour"] = {"pct": 90, "resets_at": int(WORKTIME + 600)}
+        state["gitlab"]["events"] = [gitlab_event("pipeline_failed", WORKTIME)]
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        self.assertEqual(frame["s"], "alert")
+        self.assertNotIn("lm", frame)
+
+
+class IdleTest(unittest.TestCase):
+    def test_rest_after_ten_minutes(self) -> None:
+        frame = screen.build_frame(state_with(WORKTIME - 601), CFG, WORKTIME)
+        self.assertEqual(frame["idle"], screen.IDLE_REST)
+        self.assertEqual(frame["rs"]["since"], "12:58")
+
+    def test_bored_after_thirty_then_swaps_every_five_minutes(self) -> None:
+        state = state_with(WORKTIME - 1801)
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["idle"], screen.IDLE_BORED)
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME + 300)["idle"], screen.IDLE_REST)
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME + 600)["idle"], screen.IDLE_BORED)
+
+    def test_not_resting_while_claude_works(self) -> None:
+        state = state_with(WORKTIME - 1801)
+        state["sessions"]["a"] = session("working", 0)
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["idle"], screen.IDLE_NONE)
+
+    def test_night_outside_work_hours(self) -> None:
+        self.assertEqual(screen.build_frame(state_with(EVENING), CFG, EVENING)["idle"], screen.IDLE_NIGHT)
+
+    def test_touch_wakes_up_at_night(self) -> None:
+        state = state_with(EVENING)
+        state["last_touch"] = EVENING - 10
+        self.assertEqual(screen.build_frame(state, CFG, EVENING)["idle"], screen.IDLE_NONE)
+
+
+class OverviewTest(unittest.TestCase):
+    def test_tiles_reflect_gitlab_offline(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["ok"] = False
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        self.assertTrue(frame["off"])
+        self.assertEqual(frame["ov"]["m"][1], "GitLab offline")
+
+    def test_tiles_and_bliep_follow_sessions(self) -> None:
+        state = state_with(WORKTIME)
+        state["sessions"]["a"] = session("working", 0, agents=[
+            {"id": "main", "name": "hoofdagent", "model": "Opus 5.5", "tokens": 1, "running": True},
+            {"id": "x", "name": "Explore", "model": "Haiku 5.5", "tokens": 1, "running": True}])
+        state["gitlab"]["summary"].update(pipelines_today=5, pipelines_ok=5)
+        ov = screen.build_frame(state, CFG, WORKTIME)["ov"]
+        self.assertEqual(ov["c"], ["1", "1 bezig", screen.BLUE])
+        self.assertEqual(ov["p"], ["5/5", "groen vandaag", screen.GREEN])
+        self.assertEqual((ov["mood"], ov["ti"], ov["su"]), ("working", "Druk aan het werk", "1 sessie · 1 agents bezig"))
+
+    def test_waiting_beats_working_in_bliep_tile(self) -> None:
+        state = state_with(WORKTIME)
+        state["sessions"]["a"] = session("working", 0)
+        state["sessions"]["b"] = session("waiting", 0)
+        ov = screen.build_frame(state, CFG, WORKTIME)["ov"]
+        self.assertEqual((ov["mood"], ov["col"], ov["c"][1]), ("waiting", screen.YELLOW, "1 wacht"))
+
+    def test_every_demo_frame_fits_the_board_buffer(self) -> None:
+        for name in demo.SCREENS:
+            size = len(json.dumps(demo.frame_for(name, DEFAULTS, WORKTIME), ensure_ascii=False).encode())
+            self.assertLess(size, 3072, name)  # board buffer is 4096 bytes (firmware main.c FRAME_BUFFER)
+
+    def test_frame_with_wide_characters_is_trimmed_to_fit(self) -> None:
+        state = demo.state_for("sessions", WORKTIME)
+        wide = "\x01😀" * 40  # control characters become 6-byte JSON escapes
+        gitlab = state["gitlab"]
+        gitlab["mrs"] = [{**gitlab["mrs"][0], "iid": i, "title": wide} for i in range(6)]
+        gitlab["pipes"] = [{**gitlab["pipes"][0], "ref": wide} for _ in range(6)]
+        for sid in state["sessions"]:
+            state["sessions"][sid]["name"] = wide
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        self.assertLessEqual(len(screen.encode(frame)), screen.FRAME_BYTES)
+        self.assertTrue(frame["mr"]["r"] and frame["pl"]["r"] and frame["ss"]["r"])
+
+
+class ListsTest(unittest.TestCase):
+    def test_mr_and_pipeline_lists(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["mrs"] = [
+            {"project": "a/magento2", "path": "acme/magento2", "iid": 1, "title": "Open", "ticket": 0, "status": "open"},
+            {"project": "q/magento2", "path": "globex/magento2", "iid": 2, "title": "Nee", "ticket": 5,
+             "status": "denied"},
+        ]
+        state["gitlab"]["pipes"] = [
+            {"status": "success", "ref": "main", "path": "acme/zoekdienst", "at": WORKTIME - 600, "url": ""},
+            {"status": "running", "ref": "feature/x", "path": "acme/magento2", "at": WORKTIME, "url": ""},
+        ]
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        self.assertEqual(frame["mr"]["r"][0], ["Globex B.V.", "#5", "!2 Nee", "AFGEKEURD", screen.ORANGE])
+        self.assertEqual(frame["pl"]["r"][0], ["Acme", "13:09", "feature/x", "BEZIG", screen.BLUE])
+        self.assertEqual(frame["pl"]["f"], "1 geslaagd · 0 gefaald")
+
+    def test_success_alert_opens_link_and_disappears(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["events"] = [gitlab_event("pipeline_success", WORKTIME - 10, path="acme/zoekdienst", ref="main",
+                                                  url="https://x")]
+        ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
+        self.assertEqual((ev["ti"], ev["ft"][0], ev["du"]), ("Pipeline\ngeslaagd", "Tik om te openen", 120))
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME + 111)["s"], "overview")
+
+
+class SessionsTest(unittest.TestCase):
+    def test_sessions_block_lists_agents(self) -> None:
+        state = state_with(WORKTIME)
+        state["sessions"]["a"] = session("working", WORKTIME, name="Fix", agents=[
+            {"id": "main", "name": "hoofdagent", "model": "Opus 5.5", "tokens": 48200, "running": True},
+            {"id": "x", "name": "Explore", "model": "Haiku 5.5", "tokens": 12400, "running": False},
+            {"id": "y", "name": "Plan", "model": "Sonnet 5.5", "tokens": 21000, "running": True}])
+        ss = screen.build_frame(state, CFG, WORKTIME)["ss"]
+        self.assertEqual(ss["h"], "CLAUDE CODE · 1 SESSIE")
+        self.assertEqual(ss["f"], ["3 agents · 2 actief", "totaal 81,6k tokens"])
+        client, title, badge, color, agents = ss["r"][0]
+        self.assertEqual((client, title, badge, color), ("Acme", "Fix", "BEZIG", screen.BLUE))
+        self.assertEqual([a[0] for a in agents], ["hoofdagent", "Plan", "Explore"])
+        self.assertEqual(agents[0], ["hoofdagent", 1, "Opus 5.5", screen.PURPLE, "48,2k"])
+
+    def test_toast_when_session_or_agent_starts(self) -> None:
+        state = state_with(WORKTIME)
+        state["sessions"]["a"] = session("working", WORKTIME, name="Fix")
+        state["toasts"] = [{"kind": "agent", "sid": "a", "name": "Explore", "at": WORKTIME - 2}]
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        self.assertEqual(frame["to"][0], "Agent gestart · Explore · Acme")
+        self.assertEqual(frame["s"], "overview")
+        self.assertNotIn("to", screen.build_frame(state, CFG, WORKTIME + screen.TOAST_SECONDS))
+
+
+class WeatherTest(unittest.TestCase):
+    def weather(self, slots: list) -> dict:
+        state = state_with(WORKTIME)
+        state["weather"] = {"temp": 6, "code": 61, "is_day": True, "rain": slots, "updated": WORKTIME, "min": 3,
+                            "max": 8, "precip_pct": 20, "wind_bft": 3}
+        return state
+
+    def test_weather_tile_and_lunch_rain_until_window_ends(self) -> None:
+        at = datetime(2026, 12, 8, 13, 15, tzinfo=TZ).timestamp()
+        morning = datetime(2026, 12, 8, 10, 0, tzinfo=TZ).timestamp()
+        state = self.weather([[at, 0.3], [at + 900, 0.0]])
+        wx = screen.build_frame(state, CFG, morning)["wx"]
+        self.assertEqual(wx, {"i": "rain", "t": "6°", "p": "20%", "w": "3 Bft", "r": "3° / 8°",
+                              "d": "regen · 20% regen", "l": "Lunch: regen 13:00–13:15"})
+        after = datetime(2026, 12, 8, 13, 31, tzinfo=TZ).timestamp()
+        self.assertNotIn("l", screen.build_frame(state, CFG, after)["wx"])
+
+    def test_dry_lunch_has_no_line(self) -> None:
+        at = datetime(2026, 12, 8, 14, 0, tzinfo=TZ).timestamp()
+        morning = datetime(2026, 12, 8, 10, 0, tzinfo=TZ).timestamp()
+        self.assertNotIn("l", screen.build_frame(self.weather([[at, 2.0]]), CFG, morning)["wx"])
+
+    def test_weather_detail(self) -> None:
+        now = datetime(2026, 12, 8, 10, 5, tzinfo=TZ).timestamp()
+        hour = datetime(2026, 12, 8, 10, 0, tzinfo=TZ).timestamp()
+        slot = datetime(2026, 12, 8, 10, 15, tzinfo=TZ).timestamp()
+        state = self.weather([[slot - 900, 1.0]] + [[slot + 900 * i, mm] for i, mm in enumerate([0, 0, 0.24, 0])])
+        state["weather"].update(hours=[[hour + 3600 * i, 3, True, 5 + i, None if i == 2 else 10 * i] for i in range(9)],
+                                sunrise=datetime(2026, 12, 8, 8, 31, tzinfo=TZ).timestamp(),
+                                sunset=datetime(2026, 12, 8, 16, 29, tzinfo=TZ).timestamp())
+        wd = screen.build_frame(state, CFG, now)["wd"]
+        self.assertEqual(wd["h"][0], ["11:00", "cloudy", "6°", "10%"])
+        self.assertEqual((len(wd["h"]), wd["h"][1][3]), (6, "–"))
+        self.assertEqual(wd["q"], [0, 0, 2, 0])
+        self.assertEqual((wd["n"], wd["s"]), ("Regen vanaf 10:30", "Zon 08:31–16:29"))
+
+    def test_icon_names(self) -> None:
+        self.assertEqual(screen.weather_icon(0, False), "night-clear")
+        self.assertEqual(screen.weather_icon(81, True), "day-rain")
+        self.assertEqual(screen.weather_icon(53, True), "showers")
+
+
+if __name__ == "__main__":
+    unittest.main()

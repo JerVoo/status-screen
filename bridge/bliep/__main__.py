@@ -1,0 +1,213 @@
+"""Bliep bridge: combines Claude Code and GitLab into one frame and sends it to the board over BLE."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import signal
+import threading
+import time
+
+from gi.repository import Gio, GLib
+
+from . import claude, config, demo, gitlab, links, weather
+from .agents import Scanner
+from .ble import BleLink
+from .screen import build_frame, encode
+from .server import make_server
+from .store import Store
+
+log = logging.getLogger("bliep")
+
+HEARTBEAT = 60
+TICK = 5
+SAVE_EVERY = 10
+
+
+class Bridge:
+    def __init__(self) -> None:
+        self.cfg = config.load()
+        self.cfg_mtime = config.mtime()
+        self.store = Store()
+        self.scanner = Scanner()
+        self.poller = gitlab.Poller(self.store, lambda: self.cfg)
+        self.weather = weather.Poller(self.store, lambda: self.cfg)
+        self.link = BleLink(lambda: self.cfg["device"].get("address", ""), self.on_board_message)
+        self.demo_name = ""
+        self.demo_until = 0.0
+        self.last_payload = b""
+        self.last_sent = 0.0
+        self.dirty = False
+        self.last_save = 0.0
+        self.board: dict = {}
+        self.store.on_change(self.schedule_push)
+
+    # --- frame ---------------------------------------------------------
+    def frame(self) -> dict:
+        now = time.time()
+        if self.demo_name and now < self.demo_until:
+            return demo.frame_for(self.demo_name, self.cfg, now)
+        self.demo_name = ""
+        return build_frame(self.store.snapshot(), self.cfg, now)
+
+    def schedule_push(self) -> None:
+        self.dirty = True
+        GLib.idle_add(self.push)
+
+    def push(self, force: bool = False) -> bool:
+        frame = self.frame()
+        payload = json.dumps({k: v for k, v in frame.items() if k != "t"}, ensure_ascii=False, separators=(",", ":"))
+        now = time.time()
+        stale = now - self.last_sent >= HEARTBEAT
+        if force or stale or payload.encode() != self.last_payload:
+            self.last_payload = payload.encode()
+            self.last_sent = now
+            self.link.send(encode(frame))
+        return False
+
+    # --- board messages ----------------------------------------------------
+    def on_board_message(self, message: dict) -> None:
+        kind = message.get("t")
+        log.info("Bordje: %s", message)
+        if kind == "ack" and str(message.get("id", "")).startswith("demo-"):
+            self.demo_name = ""  # tapping a demo alert ends the demo
+            self.push(force=True)
+            return
+        if kind == "ack":
+            event_id = str(message.get("id", ""))
+            if not self.store.is_acked(event_id):  # a second tap before the next frame opens no second tab
+                self.open_link(event_id)
+            self.store.ack(event_id)
+        if kind == "touch":
+            self.store.touch()
+        if kind == "bat":
+            self.board["battery"] = {k: message.get(k) for k in ("present", "pct", "chg", "usb")}
+            self.board["battery"]["at"] = time.time()
+        if kind == "hello":
+            self.board["fw"] = message.get("fw", "")
+            self.push(force=True)
+
+    def open_link(self, event_id: str) -> None:
+        """Tapping a GitLab alert opens its page (MR, ticket comment, failed job) in the default browser."""
+        events = self.store.snapshot()["gitlab"]["events"]
+        links.open_web(next((e.get("url") for e in events if e["id"] == event_id and e.get("url")), ""))
+
+    # --- periodic housekeeping ----------------------------------------------
+    def tick(self) -> bool:
+        # An exception would make GLib drop this timer for good: no heartbeat, agents or saving any more.
+        try:
+            self._tick()
+        except Exception:  # noqa: BLE001
+            log.exception("Tick mislukt")
+        return True
+
+    def _tick(self) -> None:
+        if config.mtime() != self.cfg_mtime:
+            self.reload()
+        claude.prune(self.store)
+        claude.refresh_agents(self.store, self.scanner)
+        self.push()
+        if self.dirty and time.time() - self.last_save >= SAVE_EVERY:
+            self.store.save()
+            self.dirty = False
+            self.last_save = time.time()
+
+    def reload(self) -> bool:
+        self.cfg = config.load()
+        self.cfg_mtime = config.mtime()
+        log.info("Instellingen opnieuw geladen")
+        self.poller.wakeup.set()
+        self.weather.wakeup.set()
+        GLib.idle_add(self.push, True)
+        return False
+
+    # --- HTTP routes -----------------------------------------------------------
+    def status(self, _payload: dict) -> dict:
+        snapshot = self.store.snapshot()
+        frame = self.frame()
+        gl = snapshot["gitlab"]
+        return {
+            "ble": {"status": self.link.status, "connected": self.link.connected, "error": self.link.last_error,
+                    "address": self.cfg["device"].get("address", "")},
+            "board": self.board,
+            "gitlab": {k: gl.get(k) for k in ("configured", "ok", "error", "last_poll", "summary", "mrs")},
+            "events": [e for e in gl["events"] if e.get("active")],
+            "screen": frame.get("ev", {}).get("ti", "").replace("\n", " ") or frame["s"],
+            "idle": frame["idle"],
+            "demo": self.demo_name,
+            "sessions": snapshot["sessions"],
+            "usage": snapshot["usage"],
+            "weather": {k: v for k, v in snapshot["weather"].items() if k not in ("rain", "hours")} | {"frame": frame.get("wx")},
+            "frame": {k: frame.get(k) for k in ("ack", "ov", "ss", "us", "ev", "to", "mr", "pl", "wx", "wd", "lm")},
+        }
+
+    def state(self, _payload: dict) -> dict:
+        snapshot = self.store.snapshot()
+        snapshot["gitlab"].pop("seen", None)
+        return snapshot
+
+    def set_demo(self, payload: dict) -> dict:
+        name = payload.get("screen", "")
+        if name and name not in demo.SCREENS:
+            raise ValueError(f"onbekend demo-scherm: {name}")
+        self.demo_name = name
+        self.demo_until = time.time() + int(payload.get("seconds", 120))
+        GLib.idle_add(self.push, True)
+        return {"ok": True, "screens": demo.SCREENS}
+
+    def ack(self, payload: dict) -> dict:
+        self.store.ack(str(payload["id"]))
+        return {"ok": True}
+
+    def routes(self) -> tuple[dict, dict]:
+        get = {
+            "/status": self.status,
+            "/state": self.state,
+            "/frame": lambda _p: self.frame(),
+            "/demo": lambda _p: {"screens": demo.SCREENS},
+        }
+        post = {
+            "/claude/event": lambda p: claude.handle_event(self.store, p),
+            "/claude/usage": lambda p: claude.handle_usage(self.store, p),
+            "/ack": self.ack,
+            "/reload": lambda _p: {"ok": bool(GLib.idle_add(self.reload))},
+            "/demo": self.set_demo,
+            "/pair": lambda _p: {"ok": bool(GLib.idle_add(self.link.pair))},
+            "/gitlab/poll": lambda _p: self.poller.wakeup.set(),
+        }
+        return get, post
+
+    # --- run -------------------------------------------------------------------
+    def run(self) -> None:
+        stop = threading.Event()
+        get, post = self.routes()
+        server = make_server(int(self.cfg["port"]), get, post)
+        threading.Thread(target=server.serve_forever, name="http", daemon=True).start()
+        threading.Thread(target=self.poller.run, args=(stop,), name="gitlab", daemon=True).start()
+        threading.Thread(target=self.weather.run, args=(stop,), name="weather", daemon=True).start()
+        self.link.start()
+        GLib.timeout_add_seconds(TICK, self.tick)
+        loop = GLib.MainLoop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, loop.quit)
+        log.info("Bliep-bridge luistert op http://127.0.0.1:%s", self.cfg["port"])
+        loop.run()
+        stop.set()
+        self.poller.wakeup.set()
+        self.weather.wakeup.set()
+        server.shutdown()
+        self.store.save()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="bliep-bridge")
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    Bridge().run()
+
+
+if __name__ == "__main__":
+    main()

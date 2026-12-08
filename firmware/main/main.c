@@ -1,0 +1,238 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <esp_log.h>
+#include <esp_random.h>
+#include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
+#include <nvs_flash.h>
+
+#include "ble_link.h"
+#include "board.h"
+#include "frame.h"
+#include "lvgl.h"
+#include "ui.h"
+
+#define FIRMWARE_VERSION "1.0.0"
+#define LOOP_MS 100
+#define BATTERY_EVERY_MS 30000
+#define BATTERY_REPORT_EVERY_MS 300000
+#define FRAME_BUFFER 4096
+#define ORIENTATION_EVERY_MS 200
+#define ORIENTATION_STABLE_READS 4
+#define ORIENTATION_MIN_MG 550
+
+/* Which screen rotation (quarter turns) belongs to gravity along each IMU axis. */
+#define TURNS_Y_POSITIVE 0
+#define TURNS_X_POSITIVE 1
+#define TURNS_Y_NEGATIVE 2
+#define TURNS_X_NEGATIVE 3
+
+static const char *TAG = "bliep";
+
+static SemaphoreHandle_t s_frame_lock;
+static char s_pending[FRAME_BUFFER + 1];
+static volatile bool s_has_pending;
+
+/* Runs in the NimBLE host task: only copy, parsing happens in the main loop. */
+static void on_frame(const char *json, size_t len)
+{
+    if (len > FRAME_BUFFER) {
+        return;
+    }
+    xSemaphoreTake(s_frame_lock, portMAX_DELAY);
+    memcpy(s_pending, json, len + 1);
+    s_has_pending = true;
+    xSemaphoreGive(s_frame_lock);
+}
+
+static void send(const char *json)
+{
+    if (!ble_link_send(json)) {
+        ESP_LOGD(TAG, "not sent: %s", json);
+    }
+}
+
+static void init_nvs(void)
+{
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(err);
+}
+
+static void apply_pending_frame(void)
+{
+    static char json[FRAME_BUFFER + 1];
+    static frame_t frame;
+    xSemaphoreTake(s_frame_lock, portMAX_DELAY);
+    strlcpy(json, s_pending, sizeof(json));
+    s_has_pending = false;
+    xSemaphoreGive(s_frame_lock);
+    if (!frame_parse(json, &frame)) {
+        ESP_LOGW(TAG, "invalid frame");
+        return;
+    }
+    if (board_lock(-1)) {
+        ui_apply_frame(&frame);
+        board_unlock();
+    }
+}
+
+static void report_battery(const board_battery_t *battery)
+{
+    char json[96];
+    snprintf(json, sizeof(json), "{\"t\":\"bat\",\"present\":%s,\"pct\":%d,\"chg\":%s,\"usb\":%s}",
+             battery->present ? "true" : "false", battery->percent, battery->charging ? "true" : "false",
+             battery->usb ? "true" : "false");
+    send(json);
+}
+
+static bool battery_changed(const board_battery_t *a, const board_battery_t *b)
+{
+    return a->present != b->present || a->charging != b->charging || a->usb != b->usb || a->percent != b->percent;
+}
+
+/* Set on connect, sent with the first frame: a frame proves the bridge listens to notifications. */
+static bool s_hello_due;
+
+static void update_link(ui_link_t *link)
+{
+    bool connected = ble_link_connected();
+    int pairing = ble_link_pairing_seconds_left();
+    if (connected == link->connected && pairing == link->pairing_seconds_left) {
+        return;
+    }
+    s_hello_due = connected && (s_hello_due || !link->connected);
+    link->connected = connected;
+    link->ever_connected = link->ever_connected || connected;
+    link->pairing_seconds_left = pairing;
+    if (board_lock(-1)) {
+        ui_set_link(link);
+        board_unlock();
+    }
+}
+
+static void send_hello(const board_battery_t *battery)
+{
+    send("{\"t\":\"hello\",\"fw\":\"" FIRMWARE_VERSION "\"}");
+    report_battery(battery);
+    s_hello_due = false;
+}
+
+static void read_battery(board_battery_t *battery, bool *changed)
+{
+    board_battery_t fresh;
+    board_read_battery(&fresh);
+    *changed = battery_changed(&fresh, battery);
+    *battery = fresh;
+    if (board_lock(-1)) {
+        ui_set_battery(battery);
+        board_unlock();
+    }
+}
+
+/* Returns the quarter turns for the current pose, or -1 when lying flat or unclear. */
+static int read_orientation(void)
+{
+    float x = 0;
+    float y = 0;
+    float z = 0;
+    if (!board_read_accel(&x, &y, &z)) {
+        return -1;
+    }
+    float ax = x < 0 ? -x : x;
+    float ay = y < 0 ? -y : y;
+    if (ax < ORIENTATION_MIN_MG && ay < ORIENTATION_MIN_MG) {
+        return -1;
+    }
+    if (ax > ay) {
+        return x > 0 ? TURNS_X_POSITIVE : TURNS_X_NEGATIVE;
+    }
+    return y > 0 ? TURNS_Y_POSITIVE : TURNS_Y_NEGATIVE;
+}
+
+static void update_orientation(int *current, int *candidate, int *stable)
+{
+    int turns = read_orientation();
+    if (turns < 0 || turns == *current) {
+        *stable = 0;
+        return;
+    }
+    *stable = (turns == *candidate) ? *stable + 1 : 1;
+    *candidate = turns;
+    if (*stable < ORIENTATION_STABLE_READS) {
+        return;
+    }
+    *current = turns;
+    *stable = 0;
+    ESP_LOGI(TAG, "rotation: %d quarter turns", turns);
+    if (board_lock(-1)) {
+        board_set_rotation(turns);
+        board_unlock();
+    }
+}
+
+void app_main(void)
+{
+    srand(esp_random());
+    init_nvs();
+    s_frame_lock = xSemaphoreCreateMutex();
+    board_init();
+
+    ui_callbacks_t callbacks = {.send = send, .start_pairing = ble_link_start_pairing};
+    ui_link_t link = {0};
+    board_battery_t battery = {0};
+    if (board_lock(-1)) {
+        ui_init(&callbacks);
+        lv_mem_monitor_t mem;
+        lv_mem_monitor(&mem);
+        ESP_LOGI(TAG, "LVGL memory: %u of %u bytes used, largest free block %u", (unsigned)(mem.total_size - mem.free_size),
+                 (unsigned)mem.total_size, (unsigned)mem.free_biggest_size);
+        board_unlock();
+    }
+    ble_link_init(on_frame);
+    strlcpy(link.name, ble_link_name(), sizeof(link.name));
+    for (char *c = link.name; *c != '\0'; c++) {
+        *c = (*c >= 'a' && *c <= 'z') ? (char)(*c - 32) : *c;
+    }
+    link.pairing_seconds_left = -1;
+    ESP_LOGI(TAG, "Bliep %s as %s, free heap %u bytes", FIRMWARE_VERSION, ble_link_name(),
+             (unsigned)esp_get_free_heap_size());
+
+    TickType_t last_battery = 0;
+    TickType_t last_report = 0;
+    TickType_t last_orientation = 0;
+    int rotation = 0;
+    int rotation_candidate = -1;
+    int rotation_stable = 0;
+    for (;;) {
+        TickType_t now = xTaskGetTickCount();
+        if (now - last_orientation >= pdMS_TO_TICKS(ORIENTATION_EVERY_MS)) {
+            update_orientation(&rotation, &rotation_candidate, &rotation_stable);
+            last_orientation = now;
+        }
+        if (last_battery == 0 || now - last_battery >= pdMS_TO_TICKS(BATTERY_EVERY_MS)) {
+            bool changed = false;
+            read_battery(&battery, &changed);
+            last_battery = now;
+            if (changed || now - last_report >= pdMS_TO_TICKS(BATTERY_REPORT_EVERY_MS)) {
+                report_battery(&battery);
+                last_report = now;
+            }
+        }
+        update_link(&link);
+        if (s_has_pending) {
+            apply_pending_frame();
+            if (s_hello_due) {
+                send_hello(&battery);
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(LOOP_MS));
+    }
+}

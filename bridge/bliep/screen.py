@@ -1,0 +1,725 @@
+"""Chooses what the board shows and builds the display-ready frame (format v2). Pure functions, no I/O.
+
+Layout, colours and texts follow design/screens/*.dc.html; the firmware only renders what is here.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import PurePosixPath
+from zoneinfo import ZoneInfo
+
+from . import clients
+from .config import posix_tz
+
+log = logging.getLogger("bliep.screen")
+
+FRAME_VERSION = 2
+
+# Dashboard colours (black screens).
+DIM = "5E636B"
+RED = "FF4B4B"
+ORANGE = "FF9238"
+YELLOW = "FFD03A"
+GREEN = "3DDC84"
+SKY = "6EC8FF"
+BLUE = "7CC4FF"
+PURPLE = "B79CFF"
+MOOD_COLOR = {
+    "idle": "E6E6E6", "sweat": "E6E6E6", "blink": "E6E6E6", "whistle": "E6E6E6", "yawn": "E6E6E6",
+    "working": BLUE, "waiting": YELLOW, "happy": SKY, "party": GREEN, "worried": ORANGE, "failed": RED,
+    "sleep": "7B7BA8",
+}
+MODEL_COLOR = {"Opus": PURPLE, "Sonnet": BLUE, "Haiku": GREEN}
+
+
+@dataclass(frozen=True)
+class AlertStyle:
+    bg: str
+    ink: str
+    mood: str
+    tag: str
+    title: str
+    priority: int  # lower wins
+    pulses: int  # brightness pulses on the board: more for more urgent alerts
+    effect: str = ""
+
+
+ALERTS = {
+    "pipeline_failed": AlertStyle("FF4B4B", "1A0505", "failed", "PIPELINE", "Pipeline\ngefaald", 1, 3, "tape"),
+    "mr_changes_requested": AlertStyle("FF9238", "1F0E00", "worried", "MIJN MR", "Wijzigingen\ngevraagd", 2, 2),
+    "client_comment": AlertStyle("B79CFF", "170B2E", "waiting", "TICKET", "Klant\nreageert", 2, 2),
+    "claude_waiting": AlertStyle("FFD03A", "1E1600", "waiting", "CLAUDE CODE", "Wacht op\njou", 3, 2),
+    "mr_approved": AlertStyle("3DDC84", "04210F", "party", "MIJN MR", "Goed-\ngekeurd!", 4, 1, "confetti"),
+    "claude_done": AlertStyle("6EC8FF", "04172A", "happy", "CLAUDE CODE", "Klaar!", 5, 1),
+    "pipeline_success": AlertStyle("3DDC84", "04210F", "happy", "PIPELINE", "Pipeline\ngeslaagd", 5, 1),
+}
+AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success"}
+MR_BADGE = {"denied": ("AFGEKEURD", ORANGE), "approved": ("GOEDGEKEURD", GREEN), "open": ("OPEN", "8A8F98")}
+PIPE_BADGE = {"success": ("GESLAAGD", GREEN), "failed": ("GEFAALD", RED), "canceled": ("GESTOPT", "8A8F98")}
+LIST_MAX = 5
+SESSION_BADGE = {"waiting": ("WACHT", YELLOW), "working": ("BEZIG", BLUE), "done": ("KLAAR", SKY)}
+SESSION_ORDER = ("waiting", "working", "done")
+
+AUTO_DISMISS = 120
+DONE_DISMISS = 30  # "Claude klaar" only needs a glance
+USAGE_WARN = 80
+USAGE_URGENT = 95  # a limit card tapped away at 80 % comes back here
+LIMIT_NAMES = {"five_hour": "5-uurslimiet", "seven_day": "Weeklimiet"}
+WINDOW_SECONDS = {"five_hour": 5 * 3600, "seven_day": 7 * 86400}
+REST_AFTER = 10 * 60
+BORED_AFTER = 30 * 60
+SWAP_EVERY = 5 * 60
+TOUCH_AWAKE = 60
+TOAST_SECONDS = 8
+ALERT_CARDS = 3
+CARD_BIG = 22
+CARD_SMALL = 46
+SESSIONS_MAX = 3
+AGENTS_PER_SESSION = 3
+RAIN_MM = 0.1
+SLOT = 15 * 60
+WEATHER_MAX_AGE = 2 * 3600
+FRAME_BYTES = 4000  # the board drops frames over 4096 bytes; keep some room
+TRIM_LOG_EVERY = 600
+WEATHER_HOURS = 6
+RAIN_SLOTS = 8  # two hours of 15-minute slots
+
+IDLE_NONE, IDLE_REST, IDLE_BORED, IDLE_NIGHT = 0, 1, 2, 3
+
+WEEKDAYS = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"]
+MONTHS = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober",
+          "november", "december"]
+WEATHER_TEXT = [
+    ((0,), "zonnig"), ((1,), "licht bewolkt"), ((2,), "half bewolkt"), ((3,), "bewolkt"), ((45, 48), "mist"),
+    (range(51, 58), "motregen"), (range(61, 68), "regen"), (range(71, 78), "sneeuw"), (range(80, 83), "buien"),
+    ((85, 86), "sneeuwbuien"), (range(95, 100), "onweer"),
+]
+
+
+@dataclass
+class Alert:
+    kind: str
+    at: float
+    event_id: str
+    cards: list[list[str]]
+    ago: str = ""  # replaces the relative time, e.g. "2 sessies"
+    until: float = 0.0  # auto-dismiss moment, 0 = stays until tapped or resolved
+    shown_for: int = 0  # seconds between appearing and 'until'
+    footer: list[str] = field(default_factory=lambda: ["Tik om te sluiten", ""])
+
+    @property
+    def style(self) -> AlertStyle:
+        return ALERTS[self.kind]
+
+
+def shorten(text: str, limit: int) -> str:
+    """Cuts text to a fixed number of characters so it fits on one line of the board."""
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def relative(seconds: float) -> str:
+    minutes = int(max(seconds, 0) // 60)
+    if minutes < 1:
+        return "zojuist"
+    if minutes < 60:
+        return f"{minutes} min geleden"
+    return f"{minutes // 60} uur geleden"
+
+
+def tokens_text(tokens: int) -> str:
+    """48200 -> '48,2k', 1250000 -> '1,3M'."""
+    if tokens >= 1_000_000:
+        return f"{tokens / 1_000_000:.1f}M".replace(".", ",")
+    if tokens >= 1000:
+        return f"{tokens / 1000:.1f}k".replace(".", ",")
+    return str(tokens)
+
+
+def plural(count: int, one: str, many: str) -> str:
+    return f"{count} {one if count == 1 else many}"
+
+
+def _card(big: str, small: str) -> list[str]:
+    return [shorten(big, CARD_BIG), shorten(small, CARD_SMALL)]
+
+
+def _joined(*parts: object) -> str:
+    return " · ".join(str(p) for p in parts if p)
+
+
+def _counts(sessions: dict) -> dict[str, int]:
+    counts = {"working": 0, "waiting": 0, "done": 0}
+    for session in sessions.values():
+        if session.get("status") in counts:
+            counts[session["status"]] += 1
+    return counts
+
+
+# --- names -------------------------------------------------------------------------------------------------
+
+
+def session_client(session: dict, cfg: dict) -> str:
+    folder = session.get("folder") or ""
+    if folder:
+        return clients.from_folder(folder, cfg)
+    return clients.from_project_path(session.get("project") or "claude", cfg)
+
+
+def session_title(session: dict) -> str:
+    """Session name, else the project folder (without the client part)."""
+    return session.get("name") or PurePosixPath(session.get("project", "")).name
+
+
+def _event_lines(event: dict) -> list[str]:
+    """Events stored before format v2 only have a two-line body."""
+    lines = (event.get("body") or "").split("\n")
+    return [lines[0], lines[1] if len(lines) > 1 else ""]
+
+
+def _event_client(event: dict, cfg: dict) -> str:
+    return clients.from_project_path(event["path"], cfg) if event.get("path") else ""
+
+
+# --- alerts ------------------------------------------------------------------------------------------------
+
+
+def _gitlab_cards(event: dict, cfg: dict) -> list[list[str]]:
+    kind = event["kind"]
+    if not event.get("path"):
+        first, second = _event_lines(event)
+        return [_card(second or first, first)]
+    client = _event_client(event, cfg)
+    ticket = f"#{event['ticket']}" if event.get("ticket") else ""
+    if kind == "pipeline_failed":
+        return [_card(clients.label(client, event["path"]), _joined(event.get("ref"), event.get("job")))]
+    if kind == "pipeline_success":
+        return [_card(clients.label(client, event["path"]), event.get("ref", ""))]
+    if kind == "client_comment":
+        return [_card(f"#{event['iid']} {event['title']}", _joined(client, ", ".join(event.get("names", []))))]
+    merge = "klaar om te mergen" if event.get("mergeable") else ""
+    extra = _joined(event.get("approvals"), merge) if kind == "mr_approved" else ""
+    return [_card(f"!{event['iid']} {event['title']}", _joined(client, ticket, extra))]
+
+
+def _gitlab_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
+    result = []
+    for event in state["gitlab"].get("events", []):
+        if not event.get("active") or event["id"] in state["acked"] or event["kind"] not in ALERTS:
+            continue
+        until = event["at"] + AUTO_DISMISS if event["kind"] in AUTO_DISMISS_KINDS else 0.0
+        if until and now >= until:
+            continue
+        footer = ["Tik om te openen" if event.get("url") else "Tik om te sluiten", ""]
+        result.append(Alert(event["kind"], event["at"], event["id"], _gitlab_cards(event, cfg), until=until,
+                            shown_for=AUTO_DISMISS, footer=footer))
+    return result
+
+
+def session_event_id(sid: str, session: dict) -> str:
+    """Short id, so a combined alert for several sessions still fits the board's ack buffer."""
+    return f"c{session.get('status', '')[:2]}-{sid[:8]}-{int(session.get('since', 0))}"
+
+
+def _files_text(count: int) -> str:
+    if count == 0:
+        return ""
+    return plural(count, "bestand", "bestanden")
+
+
+def _claude_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
+    waiting, done = [], []
+    for sid, session in state["sessions"].items():
+        event_id = session_event_id(sid, session)
+        if event_id in state["acked"]:
+            continue
+        if session.get("status") == "waiting":
+            waiting.append((session, event_id))
+        if session.get("status") == "done" and now - session.get("since", 0) < DONE_DISMISS:
+            done.append((session, event_id))
+    result = []
+    if waiting:
+        waiting.sort(key=lambda item: -item[0]["since"])
+        cards = [_card(session_client(s, cfg), _joined(session_title(s), s.get("detail")))
+                 for s, _ in waiting[:ALERT_CARDS]]
+        result.append(Alert("claude_waiting", waiting[0][0]["since"], "|".join(i for _, i in waiting[:ALERT_CARDS]),
+                            cards, ago=plural(len(waiting), "sessie", "sessies"),
+                            footer=["Ga naar je terminal", "tot je reageert"]))
+    if done:
+        done.sort(key=lambda item: -item[0]["since"])
+        cards = [_card(session_client(s, cfg), _joined(session_title(s), _files_text(len(s.get("files", [])))))
+                 for s, _ in done[:ALERT_CARDS]]
+        result.append(Alert("claude_done", done[0][0]["since"], "|".join(i for _, i in done[:ALERT_CARDS]), cards,
+                            until=done[0][0]["since"] + DONE_DISMISS, shown_for=DONE_DISMISS))
+    return result
+
+
+def pick(state: dict, cfg: dict, now: float) -> Alert | None:
+    alerts = _gitlab_alerts(state, cfg, now) + _claude_alerts(state, cfg, now)
+    if not alerts:
+        return None
+    return min(alerts, key=lambda a: (a.style.priority, -a.at))
+
+
+def _alert_block(alert: Alert, now: float) -> dict:
+    style = alert.style
+    right = alert.footer[1]
+    if alert.until:
+        left = alert.until - now
+        right = "verdwijnt zo" if left < 60 else f"verdwijnt over {math.ceil(left / 60)} min"
+    if not right:
+        right = "blijft staan"
+    return {
+        "bg": style.bg,
+        "ink": style.ink,
+        "mood": style.mood,
+        "tag": style.tag,
+        "ti": style.title,
+        "ago": alert.ago or relative(now - alert.at),
+        "cd": alert.cards,
+        "ft": [alert.footer[0], right],
+        # Progress bar: the board fills it from 'at' over 'du' seconds; du 0 = full bar (stays).
+        "at": int(alert.until - alert.shown_for) if alert.until else 0,
+        "du": alert.shown_for if alert.until else 0,
+        "fx": style.effect,
+    }
+
+
+def usage_level(pct: int) -> int:
+    if pct >= USAGE_URGENT:
+        return USAGE_URGENT
+    return USAGE_WARN if pct >= USAGE_WARN else 0
+
+
+def pending_limit(state: dict, now: float) -> tuple[str, str]:
+    """(event id, window) of the first limit warning not tapped away yet; ('', '') when there is none.
+
+    One id per window, level and reset moment: a card tapped away at 80 % comes back at 95 %, and again in the
+    next window. Without a reset moment from Claude Code, a fixed block of the window's length stands in for it."""
+    for window in ("five_hour", "seven_day"):
+        entry = state["usage"].get(window)
+        level = usage_level(entry["pct"]) if entry else 0
+        period = (entry or {}).get("resets_at") or f"b{int(now // WINDOW_SECONDS[window])}"
+        event_id = f"usage-{window}-{level}-{period}" if level else ""
+        if event_id and event_id not in state["acked"]:
+            return event_id, window
+    return "", ""
+
+
+def _limit_block(state: dict, window: str, now: float, tz: ZoneInfo) -> list:
+    """[pct, title, line] for the board's limit card."""
+    entry = state["usage"][window]
+    reset = _reset_text(window, entry["resets_at"], now, tz)
+    return [entry["pct"], f"{LIMIT_NAMES[window]} bijna op", _joined(f"{entry['pct']}% gebruikt", reset)]
+
+
+# --- usage -------------------------------------------------------------------------------------------------
+
+
+def _reset_text(window: str, resets_at: int, now: float, tz: ZoneInfo) -> str:
+    if not resets_at:
+        return ""
+    left = resets_at - now
+    if window == "five_hour" or left < 3600:
+        minutes = max(int(left // 60), 0)
+        if minutes < 60:
+            return f"reset over {minutes} min"
+        return f"reset over {minutes // 60} u {minutes % 60} min"
+    moment = datetime.fromtimestamp(resets_at, tz)
+    return f"reset {WEEKDAYS[moment.weekday()][:2]} {moment:%H:%M}"
+
+
+def _bar(entry: dict | None, window: str, now: float, tz: ZoneInfo) -> list:
+    if not entry:
+        return [-1, "geen data", 0]
+    return [entry["pct"], _reset_text(window, entry["resets_at"], now, tz), int(entry["pct"] >= USAGE_WARN)]
+
+
+def _usage_block(state: dict, now: float, tz: ZoneInfo) -> dict:
+    five = state["usage"].get("five_hour")
+    week = state["usage"].get("seven_day")
+    msg, mood = "Alles onder controle", "idle"
+    if week and week["pct"] >= USAGE_WARN:
+        msg, mood = f"Rustig aan: nog {max(0, 100 - week['pct'])}% deze week", "sweat"
+    if five and five["pct"] >= USAGE_WARN:
+        msg, mood = f"Rustig aan: nog {max(0, 100 - five['pct'])}% in dit venster", "sweat"
+    if not five and not week:
+        msg = "Nog geen usage ontvangen"
+    return {"a": _bar(five, "five_hour", now, tz), "b": _bar(week, "seven_day", now, tz), "m": msg, "mood": mood}
+
+
+# --- sessions ----------------------------------------------------------------------------------------------
+
+
+def _agent_rows(session: dict) -> list[list]:
+    agents = session.get("agents") or [{"name": "hoofdagent", "model": "", "tokens": 0,
+                                        "running": session.get("status") in ("working", "waiting")}]
+    main, subs = agents[0], agents[1:]
+    subs = sorted(subs, key=lambda a: not a["running"])  # running first, otherwise start order
+    rows = []
+    for agent in [main, *subs][:AGENTS_PER_SESSION]:
+        family = agent["model"].split(" ")[0]
+        rows.append([shorten(agent["name"], 18), int(bool(agent["running"])), agent["model"],
+                     MODEL_COLOR.get(family, BLUE), tokens_text(int(agent["tokens"] or 0))])
+    return rows
+
+
+def _sessions_block(state: dict, cfg: dict) -> dict:
+    sessions = sorted((s for s in state["sessions"].values() if s.get("status") in SESSION_ORDER),
+                      key=lambda s: (SESSION_ORDER.index(s["status"]), -s.get("since", 0)))
+    agents = [a for s in sessions for a in (s.get("agents") or [])]
+    total = sum(int(a.get("tokens") or 0) for a in agents)
+    rows = []
+    for session in sessions[:SESSIONS_MAX]:
+        badge, color = SESSION_BADGE[session["status"]]
+        rows.append([shorten(session_client(session, cfg), 16), shorten(session_title(session), 26), badge, color,
+                     _agent_rows(session)])
+    running = sum(1 for a in agents if a.get("running"))
+    footer = [f"{plural(len(agents), 'agent', 'agents')} · {running} actief", f"totaal {tokens_text(total)} tokens"]
+    head = f"CLAUDE CODE · {plural(len(sessions), 'SESSIE', 'SESSIES')}"
+    return {"h": head, "f": footer if sessions else ["", ""], "r": rows}
+
+
+# --- MR and pipeline lists (opened by tapping the overview tiles) ---------------------------------------------
+
+
+def _mr_block(state: dict, cfg: dict) -> dict:
+    """{h, r: [[client, ticket, line, badge, badge colour], ...]}"""
+    mrs = sorted(state["gitlab"].get("mrs", []), key=lambda m: ("denied", "approved", "open").index(m["status"]))
+    rows = []
+    for mr in mrs[:LIST_MAX]:
+        client = clients.from_project_path(mr.get("path") or mr["project"], cfg)
+        badge, color = MR_BADGE[mr["status"]]
+        ticket = f"#{mr['ticket']}" if mr.get("ticket") else ""
+        rows.append([shorten(client, 16), ticket, shorten(f"!{mr['iid']} {mr['title']}", 44), badge, color])
+    return {"h": f"MIJN MR'S · {len(mrs)} OPEN", "r": rows}
+
+
+def _pipe_badge(status: str) -> tuple[str, str]:
+    return PIPE_BADGE.get(status, ("BEZIG", BLUE))
+
+
+def _pipe_block(state: dict, cfg: dict, tz: ZoneInfo) -> dict:
+    """{h, f, r: [[client · project, time, ref, badge, badge colour], ...]}, newest first."""
+    pipes = sorted(state["gitlab"].get("pipes", []), key=lambda p: -p.get("at", 0))
+    rows = []
+    for pipe in pipes[:LIST_MAX]:
+        client = clients.from_project_path(pipe["path"], cfg)
+        badge, color = _pipe_badge(pipe["status"])
+        moment = datetime.fromtimestamp(pipe.get("at", 0), tz)
+        rows.append([shorten(clients.label(client, pipe["path"]), 22), f"{moment:%H:%M}", shorten(pipe["ref"], 44),
+                     badge, color])
+    statuses = [p["status"] for p in pipes]
+    foot = f"{statuses.count('success')} geslaagd · {statuses.count('failed')} gefaald"
+    return {"h": f"PIPELINES · {len(pipes)} VANDAAG", "f": foot if pipes else "", "r": rows}
+
+
+# --- overview ----------------------------------------------------------------------------------------------
+
+
+def _claude_tile(counts: dict[str, int]) -> list[str]:
+    active = counts["working"] + counts["waiting"]
+    if counts["waiting"]:
+        return [str(active), f"{counts['waiting']} wacht", YELLOW]
+    if counts["working"]:
+        return [str(active), f"{counts['working']} bezig", BLUE]
+    if counts["done"]:
+        return ["0", f"{counts['done']} klaar", SKY]
+    return ["0", "geen sessies", DIM]
+
+
+def _mr_tile(gitlab: dict) -> list[str]:
+    if not gitlab.get("configured"):
+        return ["–", "niet ingesteld", DIM]
+    if not gitlab.get("ok"):
+        return ["–", "GitLab offline", DIM]
+    summary = gitlab["summary"]
+    count = str(summary["my_open_mrs"])
+    if summary["changes"]:
+        return [count, f"{summary['changes']} afgekeurd", ORANGE]
+    if summary["approved"]:
+        return [count, f"{summary['approved']} goedgekeurd", GREEN]
+    return [count, "open" if summary["my_open_mrs"] else "geen open", DIM]
+
+
+def _pipeline_tile(gitlab: dict) -> list[str]:
+    if not gitlab.get("configured") or not gitlab.get("ok"):
+        return ["–", "onbekend", DIM]
+    summary = gitlab["summary"]
+    total = summary.get("pipelines_today", 0)
+    ok = f"{summary.get('pipelines_ok', 0)}/{total}"
+    if summary["pipelines_failed"]:
+        return [ok if total else "–", f"{summary['pipelines_failed']} gefaald", RED]
+    if total:
+        return [ok, "groen vandaag", GREEN]
+    return ["–", "nog geen vandaag", DIM]
+
+
+def _bliep(state: dict, counts: dict[str, int]) -> tuple[str, str, str]:
+    """Mood, title and sub line of the Bliep tile."""
+    summary = state["gitlab"]["summary"]
+    usage_high = any(e and e["pct"] >= USAGE_WARN for e in (state["usage"].get("five_hour"),
+                                                             state["usage"].get("seven_day")))
+    agents = sum(1 for s in state["sessions"].values() for a in (s.get("agents") or [])[1:] if a.get("running"))
+    if counts["waiting"]:
+        return "waiting", "Wacht op jou", f"{plural(counts['waiting'], 'sessie wacht', 'sessies wachten')}"
+    if summary.get("pipelines_failed"):
+        return "failed", "Pipeline is rood", plural(summary["pipelines_failed"], "pipeline gefaald", "pipelines gefaald")
+    if summary.get("changes"):
+        return "worried", "Wijzigingen", plural(summary["changes"], "MR afgekeurd", "MR's afgekeurd")
+    if counts["working"]:
+        sub = plural(counts["working"], "sessie", "sessies")
+        return "working", "Druk aan het werk", sub + (f" · {agents} agents bezig" if agents else "")
+    if usage_high:
+        return "sweat", "Rustig aan", "usage boven 80%"
+    return "idle", "Alles rustig", "geen actieve sessies"
+
+
+def _overview(state: dict, counts: dict[str, int]) -> dict:
+    mood, title, sub = _bliep(state, counts)
+    calm = "alles rustig" if mood == "idle" else "aan het werk" if mood == "working" else "let op"
+    return {
+        "cl": calm,
+        "c": _claude_tile(counts),
+        "m": _mr_tile(state["gitlab"]),
+        "p": _pipeline_tile(state["gitlab"]),
+        "mood": mood,
+        "col": MOOD_COLOR[mood],
+        "ti": title,
+        "su": sub,
+    }
+
+
+def _head(now: float, tz: ZoneInfo) -> str:
+    moment = datetime.fromtimestamp(now, tz)
+    return f"{WEEKDAYS[moment.weekday()][:2].upper()} {moment.day} {MONTHS[moment.month - 1][:3].upper()} · WK " \
+           f"{moment.isocalendar().week}"
+
+
+# --- weather -----------------------------------------------------------------------------------------------
+
+
+def weather_icon(code: int, is_day: bool) -> str:
+    """WMO weather code -> Weather Icons name (without the 'wi-' prefix); the firmware has these glyphs."""
+    if code in (0, 1):
+        return "day-sunny" if is_day else "night-clear"
+    if code == 2:
+        return "day-cloudy" if is_day else "night-alt-cloudy"
+    if code in (45, 48):
+        return "fog"
+    if 71 <= code <= 77 or code in (85, 86):
+        return "snow"
+    if code >= 95:
+        return "thunderstorm"
+    if 51 <= code <= 57:
+        return "showers"
+    if 80 <= code <= 82 and is_day:
+        return "day-rain"
+    if 61 <= code <= 67 or 80 <= code <= 82:
+        return "rain"
+    return "cloudy"
+
+
+def lunch_rain(weather: dict, cfg: dict, now: float, tz: ZoneInfo) -> str:
+    """'Regen 12:45–13:15' when rain falls in today's lunch window that has not passed yet, else ''."""
+    today = datetime.fromtimestamp(now, tz)
+    start = datetime.combine(today.date(), datetime.strptime(cfg["lunch_start"], "%H:%M").time(), tz).timestamp()
+    end = datetime.combine(today.date(), datetime.strptime(cfg["lunch_end"], "%H:%M").time(), tz).timestamp()
+    if now >= end:
+        return ""
+    # Each slot holds the rain of the 15 minutes before its timestamp.
+    wet = [t for t, mm in weather.get("rain", []) if start < t <= end and mm >= RAIN_MM]
+    if not wet:
+        return ""
+    return f"Regen {datetime.fromtimestamp(wet[0] - SLOT, tz):%H:%M}–{datetime.fromtimestamp(wet[-1], tz):%H:%M}"
+
+
+def _hour_rows(weather: dict, now: float, tz: ZoneInfo) -> list[list[str]]:
+    upcoming = [h for h in weather.get("hours", []) if h[0] > now][:WEATHER_HOURS]
+    return [[f"{datetime.fromtimestamp(t, tz):%H:%M}", weather_icon(code, day), f"{temp}°",
+             "–" if pct is None else f"{pct}%"] for t, code, day, temp, pct in upcoming]
+
+
+def _rain_note(slots: list[list[float]], lunch: str, tz: ZoneInfo) -> str:
+    if lunch:
+        return f"Lunch: {lunch.lower()}"
+    wet = [t for t, mm in slots if mm >= RAIN_MM]
+    if not wet:
+        return "Droog"
+    if wet[0] == slots[0][0]:
+        return "Het regent nu"
+    return f"Regen vanaf {datetime.fromtimestamp(wet[0] - SLOT, tz):%H:%M}"
+
+
+def _sun_text(weather: dict, tz: ZoneInfo) -> str:
+    rise, down = weather.get("sunrise"), weather.get("sunset")
+    if not rise or not down:
+        return ""
+    return f"Zon {datetime.fromtimestamp(rise, tz):%H:%M}–{datetime.fromtimestamp(down, tz):%H:%M}"
+
+
+def _weather_detail(weather: dict, lunch: str, now: float, tz: ZoneInfo) -> dict:
+    """Weather screen opened from the overview: the next hours, rain per 15 minutes (0.1 mm) and the sun."""
+    slots = [[t, mm] for t, mm in weather.get("rain", []) if t > now][:RAIN_SLOTS]
+    return {
+        "h": _hour_rows(weather, now, tz),
+        "q": [round(mm * 10) for _, mm in slots],
+        "n": _rain_note(slots, lunch, tz),
+        "s": _sun_text(weather, tz),
+    }
+
+
+def _degrees(value: object) -> str:
+    return "–" if value is None else f"{value}°"
+
+
+def _weather_block(state: dict, cfg: dict, now: float, tz: ZoneInfo) -> dict:
+    weather = state.get("weather") or {}
+    if "temp" not in weather or now - weather.get("updated", 0) > WEATHER_MAX_AGE:
+        return {}
+    text = next((text for codes, text in WEATHER_TEXT if weather["code"] in codes), "")
+    chance = weather.get("precip_pct")
+    block = {
+        "i": weather_icon(weather["code"], weather["is_day"]),
+        "t": f"{weather['temp']}°",
+        "p": "–" if chance is None else f"{chance}%",
+        "w": f"{weather.get('wind_bft', 0)} Bft",
+        "r": f"{_degrees(weather.get('min'))} / {_degrees(weather.get('max'))}",
+        "d": _joined(text, "" if chance is None else f"{chance}% regen"),
+    }
+    rain = lunch_rain(weather, cfg["weather"], now, tz)
+    if rain:
+        block["l"] = f"Lunch: {rain.lower()}"
+    return {"wx": block, "wd": _weather_detail(weather, rain, now, tz)}
+
+
+# --- idle --------------------------------------------------------------------------------------------------
+
+
+def in_work_hours(work: dict, now: float) -> bool:
+    moment = datetime.fromtimestamp(now, ZoneInfo(work["tz"]))
+    if moment.weekday() not in work["days"]:
+        return False
+    return work["start"] <= f"{moment:%H:%M}" < work["end"]
+
+
+def idle_level(state: dict, cfg: dict, now: float, busy: bool) -> int:
+    """Rest screen after 10 quiet minutes, bored after 30, then they swap every 5 minutes."""
+    if now - state.get("last_touch", 0) < TOUCH_AWAKE:
+        return IDLE_NONE
+    if not in_work_hours(cfg["work"], now):
+        return IDLE_NIGHT
+    if busy:
+        return IDLE_NONE
+    quiet = now - state.get("last_change", now)
+    if quiet < REST_AFTER:
+        return IDLE_NONE
+    if quiet < BORED_AFTER:
+        return IDLE_REST
+    return IDLE_BORED if int((quiet - BORED_AFTER) // SWAP_EVERY) % 2 == 0 else IDLE_REST
+
+
+def rest_block(state: dict, now: float, tz: ZoneInfo, weather: dict) -> dict:
+    moment = datetime.fromtimestamp(now, tz)
+    since = datetime.fromtimestamp(state.get("last_change", now), tz)
+    return {
+        "since": f"{since:%H:%M}",
+        "d": f"{WEEKDAYS[moment.weekday()]} {moment.day} {MONTHS[moment.month - 1]}",
+        "w": weather.get("d", ""),
+    }
+
+
+# --- toasts ------------------------------------------------------------------------------------------------
+
+
+def _toast(state: dict, cfg: dict, now: float) -> list[str] | None:
+    fresh = [t for t in state.get("toasts", []) if 0 <= now - t["at"] < TOAST_SECONDS]
+    if not fresh:
+        return None
+    toast = fresh[-1]
+    session = state["sessions"].get(toast.get("sid", ""), {})
+    client = session_client(session, cfg) if session else ""
+    if toast["kind"] == "agent":
+        text = _joined("Agent gestart", toast.get("name"), client)
+    else:
+        text = _joined("Sessie gestart", client, session_title(session) if session else "")
+    return [shorten(text, 44), f"{toast['kind']}-{int(toast['at'])}"]
+
+
+# --- frame -------------------------------------------------------------------------------------------------
+
+
+def encode(frame: dict) -> bytes:
+    """The frame as sent to the board."""
+    return json.dumps(frame, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+_last_trim_log = 0.0
+
+
+def fit_frame(frame: dict) -> dict:
+    """Drops list rows (longest list first), then the weather detail, until the frame fits the board's buffer.
+
+    Titles are cut in characters, but non-ASCII text (accents, emoji) takes up to 4 bytes per character."""
+    global _last_trim_log
+    size = len(encode(frame))
+    dropped = 0
+    while size > FRAME_BYTES:
+        lists = [frame[key]["r"] for key in ("pl", "mr", "ss") if frame.get(key, {}).get("r")]
+        if not lists and "wd" not in frame:
+            break
+        if lists:
+            max(lists, key=len).pop()
+        if not lists:
+            frame.pop("wd")
+        dropped += 1
+        size = len(encode(frame))
+    if dropped and time.monotonic() - _last_trim_log > TRIM_LOG_EVERY:
+        _last_trim_log = time.monotonic()
+        log.warning("Frame te groot voor het bordje: %d onderdelen weggelaten, nu %d bytes", dropped, size)
+    if size > FRAME_BYTES:
+        log.warning("Frame past niet op het bordje (%d bytes)", size)
+    return frame
+
+
+def build_frame(state: dict, cfg: dict, now: float) -> dict:
+    tz = ZoneInfo(cfg["work"]["tz"])
+    counts = _counts(state["sessions"])
+    frame = {
+        "v": FRAME_VERSION,
+        "t": int(now),
+        "tz": posix_tz(cfg["work"]["tz"]),
+        "br": int(cfg["device"].get("brightness", 60)),
+        "off": bool(state["gitlab"].get("configured") and not state["gitlab"].get("ok")),
+        "hd": _head(now, tz),
+        "s": "overview",
+        "ack": "",
+        "al": 0,
+        "ov": _overview(state, counts),
+        "us": _usage_block(state, now, tz),
+        "ss": _sessions_block(state, cfg),
+        "mr": _mr_block(state, cfg),
+        "pl": _pipe_block(state, cfg, tz),
+        **_weather_block(state, cfg, now, tz),
+    }
+    alert = pick(state, cfg, now)
+    limit_id, window = pending_limit(state, now)
+    if alert:
+        frame.update(s="alert", ack=alert.event_id, al=alert.style.pulses, ev=_alert_block(alert, now))
+    elif limit_id:
+        # A card over the current screen, like the low-battery one; tapping it away acks it.
+        limit = _limit_block(state, window, now, tz)
+        frame.update(ack=limit_id, al=2 if usage_level(limit[0]) == USAGE_URGENT else 1, lm=limit)
+    busy = bool(alert or limit_id or counts["working"] or counts["waiting"])
+    frame["idle"] = idle_level(state, cfg, now, busy)
+    frame["rs"] = rest_block(state, now, tz, frame.get("wx", {}))  # also for the rest screen opened by a swipe up
+    toast = _toast(state, cfg, now)
+    if toast:
+        frame["to"] = toast
+    return fit_frame(frame)

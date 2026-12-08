@@ -1,0 +1,525 @@
+#!/usr/bin/python3
+"""Bliep companion: GTK app to enter the settings, pick the board and see the bridge status."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
+
+from bliep import ble, config, demo, gitlab, links  # noqa: E402
+
+APP_ID = "nl.elgentos.Bliep"
+DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"]
+SCAN_SECONDS = 8
+SERVICE = "bliep-bridge.service"
+GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
+
+
+def bridge_url(cfg: dict, path: str) -> str:
+    return f"http://127.0.0.1:{cfg['port']}{path}"
+
+
+def bridge_request(cfg: dict, path: str, payload: dict | None = None) -> dict:
+    data = None if payload is None else json.dumps(payload).encode()
+    request = urllib.request.Request(bridge_url(cfg, path), data=data, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=2) as response:
+        return json.loads(response.read())
+
+
+def hooks_installed() -> bool:
+    settings = Path.home() / ".claude" / "settings.json"
+    return settings.exists() and "bliep-hook.sh" in settings.read_text()
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app: Adw.Application) -> None:
+        super().__init__(application=app, title="Bliep", default_width=560, default_height=720)
+        self.cfg = config.load()
+        self.toasts = Adw.ToastOverlay()
+        stack = Adw.ViewStack()
+        stack.add_titled_with_icon(self._now_page(), "now", "Nu", "view-list-symbolic")
+        stack.add_titled_with_icon(self._status_page(), "status", "Status", "utilities-system-monitor-symbolic")
+        stack.add_titled_with_icon(self._board_page(), "board", "Bordje", "bluetooth-symbolic")
+        stack.add_titled_with_icon(self._gitlab_page(), "gitlab", "GitLab", "network-server-symbolic")
+        stack.add_titled_with_icon(self._work_page(), "work", "Werktijden", "alarm-symbolic")
+        stack.add_titled_with_icon(self._places_page(), "places", "Klanten & weer", "weather-few-clouds-symbolic")
+        header = Adw.HeaderBar(title_widget=Adw.ViewSwitcher(stack=stack, policy=Adw.ViewSwitcherPolicy.WIDE))
+        save = Gtk.Button(label="Opslaan", css_classes=["suggested-action"])
+        save.connect("clicked", self.on_save)
+        header.pack_end(save)
+        view = Adw.ToolbarView(content=stack)
+        view.add_top_bar(header)
+        self.toasts.set_child(view)
+        self.set_content(self.toasts)
+        GLib.timeout_add_seconds(2, self.refresh_status)
+        self.refresh_status()
+
+    def toast(self, text: str) -> None:
+        self.toasts.add_toast(Adw.Toast(title=text, timeout=4))
+
+    # --- status ------------------------------------------------------------------
+    def _status_page(self) -> Adw.PreferencesPage:
+        page = Adw.PreferencesPage()
+        bridge = Adw.PreferencesGroup(title="Bridge")
+        self.row_bridge = Adw.ActionRow(title="Bridge", subtitle="…")
+        restart = Gtk.Button(label="Herstarten", valign=Gtk.Align.CENTER)
+        restart.connect("clicked", lambda _b: self.systemctl("restart"))
+        self.row_bridge.add_suffix(restart)
+        self.row_ble = Adw.ActionRow(title="Bluetooth", subtitle="…")
+        self.row_battery = Adw.ActionRow(title="Accu bordje", subtitle="…")
+        self.row_gitlab = Adw.ActionRow(title="GitLab", subtitle="…")
+        self.row_screen = Adw.ActionRow(title="Scherm nu", subtitle="…")
+        self.row_weather = Adw.ActionRow(title="Weer", subtitle="…")
+        for row in (self.row_bridge, self.row_ble, self.row_battery, self.row_gitlab, self.row_screen, self.row_weather):
+            bridge.add(row)
+        page.add(bridge)
+
+        demo_group = Adw.PreferencesGroup(title="Demo", description="Toon een scherm 2 minuten op het bordje.")
+        self.demo_keys = list(demo.SCREENS)
+        self.demo_row = Adw.ComboRow(title="Scherm", model=Gtk.StringList.new(list(demo.SCREENS.values())))
+        show = Gtk.Button(label="Toon", valign=Gtk.Align.CENTER)
+        show.connect("clicked", self.on_demo)
+        self.demo_row.add_suffix(show)
+        demo_group.add(self.demo_row)
+        page.add(demo_group)
+
+        claude = Adw.PreferencesGroup(title="Claude Code")
+        self.row_hooks = Adw.ActionRow(title="Hooks en statusline")
+        claude.add(self.row_hooks)
+        page.add(claude)
+        return page
+
+    def refresh_status(self) -> bool:
+        threading.Thread(target=self._fetch_status, daemon=True).start()
+        return True
+
+    def _fetch_status(self) -> None:
+        try:
+            status = bridge_request(self.cfg, "/status")
+        except (urllib.error.URLError, OSError, ValueError):
+            status = None
+        GLib.idle_add(self._show_status, status)
+
+    def _show_status(self, status: dict | None) -> bool:
+        installed = hooks_installed()
+        self.row_hooks.set_subtitle("geïnstalleerd" if installed else "niet geïnstalleerd: draai claude-hooks/install.sh")
+        if status is None:
+            self.row_bridge.set_subtitle(f"niet bereikbaar op poort {self.cfg['port']}")
+            for row in (self.row_ble, self.row_battery, self.row_gitlab, self.row_screen, self.row_weather):
+                row.set_subtitle("—")
+            self._show_now(None)
+            return False
+        self.row_bridge.set_subtitle("draait" + (f" · demo: {status['demo']}" if status["demo"] else ""))
+        ble_info = status["ble"]
+        self.row_ble.set_subtitle(ble_info["status"] + (f" · {ble_info['error']}" if ble_info["error"] and not ble_info["connected"] else ""))
+        self.row_battery.set_subtitle(self._battery_text(status["board"].get("battery")))
+        self.row_gitlab.set_subtitle(self._gitlab_text(status["gitlab"]))
+        self.row_screen.set_subtitle(f"{status['screen']}" + (f" · {IDLE_TEXT[status['idle']]}" if status["idle"] else ""))
+        self.row_weather.set_subtitle(self._weather_text(status["weather"]))
+        self._show_now(status)
+        return False
+
+    @staticmethod
+    def _weather_text(weather: dict) -> str:
+        wx = weather.get("frame") or {}
+        if not wx:
+            return weather.get("error") or "nog geen gegevens"
+        parts = [wx["t"], wx["d"], wx["w"], wx["r"], wx.get("l", "")]
+        return " · ".join(p for p in parts if p)
+
+    # --- now -----------------------------------------------------------------------
+    def _now_page(self) -> Adw.PreferencesPage:
+        self.now_page = Adw.PreferencesPage()
+        self.now_groups: list[Adw.PreferencesGroup] = []
+        self.now_signature = ""
+        return self.now_page
+
+    def _show_now(self, status: dict | None) -> None:
+        """Rebuilds the overview of what the board knows, only when it changed (no flicker)."""
+        frame = (status or {}).get("frame") or {}
+        signature = json.dumps([frame.get(k) for k in ("ss", "mr", "pl", "ev")] + [(status or {}).get("events")],
+                               sort_keys=True, default=str)
+        if signature == self.now_signature:
+            return
+        self.now_signature = signature
+        for group in self.now_groups:
+            self.now_page.remove(group)
+        self.now_groups = []
+        if status is None:
+            self._now_group("Bridge niet bereikbaar", [])
+            return
+        self._now_alerts(frame.get("ev"), status.get("events", []), (frame.get("ack") or "").split("|"))
+        self._now_sessions(frame.get("ss") or {})
+        self._now_list(frame.get("mr") or {}, "Geen open MR's")
+        self._now_list(frame.get("pl") or {}, "Nog geen pipelines vandaag")
+
+    def _now_group(self, title: str, rows: list[Gtk.Widget], description: str = "") -> None:
+        group = Adw.PreferencesGroup(title=GLib.markup_escape_text(title), description=description)
+        for row in rows:
+            group.add(row)
+        self.now_page.add(group)
+        self.now_groups.append(group)
+
+    @staticmethod
+    def _row(title: str, subtitle: str = "", suffix: str = "") -> Adw.ActionRow:
+        row = Adw.ActionRow(title=GLib.markup_escape_text(title), subtitle=GLib.markup_escape_text(subtitle))
+        if suffix:
+            row.add_suffix(Gtk.Label(label=suffix, css_classes=["dim-label"]))
+        return row
+
+    def _now_alerts(self, alert: dict | None, events: list[dict], shown: list[str]) -> None:
+        rows = []
+        if alert:
+            cards = " / ".join(" · ".join(filter(None, card)) for card in alert["cd"])
+            rows.append(self._row(alert["ti"].replace("-\n", "").replace("\n", " "), cards, "op het scherm"))
+        for event in events:
+            if event["id"] in shown:
+                continue
+            first, _, second = (event.get("body") or "").partition("\n")
+            row = self._row(KIND_TEXT.get(event["kind"], event["kind"]), " · ".join(filter(None, [first, second])))
+            if links.is_web(event.get("url")):
+                button = Gtk.Button(icon_name="web-browser-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Openen")
+                button.connect("clicked", lambda _b, url=event["url"]: links.open_web(url))
+                row.add_suffix(button)
+            rows.append(row)
+        self._now_group("Meldingen", rows or [self._row("Geen open meldingen")])
+
+    def _now_sessions(self, block: dict) -> None:
+        rows = []
+        for client, title, badge, _color, agents in block.get("r", []):
+            expander = Adw.ExpanderRow(title=GLib.markup_escape_text(f"{client} · {title}"),
+                                       subtitle=GLib.markup_escape_text(badge.lower()))
+            for name, running, model, _model_color, tokens in agents:
+                expander.add_row(self._row(name, f"{model} · {'actief' if running else 'klaar'}", f"{tokens} tokens"))
+            rows.append(expander)
+        footer = " · ".join(filter(None, block.get("f", [])))
+        self._now_group(block.get("h", "Claude Code").capitalize(), rows or [self._row("Geen lopende sessies")], footer)
+
+    def _now_list(self, block: dict, empty: str) -> None:
+        rows = [self._row(f"{big} {tag}".strip(), line, badge.lower()) for big, tag, line, badge, _color in block.get("r", [])]
+        self._now_group(block.get("h", "").capitalize(), rows or [self._row(empty)], block.get("f", ""))
+
+    @staticmethod
+    def _battery_text(battery: dict | None) -> str:
+        if not battery:
+            return "onbekend"
+        if not battery.get("present"):
+            return "geen accu aangesloten" + (" · USB" if battery.get("usb") else "")
+        text = f"{battery.get('pct', '?')}%"
+        if battery.get("chg"):
+            text += " · laadt op"
+        return text + f" · {time.strftime('%H:%M', time.localtime(battery.get('at', 0)))}"
+
+    @staticmethod
+    def _gitlab_text(info: dict) -> str:
+        if not info["configured"]:
+            return "niet ingesteld"
+        if not info["ok"]:
+            return f"offline · {info['error']}"
+        summary = info["summary"]
+        when = time.strftime("%H:%M:%S", time.localtime(info["last_poll"])) if info["last_poll"] else "—"
+        return f"{summary['my_open_mrs']} open MR's · {summary['pipelines_failed']} gefaalde pipelines · {when}"
+
+    def on_demo(self, _button: Gtk.Button) -> None:
+        name = self.demo_keys[self.demo_row.get_selected()]
+        try:
+            bridge_request(self.cfg, "/demo", {"screen": name})
+            self.toast(f"Demo: {demo.SCREENS[name]}")
+        except (urllib.error.URLError, OSError) as exc:
+            self.toast(f"Bridge niet bereikbaar: {exc}")
+
+    def systemctl(self, action: str) -> None:
+        result = subprocess.run(["systemctl", "--user", action, SERVICE], capture_output=True, text=True)
+        self.toast("Bridge herstart" if result.returncode == 0 else result.stderr.strip() or "Mislukt")
+
+    # --- board -------------------------------------------------------------------
+    def _board_page(self) -> Adw.PreferencesPage:
+        page = Adw.PreferencesPage()
+        group = Adw.PreferencesGroup(title="Bordje",
+                                     description="Zet het bordje aan, zoek en kies het. Koppelen gebeurt de eerste keer automatisch.")
+        self.row_device = Adw.ActionRow(title="Gekozen bordje", subtitle=self._device_text())
+        pair = Gtk.Button(label="Koppelen", valign=Gtk.Align.CENTER)
+        pair.connect("clicked", self.on_pair)
+        self.row_device.add_suffix(pair)
+        group.add(self.row_device)
+        self.scan_button = Gtk.Button(label="Zoeken", valign=Gtk.Align.CENTER)
+        self.scan_button.connect("clicked", self.on_scan)
+        group.set_header_suffix(self.scan_button)
+        page.add(group)
+        self.found_group = Adw.PreferencesGroup(title="Gevonden")
+        self.found_rows: list[Adw.ActionRow] = []
+        page.add(self.found_group)
+
+        display = Adw.PreferencesGroup(title="Scherm")
+        self.row_brightness = Adw.SpinRow.new_with_range(10, 100, 5)
+        self.row_brightness.set_title("Helderheid (%)")
+        self.row_brightness.set_value(self.cfg["device"]["brightness"])
+        display.add(self.row_brightness)
+        page.add(display)
+        return page
+
+    def _device_text(self) -> str:
+        device = self.cfg["device"]
+        if not device.get("address"):
+            return "nog geen bordje gekozen"
+        return f"{device.get('name') or 'Bliep'} · {device['address']}"
+
+    def on_scan(self, button: Gtk.Button) -> None:
+        button.set_sensitive(False)
+        button.set_label("Zoeken…")
+        try:
+            bus = ble.system_bus()
+            adapter = ble.adapter_path(ble.managed_objects(bus))
+            if not adapter:
+                raise GLib.Error("Geen Bluetooth-adapter gevonden")
+            filt = GLib.Variant("(a{sv})", ({"Transport": GLib.Variant("s", "le")},))
+            bus.call_sync(ble.BLUEZ, adapter, ble.ADAPTER_IFACE, "SetDiscoveryFilter", filt, None, Gio.DBusCallFlags.NONE, 5000, None)
+            bus.call_sync(ble.BLUEZ, adapter, ble.ADAPTER_IFACE, "StartDiscovery", None, None, Gio.DBusCallFlags.NONE, 5000, None)
+        except GLib.Error as exc:
+            if "InProgress" not in exc.message:
+                self.toast(f"Zoeken mislukt: {exc.message}")
+                self._scan_done(button)
+                return
+        GLib.timeout_add_seconds(SCAN_SECONDS, self._scan_finished, button)
+
+    def _scan_finished(self, button: Gtk.Button) -> bool:
+        bus = ble.system_bus()
+        objects = ble.managed_objects(bus)
+        adapter = ble.adapter_path(objects)
+        try:
+            bus.call_sync(ble.BLUEZ, adapter, ble.ADAPTER_IFACE, "StopDiscovery", None, None, Gio.DBusCallFlags.NONE, 5000, None)
+        except GLib.Error:
+            pass
+        for row in self.found_rows:
+            self.found_group.remove(row)
+        self.found_rows = []
+        boards = ble.find_boards(objects)
+        for board in boards:
+            row = Adw.ActionRow(title=board["name"] or "Bliep",
+                                subtitle=f"{board['address']}" + (" · gekoppeld" if board["paired"] else ""))
+            choose = Gtk.Button(label="Kiezen", valign=Gtk.Align.CENTER)
+            choose.connect("clicked", self.on_choose, board)
+            row.add_suffix(choose)
+            self.found_group.add(row)
+            self.found_rows.append(row)
+        if not boards:
+            self.toast("Geen bordje gevonden. Staat het aan en in de buurt?")
+        self._scan_done(button)
+        return False
+
+    @staticmethod
+    def _scan_done(button: Gtk.Button) -> None:
+        button.set_sensitive(True)
+        button.set_label("Zoeken")
+
+    def on_choose(self, _button: Gtk.Button, board: dict) -> None:
+        self.cfg["device"]["address"] = board["address"]
+        self.cfg["device"]["name"] = board["name"]
+        self.row_device.set_subtitle(self._device_text())
+        self.on_save(None)
+
+    def on_pair(self, _button: Gtk.Button) -> None:
+        try:
+            bridge_request(self.cfg, "/pair", {})
+            self.toast("Koppelen gestart; bevestig eventueel de melding van je systeem")
+        except (urllib.error.URLError, OSError) as exc:
+            self.toast(f"Bridge niet bereikbaar: {exc}")
+
+    # --- GitLab ------------------------------------------------------------------
+    def _gitlab_page(self) -> Adw.PreferencesPage:
+        page = Adw.PreferencesPage()
+        group = Adw.PreferencesGroup(title="GitLab", description="Personal access token met scope read_api.")
+        gl = self.cfg["gitlab"]
+        self.row_url = Adw.EntryRow(title="URL", text=gl["url"])
+        self.row_token = Adw.PasswordEntryRow(title="Token", text=gl.get("token", ""))
+        self.row_projects = Adw.EntryRow(title="Extra projecten (pad, kommagescheiden)", text=", ".join(gl["extra_projects"]))
+        self.row_poll = Adw.SpinRow.new_with_range(20, 600, 5)
+        self.row_poll.set_title("Poll-interval (s)")
+        self.row_poll.set_value(gl["poll_seconds"])
+        for row in (self.row_url, self.row_token, self.row_projects, self.row_poll):
+            group.add(row)
+        test = Gtk.Button(label="Test verbinding", valign=Gtk.Align.CENTER)
+        test.connect("clicked", self.on_test_gitlab)
+        group.set_header_suffix(test)
+        self.row_gitlab_test = Adw.ActionRow(title="Resultaat", subtitle="nog niet getest")
+        group.add(self.row_gitlab_test)
+        page.add(group)
+        return page
+
+    def on_test_gitlab(self, _button: Gtk.Button) -> None:
+        url = self.row_url.get_text().strip()
+        token = self.row_token.get_text().strip()
+        self.row_gitlab_test.set_subtitle("bezig…")
+
+        def work() -> None:
+            try:
+                result = gitlab.check_connection(url, token)
+            except gitlab.GitLabError as exc:
+                result = f"Mislukt: {exc}"
+            GLib.idle_add(self.row_gitlab_test.set_subtitle, result)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    # --- work hours --------------------------------------------------------------
+    def _work_page(self) -> Adw.PreferencesPage:
+        page = Adw.PreferencesPage()
+        work = self.cfg["work"]
+        group = Adw.PreferencesGroup(title="Werktijden", description="Buiten deze tijden slaapt Bliep en is het scherm gedimd.")
+        self.row_start = Adw.EntryRow(title="Begin (UU:MM)", text=work["start"])
+        self.row_end = Adw.EntryRow(title="Eind (UU:MM)", text=work["end"])
+        self.row_tz = Adw.EntryRow(title="Tijdzone", text=work["tz"])
+        for row in (self.row_start, self.row_end, self.row_tz):
+            group.add(row)
+        page.add(group)
+        days = Adw.PreferencesGroup(title="Werkdagen")
+        self.day_rows = []
+        for index, day in enumerate(DAYS):
+            row = Adw.SwitchRow(title=day, active=index in work["days"])
+            days.add(row)
+            self.day_rows.append(row)
+        page.add(days)
+        return page
+
+    # --- clients and weather --------------------------------------------------------
+    def _places_page(self) -> Adw.PreferencesPage:
+        page = Adw.PreferencesPage()
+        clients = self.cfg["clients"]
+        group = Adw.PreferencesGroup(
+            title="Klanten",
+            description="Klantnaam = map onder de werkmap (~/workspace/<klant>/…) of de GitLab-groep. "
+                        "Hieronder kun je per map- of groepsnaam een andere naam opgeven, één per regel: acme = Acme B.V.")
+        self.row_root = Adw.EntryRow(title="Werkmap", text=clients["root"])
+        group.add(self.row_root)
+        self.clients_buffer = Gtk.TextBuffer(text="\n".join(f"{k} = {v}" for k, v in clients["names"].items()))
+        view = Gtk.TextView(buffer=self.clients_buffer, monospace=True, top_margin=8, bottom_margin=8,
+                            left_margin=8, right_margin=8, height_request=120, css_classes=["card"])
+        group.add(view)
+        page.add(group)
+
+        weather = self.cfg["weather"]
+        wx = Adw.PreferencesGroup(title="Weer", description="Open-Meteo, elke 15 minuten. Regen tijdens de lunch wordt apart getoond.")
+        self.row_wx_enabled = Adw.SwitchRow(title="Weer tonen", active=weather["enabled"])
+        self.row_place = Adw.EntryRow(title="Plaats", text=weather["place"])
+        find = Gtk.Button(icon_name="system-search-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Coördinaten zoeken")
+        find.connect("clicked", self.on_geocode)
+        self.row_place.add_suffix(find)
+        self.row_lat = Adw.EntryRow(title="Breedtegraad", text=str(weather["lat"]))
+        self.row_lon = Adw.EntryRow(title="Lengtegraad", text=str(weather["lon"]))
+        self.row_lunch_start = Adw.EntryRow(title="Lunch van (UU:MM)", text=weather["lunch_start"])
+        self.row_lunch_end = Adw.EntryRow(title="Lunch tot (UU:MM)", text=weather["lunch_end"])
+        for row in (self.row_wx_enabled, self.row_place, self.row_lat, self.row_lon, self.row_lunch_start,
+                    self.row_lunch_end):
+            wx.add(row)
+        page.add(wx)
+        return page
+
+    def on_geocode(self, _button: Gtk.Button) -> None:
+        place = self.row_place.get_text().strip()
+        if not place:
+            return
+
+        def work() -> None:
+            query = urllib.parse.urlencode({"name": place, "count": 1, "language": "nl"})
+            try:
+                with urllib.request.urlopen(f"{GEOCODE_URL}?{query}", timeout=10) as response:
+                    found = (json.loads(response.read()).get("results") or [None])[0]
+            except (urllib.error.URLError, OSError, ValueError):
+                found = None
+            GLib.idle_add(self._geocoded, place, found)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _geocoded(self, place: str, found: dict | None) -> bool:
+        if not found:
+            self.toast(f"Geen coördinaten gevonden voor {place}")
+            return False
+        self.row_lat.set_text(f"{found['latitude']:.4f}")
+        self.row_lon.set_text(f"{found['longitude']:.4f}")
+        self.toast(f"{found['name']}, {found.get('country', '')}: klik op Opslaan")
+        return False
+
+    def _client_names(self) -> dict[str, str]:
+        start, end = self.clients_buffer.get_bounds()
+        names = {}
+        for line in self.clients_buffer.get_text(start, end, False).splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key.strip() and value.strip():
+                names[key.strip()] = value.strip()
+        return names
+
+    # --- save --------------------------------------------------------------------
+    def _valid_time(self, value: str) -> bool:
+        try:
+            time.strptime(value, "%H:%M")
+        except ValueError:
+            return False
+        return len(value) == 5
+
+    def on_save(self, _button: Gtk.Button | None) -> None:
+        start, end = self.row_start.get_text().strip(), self.row_end.get_text().strip()
+        if not (self._valid_time(start) and self._valid_time(end)):
+            self.toast("Werktijden moeten als UU:MM, bijvoorbeeld 08:30")
+            return
+        tz = self.row_tz.get_text().strip()
+        if not Path("/usr/share/zoneinfo", tz).is_file():
+            self.toast(f"Onbekende tijdzone: {tz}")
+            return
+        lunch = (self.row_lunch_start.get_text().strip(), self.row_lunch_end.get_text().strip())
+        if not all(self._valid_time(t) for t in lunch):
+            self.toast("Lunchtijden moeten als UU:MM, bijvoorbeeld 12:30")
+            return
+        try:
+            lat, lon = float(self.row_lat.get_text().replace(",", ".")), float(self.row_lon.get_text().replace(",", "."))
+        except ValueError:
+            self.toast("Breedte- en lengtegraad moeten getallen zijn")
+            return
+        cfg = self.cfg
+        cfg["clients"].update(root=self.row_root.get_text().strip() or "~/workspace", names=self._client_names())
+        cfg["weather"].update(enabled=self.row_wx_enabled.get_active(), place=self.row_place.get_text().strip(),
+                              lat=lat, lon=lon, lunch_start=lunch[0], lunch_end=lunch[1])
+        cfg["gitlab"].update(
+            url=self.row_url.get_text().strip().rstrip("/"),
+            extra_projects=[p.strip() for p in self.row_projects.get_text().split(",") if p.strip()],
+            poll_seconds=int(self.row_poll.get_value()),
+        )
+        cfg["device"]["brightness"] = int(self.row_brightness.get_value())
+        cfg["work"].update(start=start, end=end, tz=tz,
+                           days=[i for i, row in enumerate(self.day_rows) if row.get_active()])
+        config.save(cfg, token=self.row_token.get_text().strip())
+        self.cfg = config.load()
+        self.toast("Opgeslagen; de bridge neemt het binnen enkele seconden over")
+
+
+IDLE_TEXT = {1: "rustscherm", 2: "verveeld", 3: "nacht"}
+KIND_TEXT = {"pipeline_failed": "Pipeline gefaald", "pipeline_success": "Pipeline geslaagd",
+             "mr_changes_requested": "Wijzigingen gevraagd", "mr_approved": "MR goedgekeurd",
+             "client_comment": "Klant reageert"}
+
+
+class App(Adw.Application):
+    def __init__(self) -> None:
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+
+    def do_activate(self) -> None:
+        window = self.get_active_window() or Window(self)
+        window.present()
+
+
+if __name__ == "__main__":
+    sys.exit(App().run(sys.argv))

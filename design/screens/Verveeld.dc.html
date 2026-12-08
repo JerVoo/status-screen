@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Bliep verveelt zich</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Aldrich&amp;family=Andika:wght@400;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 480px; height: 480px; box-sizing: border-box; border-radius: 44px; overflow: hidden; background: #000000; color: #D6D9DE; padding: 24px; display: flex; flex-direction: column"><div style="display: flex; justify-content: space-between; align-items: center; height: 20px; font-family: 'Andika', sans-serif; font-size: 13px; font-weight: 700; letter-spacing: 1px; color: #5E636B"><span>BLIEP VERVEELT ZICH</span><span style="display: flex; align-items: center; gap: 6px"><svg width="17" height="13" viewBox="0 0 17 13" fill="none" stroke="#5E636B" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M1.5 4.5 Q8.5 -1 15.5 4.5"></path><path d="M4.5 7.5 Q8.5 4.5 12.5 7.5"></path><circle cx="8.5" cy="10.5" r="1" fill="#5E636B" stroke="none"></circle></svg><svg width="27" height="13" viewBox="0 0 27 13" aria-hidden="true"><rect x="0.75" y="0.75" width="22" height="11.5" rx="3" stroke="#5E636B" stroke-width="1.5" fill="none"></rect><rect x="24" y="4" width="2.2" height="5" rx="1" fill="#5E636B"></rect><rect x="2.75" y="2.75" width="13.7" height="7.5" rx="1.5" fill="#5E636B"></rect></svg><span>78%</span></span></div><div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 150px; text-align: center; font-family: 'Aldrich', sans-serif; font-size: 136px; line-height: 140px; letter-spacing: -2px; color: #24272D">13:27</div><div style="position: relative; flex: 1; display: flex; align-items: center; justify-content: center"><div style="width: 270px; height: 270px; display: flex; align-items: center; justify-content: center; transition: transform 350ms cubic-bezier(.3,1.4,.6,1); transform: {{ tf }}"><dc-import name="Face" mood="{{ mood }}" color="#E6E6E6" bg="#000000" size="270" hint-size="270px,270px"></dc-import></div></div><div style="position: relative; display: flex; justify-content: space-between; font-family: 'Andika', sans-serif; font-size: 13px"><span style="color: #8A8F98">{{ actLabel }}</span><span style="color: #5E636B">tik om wakker te maken</span></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":480,"height":480}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { i: 0 }; }
+  componentDidMount() {
+    this.t = setInterval(() => this.setState({ i: (this.state.i + 1) % this.steps().length }), 900);
+  }
+  componentWillUnmount() { clearInterval(this.t); }
+  steps() {
+    const s = (act, mood, tf) => ({ act, mood, tf: tf || 'none' });
+    return [
+      s(0, 'idle'), s(0, 'lookLeft', 'translateX(-12px)'), s(0, 'lookLeft', 'translateX(-12px)'),
+      s(0, 'lookRight', 'translateX(12px)'), s(0, 'lookRight', 'translateX(12px)'), s(0, 'blink'), s(0, 'idle'),
+      s(1, 'whistle', 'translateY(-6px) rotate(-5deg)'), s(1, 'whistle', 'rotate(5deg)'),
+      s(1, 'whistle', 'translateY(-6px) rotate(-5deg)'), s(1, 'whistle', 'rotate(5deg)'),
+      s(2, 'happy', 'translateY(-40px)'), s(2, 'happy'), s(2, 'happy', 'translateY(-22px)'), s(2, 'happy'),
+      s(3, 'yawn', 'scale(1.08)'), s(3, 'yawn', 'scale(1.08)'), s(3, 'blink'), s(3, 'sleep'), s(3, 'sleep'), s(3, 'sleep')
+    ];
+  }
+  renderVals() {
+    const names = ['Bliep kijkt rond', 'Bliep fluit een deuntje', 'Bliep stuitert', 'Bliep dut in'];
+    const cur = this.steps()[this.state.i];
+    const drift = ['none', 'translate(2px, 1px)', 'translate(1px, 3px)', 'translate(-1px, 2px)'][Math.floor(this.state.i / 5) % 4];
+    return { mood: cur.mood, tf: cur.tf, actLabel: names[cur.act], drift };
+  }
+}
+</script>
+</body>
+</html>

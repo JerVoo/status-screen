@@ -1,0 +1,24 @@
+#pragma once
+/* All screens of the board. Every function must be called with the LVGL lock held. */
+
+#include <stdbool.h>
+
+#include "board.h"
+#include "frame.h"
+
+typedef struct {
+    void (*send)(const char *json);   /* message to the bridge (BLE notify) */
+    void (*start_pairing)(void);      /* long press: open the pairing window */
+} ui_callbacks_t;
+
+typedef struct {
+    bool connected;
+    bool ever_connected;
+    int pairing_seconds_left;          /* 0 when not in pairing mode */
+    char name[24];
+} ui_link_t;
+
+void ui_init(const ui_callbacks_t *callbacks);
+void ui_apply_frame(const frame_t *frame);
+void ui_set_link(const ui_link_t *link);
+void ui_set_battery(const board_battery_t *battery);

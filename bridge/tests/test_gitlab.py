@@ -1,0 +1,141 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from bliep import gitlab  # noqa: E402
+from bliep.store import Store  # noqa: E402
+
+ME = {"id": 1, "username": "me"}
+
+
+class FakeClient:
+    def __init__(self) -> None:
+        self.mrs = [{"project_id": 7, "iid": 482, "title": "Caching", "updated_at": "u1", "labels": [],
+                     "description": "Closes #1234", "references": {"full": "agency/acme/magento2!482"},
+                     "detailed_merge_status": "mergeable"}]
+        self.approvals = {"approved_by": [], "approvals_left": 2, "approved": False}
+        self.ticket_labels: list[str] = []
+        self.issues = [{"project_id": 7, "iid": 1234, "title": "Prijzen ontbreken", "updated_at": "i1",
+                        "references": {"full": "agency/acme/magento2#1234"}}]
+        self.issue_notes = [{"id": 3, "system": False, "author": {"id": 2, "name": "Collega", "username": "col"}}]
+        self.levels = {2: 30, 9: 20}
+        self.pipelines: list[dict] = []
+
+    def get(self, path: str, params=None):
+        if path == "/user":
+            return ME
+        if path == "/merge_requests":
+            return self.mrs
+        if path == "/issues":
+            return self.issues
+        if path.endswith("/approvals"):
+            return self.approvals
+        if path == "/projects/agency%2Facme%2Fmagento2/issues/1234":
+            return {"labels": self.ticket_labels}
+        if path.endswith("/notes"):
+            return self.issue_notes
+        if "/members/all/" in path:
+            user = int(path.rsplit("/", 1)[1])
+            if user not in self.levels:
+                raise gitlab.GitLabError("HTTP 404", 404)
+            return {"access_level": self.levels[user]}
+        if path == "/projects/7":
+            return {"path_with_namespace": "agency/acme/magento2"}
+        if path.endswith("/pipelines"):
+            return self.pipelines
+        if path.endswith("/jobs"):
+            return [{"name": "unit-tests", "stage": "test"}]
+        raise AssertionError(path)
+
+
+class PollerTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "state.json")
+        self.poller = gitlab.Poller(self.store, lambda: {"gitlab": {"url": "x", "token": "t", "extra_projects": []}})
+        self.client = FakeClient()
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def poll(self) -> list[dict]:
+        self.poller._poll(self.client, {"url": "x", "token": "t", "extra_projects": []})
+        return [e for e in self.store.data["gitlab"]["events"] if e["active"]]
+
+    def test_first_poll_is_baseline(self) -> None:
+        self.client.approvals = {"approved_by": [{}], "approvals_left": 1, "approved": False}
+        self.assertEqual(self.poll(), [])
+        self.assertEqual(self.store.data["gitlab"]["summary"]["my_open_mrs"], 1)
+        self.assertEqual(self.store.data["gitlab"]["mrs"][0]["project"], "acme/magento2")
+        self.assertEqual(self.store.data["gitlab"]["mrs"][0]["ticket"], 1234)
+
+    def test_new_approval_creates_event(self) -> None:
+        self.poll()
+        self.client.approvals = {"approved_by": [{}, {}], "approvals_left": 0, "approved": True}
+        events = self.poll()
+        self.assertEqual(events[0]["kind"], "mr_approved")
+        self.assertEqual(events[0]["tag"], "2 APPROVALS")
+        self.assertEqual(events[0]["body"], "acme/magento2 · #1234 · !482\nCaching")
+        self.assertTrue(events[0]["mergeable"])
+
+    def test_approved_label_on_ticket_approves(self) -> None:
+        self.poll()
+        self.client.ticket_labels = ["Code review::approved"]
+        events = self.poll()
+        self.assertEqual([e["kind"] for e in events], ["mr_approved"])
+        self.assertEqual(events[0]["tag"], "CODE REVIEW APPROVED")
+        self.assertEqual(self.poll(), [e for e in events])
+
+    def test_denied_label_stays_until_removed(self) -> None:
+        self.poll()
+        self.client.mrs[0]["labels"] = ["Code review::denied"]
+        events = self.poll()
+        self.assertEqual(events[0]["kind"], "mr_changes_requested")
+        self.assertEqual(self.store.data["gitlab"]["mrs"][0]["status"], "denied")
+        self.assertEqual(len(self.poll()), 1)
+        self.client.mrs[0]["labels"] = []
+        self.assertEqual(self.poll(), [])
+
+    def test_client_comment_on_assigned_ticket(self) -> None:
+        self.poll()
+        self.client.issues[0]["updated_at"] = "i2"
+        self.client.issue_notes = [
+            {"id": 6, "system": False, "author": {"id": 9, "name": "Sanne", "username": "sanne"}},
+            {"id": 5, "system": False, "author": {"id": 2, "name": "Collega", "username": "col"}},
+            {"id": 4, "system": True, "author": {"id": 9, "name": "Sanne", "username": "sanne"}},
+        ] + self.client.issue_notes
+        events = self.poll()
+        self.assertEqual(events[0]["kind"], "client_comment")
+        self.assertEqual(events[0]["body"], "acme/magento2 · #1234 · Sanne\nPrijzen ontbreken")
+
+    def test_colleague_comment_is_ignored(self) -> None:
+        self.poll()
+        self.client.issues[0]["updated_at"] = "i2"
+        self.client.issue_notes = [{"id": 5, "system": False, "author": {"id": 2, "name": "Collega", "username": "col"}}]
+        self.assertEqual(self.poll(), [])
+
+    def test_linked_ticket(self) -> None:
+        self.assertEqual(gitlab.linked_ticket("Closes #12", "a/b"), ("a/b", 12))
+        self.assertEqual(gitlab.linked_ticket("Relates to c/d#7 and #9", "a/b"), ("c/d", 7))
+        self.assertEqual(gitlab.linked_ticket("Follow-up of !44", "a/b"), ("", 0))
+
+    def test_failed_pipeline_clears_after_newer_success(self) -> None:
+        self.poll()
+        self.client.pipelines = [{"id": 10, "status": "failed", "ref": "main", "updated_at": "2026-12-08T12:00:00Z"}]
+        events = self.poll()
+        self.assertEqual(events[0]["body"], "acme/magento2\nmain · job unit-tests faalt in test")
+        self.assertEqual(self.store.data["gitlab"]["summary"]["pipelines_failed"], 1)
+        self.client.pipelines = [{"id": 11, "status": "success", "ref": "main", "updated_at": "2026-12-08T12:10:00Z",
+                                  "web_url": "https://gitlab.example/p/-/pipelines/11"}]
+        active = self.poll()
+        self.assertEqual([e["kind"] for e in active], ["pipeline_success"])  # the failure is resolved
+        self.assertEqual(active[0]["url"], "https://gitlab.example/p/-/pipelines/11")
+        self.assertEqual([p["status"] for p in self.store.data["gitlab"]["pipes"]], ["failed", "success"])
+        self.assertEqual(self.store.data["gitlab"]["summary"]["pipelines_ok"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
