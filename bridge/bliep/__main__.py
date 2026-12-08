@@ -70,15 +70,8 @@ class Bridge:
     def on_board_message(self, message: dict) -> None:
         kind = message.get("t")
         log.info("Bordje: %s", message)
-        if kind == "ack" and str(message.get("id", "")).startswith("demo-"):
-            self.demo_name = ""  # tapping a demo alert ends the demo
-            self.push(force=True)
-            return
         if kind == "ack":
-            event_id = str(message.get("id", ""))
-            if not self.store.is_acked(event_id):  # a second tap before the next frame opens no second tab
-                self.open_link(event_id)
-            self.store.ack(event_id)
+            self.handle_ack(str(message.get("id", "")), open_page=True)
         if kind == "touch":
             self.store.touch()
         if kind == "bat":
@@ -87,6 +80,16 @@ class Bridge:
         if kind == "hello":
             self.board["fw"] = message.get("fw", "")
             self.push(force=True)
+
+    def handle_ack(self, event_id: str, open_page: bool) -> None:
+        """A tap on the board (opens the GitLab page) or the close button in the companion (does not)."""
+        if event_id.startswith("demo-"):
+            self.demo_name = ""  # closing a demo alert ends the demo
+            GLib.idle_add(self.push, True)
+            return
+        if open_page and not self.store.is_acked(event_id):  # a second tap before the next frame: no second tab
+            self.open_link(event_id)
+        self.store.ack(event_id)
 
     def open_link(self, event_id: str) -> None:
         """Tapping a GitLab alert opens its page (MR, ticket comment, failed job) in the default browser."""
@@ -157,7 +160,7 @@ class Bridge:
         return {"ok": True, "screens": demo.SCREENS}
 
     def ack(self, payload: dict) -> dict:
-        self.store.ack(str(payload["id"]))
+        self.handle_ack(str(payload["id"]), open_page=False)
         return {"ok": True}
 
     def routes(self) -> tuple[dict, dict]:

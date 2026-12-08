@@ -153,7 +153,7 @@ class Window(Adw.ApplicationWindow):
     def _show_now(self, status: dict | None) -> None:
         """Rebuilds the overview of what the board knows, only when it changed (no flicker)."""
         frame = (status or {}).get("frame") or {}
-        signature = json.dumps([frame.get(k) for k in ("ss", "mr", "pl", "ev")] + [(status or {}).get("events")],
+        signature = json.dumps([frame.get(k) for k in ("ss", "mr", "pl", "ev", "lm")] + [(status or {}).get("events")],
                                sort_keys=True, default=str)
         if signature == self.now_signature:
             return
@@ -165,6 +165,7 @@ class Window(Adw.ApplicationWindow):
             self._now_group("Bridge niet bereikbaar", [])
             return
         self._now_alerts(frame.get("ev"), status.get("events", []), (frame.get("ack") or "").split("|"))
+        self._now_limit(frame.get("lm"), frame.get("ack") or "")
         self._now_sessions(frame.get("ss") or {})
         self._now_list(frame.get("mr") or {}, "Geen open MR's")
         self._now_list(frame.get("pl") or {}, "Nog geen pipelines vandaag")
@@ -199,6 +200,23 @@ class Window(Adw.ApplicationWindow):
                 row.add_suffix(button)
             rows.append(row)
         self._now_group("Meldingen", rows or [self._row("Geen open meldingen")])
+
+    def _now_limit(self, limit: list | None, ack: str) -> None:
+        """The Claude limit card the board shows; closing it here closes it on the board too."""
+        if not limit:
+            return
+        _pct, title, line = limit
+        row = self._row(title, line, "op het scherm")
+        button = Gtk.Button(icon_name="window-close-symbolic", valign=Gtk.Align.CENTER, tooltip_text="Sluiten")
+        button.connect("clicked", lambda _b: self.on_close_limit(ack))
+        row.add_suffix(button)
+        self._now_group("Claude-limiet", [row])
+
+    def on_close_limit(self, ack: str) -> None:
+        try:
+            bridge_request(self.cfg, "/ack", {"id": ack})
+        except (urllib.error.URLError, OSError) as exc:
+            self.toast(f"Bridge niet bereikbaar: {exc}")
 
     def _now_sessions(self, block: dict) -> None:
         rows = []
