@@ -420,7 +420,7 @@ class Window(Adw.ApplicationWindow):
         clients = self.cfg["clients"]
         group = Adw.PreferencesGroup(
             title="Klanten",
-            description="Klantnaam = map onder de werkmap (~/workspace/<klant>/…) of de GitLab-groep. "
+            description="Klantnaam = map onder de werkmap (~/workspace/&lt;klant&gt;/…) of de GitLab-groep. "
                         "Hieronder kun je per map- of groepsnaam een andere naam opgeven, één per regel: acme = Acme B.V.")
         self.row_root = Adw.EntryRow(title="Werkmap", text=clients["root"])
         group.add(self.row_root)
