@@ -8,3 +8,4 @@ firmware/sdkconfig.old
 firmware/dependencies.lock
 tools/node_modules/
 tools/fonts/*.ttf
+tools/fonts/*.woff

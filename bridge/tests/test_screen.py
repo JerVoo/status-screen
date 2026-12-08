@@ -50,7 +50,7 @@ class PriorityTest(unittest.TestCase):
         frame = screen.build_frame(state, CFG, WORKTIME)
         ev = frame["ev"]
         self.assertEqual((frame["s"], frame["al"], frame["ack"]), ("alert", 3, "pipeline_failed-1"))
-        self.assertEqual((ev["bg"], ev["mood"], ev["fx"], ev["ago"]), ("FF4B4B", "failed", "tape", "5 min geleden"))
+        self.assertEqual((ev["bg"], ev["mood"], ev["fx"], ev["ago"]), (screen.RED, "failed", "tape", "5 min geleden"))
         self.assertEqual(ev["cd"], [["Acme · zoekdienst", "main · unit-tests"]])
         self.assertEqual(ev["ft"], ["Tik om te sluiten", "blijft staan"])
         self.assertEqual(ev["du"], 0)
@@ -97,7 +97,7 @@ class PriorityTest(unittest.TestCase):
         state = state_with(WORKTIME)
         state["sessions"]["a"] = session("done", WORKTIME, name="docs", files=["a", "b"])
         ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
-        self.assertEqual((ev["bg"], ev["cd"]), ("6EC8FF", [["Acme", "docs · 2 bestanden"]]))
+        self.assertEqual((ev["bg"], ev["cd"]), (screen.SKY, [["Acme", "docs · 2 bestanden"]]))
 
     def test_old_events_without_fields_still_render(self) -> None:
         state = state_with(WORKTIME)

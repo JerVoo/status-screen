@@ -21,19 +21,21 @@ log = logging.getLogger("bliep.screen")
 
 FRAME_VERSION = 2
 
-# Dashboard colours (black screens).
-DIM = "5E636B"
-RED = "FF4B4B"
-ORANGE = "FF9238"
-YELLOW = "FFD03A"
-GREEN = "3DDC84"
-SKY = "6EC8FF"
-BLUE = "7CC4FF"
-PURPLE = "B79CFF"
+# Dashboard colours: the cyberpunk neon palette (black screens).
+DIM = "5B4E86"
+LABEL = "8E7FC0"
+RED = "FF2E63"
+ORANGE = "FF8A00"
+YELLOW = "F9F002"
+GREEN = "39FF88"
+SKY = "00F0FF"
+BLUE = "00C8FF"
+PURPLE = "B36BFF"
+MAGENTA = "FF2A6D"
 MOOD_COLOR = {
-    "idle": "E6E6E6", "sweat": "E6E6E6", "blink": "E6E6E6", "whistle": "E6E6E6", "yawn": "E6E6E6",
-    "working": BLUE, "waiting": YELLOW, "happy": SKY, "party": GREEN, "worried": ORANGE, "failed": RED,
-    "sleep": "7B7BA8",
+    "idle": SKY, "sweat": ORANGE, "blink": SKY, "whistle": SKY, "yawn": SKY,
+    "working": BLUE, "waiting": YELLOW, "happy": MAGENTA, "party": GREEN, "worried": ORANGE, "failed": RED,
+    "sleep": "7B5CFF",
 }
 MODEL_COLOR = {"Opus": PURPLE, "Sonnet": BLUE, "Haiku": GREEN}
 
@@ -51,17 +53,17 @@ class AlertStyle:
 
 
 ALERTS = {
-    "pipeline_failed": AlertStyle("FF4B4B", "1A0505", "failed", "PIPELINE", "Pipeline\ngefaald", 1, 3, "tape"),
-    "mr_changes_requested": AlertStyle("FF9238", "1F0E00", "worried", "MIJN MR", "Wijzigingen\ngevraagd", 2, 2),
-    "client_comment": AlertStyle("B79CFF", "170B2E", "waiting", "TICKET", "Klant\nreageert", 2, 2),
-    "claude_waiting": AlertStyle("FFD03A", "1E1600", "waiting", "CLAUDE CODE", "Wacht op\njou", 3, 2),
-    "mr_approved": AlertStyle("3DDC84", "04210F", "party", "MIJN MR", "Goed-\ngekeurd!", 4, 1, "confetti"),
-    "claude_done": AlertStyle("6EC8FF", "04172A", "happy", "CLAUDE CODE", "Klaar!", 5, 1),
-    "pipeline_success": AlertStyle("3DDC84", "04210F", "happy", "PIPELINE", "Pipeline\ngeslaagd", 5, 1),
+    "pipeline_failed": AlertStyle(RED, "1A0010", "failed", "PIPELINE", "Pipeline\ngefaald", 1, 3, "tape"),
+    "mr_changes_requested": AlertStyle(ORANGE, "1F0E00", "worried", "MIJN MR", "Wijzigingen\ngevraagd", 2, 2),
+    "client_comment": AlertStyle(PURPLE, "14062A", "waiting", "TICKET", "Klant\nreageert", 2, 2),
+    "claude_waiting": AlertStyle(YELLOW, "1A1A00", "waiting", "CLAUDE CODE", "Wacht op\njou", 3, 2),
+    "mr_approved": AlertStyle(GREEN, "00200F", "party", "MIJN MR", "Goed-\ngekeurd!", 4, 1, "confetti"),
+    "claude_done": AlertStyle(SKY, "001A20", "happy", "CLAUDE CODE", "Klaar!", 5, 1),
+    "pipeline_success": AlertStyle(GREEN, "00200F", "happy", "PIPELINE", "Pipeline\ngeslaagd", 5, 1),
 }
 AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success"}
-MR_BADGE = {"denied": ("AFGEKEURD", ORANGE), "approved": ("GOEDGEKEURD", GREEN), "open": ("OPEN", "8A8F98")}
-PIPE_BADGE = {"success": ("GESLAAGD", GREEN), "failed": ("GEFAALD", RED), "canceled": ("GESTOPT", "8A8F98")}
+MR_BADGE = {"denied": ("AFGEKEURD", ORANGE), "approved": ("GOEDGEKEURD", GREEN), "open": ("OPEN", LABEL)}
+PIPE_BADGE = {"success": ("GESLAAGD", GREEN), "failed": ("GEFAALD", RED), "canceled": ("GESTOPT", LABEL)}
 LIST_MAX = 5
 SESSION_BADGE = {"waiting": ("WACHT", YELLOW), "working": ("BEZIG", BLUE), "done": ("KLAAR", SKY)}
 SESSION_ORDER = ("waiting", "working", "done")

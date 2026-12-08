@@ -29,4 +29,5 @@ GitLab API  ◄── polling every 45 s ──┘                              
 
 Secrets live only in `~/.config/bliep/.env` (mode 600); nothing secret is stored on the board.
 
-Fonts: Aldrich, Andika and Weather Icons, all SIL OFL 1.1; licences in `tools/fonts/*-OFL.txt`.
+Look: a cyberpunk theme (neon cyan and magenta, HUD tiles, a short glitch on screen changes and new alerts).
+Fonts: Orbitron, Rajdhani and Weather Icons, all SIL OFL 1.1; licences in `tools/fonts/*-OFL.txt`.
