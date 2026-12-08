@@ -116,7 +116,6 @@ typedef struct {
     int64_t time;
     char tz[48];
     int brightness;
-    bool gitlab_offline;
     idle_level_t idle;
     screen_kind_t screen;
     demo_t demo;

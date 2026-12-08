@@ -696,7 +696,6 @@ def build_frame(state: dict, cfg: dict, now: float) -> dict:
         "t": int(now),
         "tz": posix_tz(cfg["work"]["tz"]),
         "br": int(cfg["device"].get("brightness", 60)),
-        "off": bool(state["gitlab"].get("configured") and not state["gitlab"].get("ok")),
         "hd": _head(now, tz),
         "s": "overview",
         "ack": "",

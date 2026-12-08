@@ -109,19 +109,19 @@ def _lunch_rain(now: float) -> list[list[float]]:
 
 
 def _event(kind: str, now: float, **fields) -> dict:
-    return {"id": f"demo-{kind}", "kind": kind, "tag": "", "at": now - 180, "active": True, **fields}
+    return {"id": f"demo-{kind}", "kind": kind, "at": now - 180, "active": True, **fields}
 
 
 def _gitlab_events(name: str, now: float) -> list[dict]:
     if name == "pipeline_failed":
-        return [_event(name, now, path="acme/zoekdienst", ref="main", job="unit-tests", stage="test")]
+        return [_event(name, now, path="acme/zoekdienst", ref="main", job="unit-tests")]
     if name == "mr_changes_requested":
         return [_event(name, now, path="globex/magento2", iid=479, title="Login-flow opschonen", ticket=877)]
     if name == "client_comment":
         return [_event(name, now, path="acme/magento2", iid=1234, title="Zoekresultaten tonen geen prijzen",
                        names=["Sanne de Vries"])]
     if name == "pipeline_success":
-        return [_event(name, now - 20, path="acme/zoekdienst", ref="main", url="https://gitlab.com") | {"at": now - 20}]
+        return [_event(name, now - 20, path="acme/zoekdienst", ref="main") | {"at": now - 20}]
     if name == "mr_approved":
         return [_event(name, now - 20, path="acme/magento2", iid=482, title="Caching voor zoekresultaten",
                        ticket=1234, approvals="2/2", mergeable=True) | {"at": now - 20}]

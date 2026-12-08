@@ -224,13 +224,13 @@ class Poller:
         if newly_approved:
             events.append({
                 "id": f"mr-{key}-approved-{info['given']}-{info['round']}", "kind": "mr_approved", "body": body,
-                "tag": self._approval_tag(info), "at": now, "active": True,
+                "at": now, "active": True,
                 "mergeable": mr.get("detailed_merge_status") == "mergeable", **fields,
             })
         if info["denied"] and not prev.get("denied"):
             events.append({
                 "id": f"mr-{key}-denied-{info['round']}", "kind": "mr_changes_requested", "body": body,
-                "tag": "CODE REVIEW DENIED", "at": now, "active": True, **fields,
+                "at": now, "active": True, **fields,
             })
         return events
 
@@ -241,13 +241,6 @@ class Poller:
             return ""
         return f"{info['given']}/{info['given'] + info['left']}"
 
-    @staticmethod
-    def _approval_tag(info: dict) -> str:
-        if info["given"] == 0:
-            return "CODE REVIEW APPROVED"
-        if info["left"]:
-            return f"{info['given']}/{info['given'] + info['left']} APPROVALS"
-        return f"{info['given']} APPROVAL" + "S" * (info["given"] > 1)
 
     def _check_issues(self, client: Client, me: dict, seen: dict, first: bool, now: float) -> list[dict]:
         """Comments by clients (role below Developer) on open tickets assigned to me."""
@@ -282,7 +275,7 @@ class Poller:
         return [{
             "id": f"issue-{issue['project_id']}-{issue['iid']}-{max(n['id'] for n in notes)}", "kind": "client_comment",
             "body": f"{project} · #{issue['iid']} · {', '.join(names)}\n{issue['title']}",
-            "tag": "1 REACTIE" if count == 1 else f"{count} REACTIES", "at": now, "active": True,
+            "at": now, "active": True,
             "path": path, "iid": issue["iid"], "title": issue["title"], "names": names,
             "url": f"{issue.get('web_url', '')}#note_{max(n['id'] for n in notes)}" if issue.get("web_url") else "",
         }]
@@ -341,7 +334,7 @@ class Poller:
         path = self._project_path(client, pid)
         return {
             "id": f"pipeok-{pid}-{pipe['id']}", "kind": "pipeline_success", "body": f"{project_name(path)}\n{pipe['ref']}",
-            "tag": f"#{pipe['id']}", "path": path, "ref": pipe["ref"], "url": pipe.get("web_url", ""),
+            "path": path, "ref": pipe["ref"], "url": pipe.get("web_url", ""),
             "at": parse_time(pipe.get("updated_at")) or time.time(), "active": True,
         }
 
@@ -356,9 +349,9 @@ class Poller:
         path = self._project_path(client, pid)
         body = f"{project_name(path)}\n{failed}"
         return {
-            "id": f"pipe-{pid}-{pipe['id']}", "kind": "pipeline_failed", "body": body, "tag": f"#{pipe['id']}",
+            "id": f"pipe-{pid}-{pipe['id']}", "kind": "pipeline_failed", "body": body,
             "project": pid, "ref": pipe["ref"], "pipeline": pipe["id"], "path": path,
-            "job": jobs[0]["name"] if jobs else "", "stage": jobs[0]["stage"] if jobs else "",
+            "job": jobs[0]["name"] if jobs else "",
             "url": jobs[0].get("web_url", "") if jobs else pipe.get("web_url", ""),
             "at": parse_time(pipe.get("updated_at")), "active": True,
         }

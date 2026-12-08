@@ -25,7 +25,7 @@ def state_with(now: float) -> dict:
 
 
 def gitlab_event(kind: str, at: float, **extra) -> dict:
-    return {"id": f"{kind}-1", "kind": kind, "body": "x", "tag": "t", "at": at, "active": True, **extra}
+    return {"id": f"{kind}-1", "kind": kind, "body": "x", "at": at, "active": True, **extra}
 
 
 def session(status: str, since: float, folder: str = "/ws/acme/magento2", **extra) -> dict:
@@ -171,7 +171,6 @@ class OverviewTest(unittest.TestCase):
         state = state_with(WORKTIME)
         state["gitlab"]["ok"] = False
         frame = screen.build_frame(state, CFG, WORKTIME)
-        self.assertTrue(frame["off"])
         self.assertEqual(frame["ov"]["m"][1], "GitLab offline")
 
     def test_tiles_and_bliep_follow_sessions(self) -> None:
@@ -296,6 +295,17 @@ class WeatherTest(unittest.TestCase):
         self.assertEqual((len(wd["h"]), wd["h"][1][3]), (6, "–"))
         self.assertEqual(wd["q"], [0, 0, 2, 0])
         self.assertEqual((wd["n"], wd["s"]), ("Regen vanaf 10:30", "Zon 08:31–16:29"))
+
+    def test_rain_note_and_sun_without_data(self) -> None:
+        now = datetime(2026, 12, 8, 10, 5, tzinfo=TZ).timestamp()
+        slot = datetime(2026, 12, 8, 10, 15, tzinfo=TZ).timestamp()
+        wet_now = screen.build_frame(self.weather([[slot, 0.5], [slot + 900, 0.0]]), CFG, now)["wd"]
+        self.assertEqual((wet_now["n"], wet_now["s"], wet_now["h"]), ("Het regent nu", "", []))
+        dry = screen.build_frame(self.weather([[slot, 0.0]]), CFG, now)["wd"]
+        self.assertEqual(dry["n"], "Droog")
+        lunch = datetime(2026, 12, 8, 13, 15, tzinfo=TZ).timestamp()
+        at_lunch = screen.build_frame(self.weather([[lunch, 0.3]]), CFG, now)["wd"]
+        self.assertEqual(at_lunch["n"], "Lunch: regen 13:00–13:15")
 
     def test_icon_names(self) -> None:
         self.assertEqual(screen.weather_icon(0, False), "night-clear")

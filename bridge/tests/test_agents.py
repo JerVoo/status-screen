@@ -26,6 +26,8 @@ class ClientsTest(unittest.TestCase):
 
     def test_gitlab_paths_and_labels(self) -> None:
         self.assertEqual(clients.from_project_path("agency/acme/zoekdienst", CFG), "Acme B.V.")
+        self.assertEqual(clients.from_project_path("globex", CFG), "Globex")
+        self.assertEqual(clients.from_project_path("", CFG), "")
         self.assertEqual(clients.label("Acme", "acme/magento2"), "Acme")
         self.assertEqual(clients.label("Acme", "acme/zoekdienst"), "Acme · zoekdienst")
 
@@ -82,9 +84,23 @@ class ToastTest(unittest.TestCase):
         self.assertEqual(self.store.data["toasts"][-1]["name"], "Explore")
 
 
-class BeaufortTest(unittest.TestCase):
+class WeatherParseTest(unittest.TestCase):
     def test_scale(self) -> None:
         self.assertEqual([weather.beaufort(v) for v in (0, 15, 50, 130)], [0, 3, 7, 12])
+
+    def test_missing_and_empty_values(self) -> None:
+        data = {"current": {"temperature_2m": 6.4, "weather_code": 3},
+                "daily": {"temperature_2m_min": [None], "sunrise": []},
+                "hourly": {"time": [3600, 7200], "weather_code": [3, None], "is_day": [1, 1],
+                           "temperature_2m": [6.0, 7.0], "precipitation_probability": [None, 20]}}
+        parsed = weather.parse(data, 100)
+        self.assertEqual((parsed["temp"], parsed["min"], parsed["max"], parsed["precip_pct"]), (6, None, None, None))
+        self.assertEqual((parsed["wind_bft"], parsed["rain"], parsed["sunrise"]), (0, [], None))
+        self.assertEqual(parsed["hours"], [[3600, 3, True, 6, None]])  # the hour without a weather code is skipped
+
+    def test_without_current_weather_is_an_error(self) -> None:
+        with self.assertRaises(KeyError):
+            weather.parse({"daily": {}}, 100)
 
 
 if __name__ == "__main__":

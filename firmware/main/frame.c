@@ -255,7 +255,6 @@ bool frame_parse(const char *json, frame_t *out)
     out->time = cJSON_IsNumber(t) ? (int64_t)t->valuedouble : 0;
     COPY(out->tz, get(root, "tz"));
     out->brightness = parse_int(get(root, "br"), 60);
-    out->gitlab_offline = cJSON_IsTrue(get(root, "off"));
     out->idle = (idle_level_t)parse_int(get(root, "idle"), IDLE_NONE);
     out->screen = parse_screen(get(root, "s"));
     out->demo = parse_demo(get(root, "dm"));

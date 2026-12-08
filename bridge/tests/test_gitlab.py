@@ -77,7 +77,7 @@ class PollerTest(unittest.TestCase):
         self.client.approvals = {"approved_by": [{}, {}], "approvals_left": 0, "approved": True}
         events = self.poll()
         self.assertEqual(events[0]["kind"], "mr_approved")
-        self.assertEqual(events[0]["tag"], "2 APPROVALS")
+        self.assertEqual(events[0]["approvals"], "2/2")
         self.assertEqual(events[0]["body"], "acme/magento2 · #1234 · !482\nCaching")
         self.assertTrue(events[0]["mergeable"])
 
@@ -86,7 +86,7 @@ class PollerTest(unittest.TestCase):
         self.client.ticket_labels = ["Code review::approved"]
         events = self.poll()
         self.assertEqual([e["kind"] for e in events], ["mr_approved"])
-        self.assertEqual(events[0]["tag"], "CODE REVIEW APPROVED")
+        self.assertEqual(events[0]["approvals"], "")
         self.assertEqual(self.poll(), [e for e in events])
 
     def test_denied_label_stays_until_removed(self) -> None:
