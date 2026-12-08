@@ -29,11 +29,13 @@ SCREENS = {
     "rest": "Rustscherm",
     "bored": "Verveeld",
     "night": "Nacht",
-    "connect": "Verbindingsscherm",
+    "connect": "Verbinden: zoeken",
+    "connected": "Verbinden: verbonden",
+    "connect_lost": "Verbinden: verbinding kwijt",
     "battery": "Batterij bijna leeg",
 }
 # Screens the board draws on its own (no bridge data needed); the frame only asks for them.
-BOARD_SCREENS = {"connect", "battery"}
+BOARD_SCREENS = {"connect", "connected", "connect_lost", "battery"}
 WORKSPACE = os.path.expanduser(DEFAULTS["clients"]["root"])
 
 

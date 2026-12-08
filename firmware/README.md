@@ -39,7 +39,9 @@ the board reports is the image's own (`git describe` at build time).
   card: close it. Tap on a rest screen: wake Bliep.
 - New alerts pulse the brightness (60 → 100 → 60 …, ending at 100); the overview gets a blue toast when a session
   or agent starts.
-- Connection screen with a Bluetooth rune while not connected; low-battery card below 20 % (again below 10 %).
+- Connection screen while not connected: the Bluetooth sign and Bliep take turns (blue searching, yellow pairing,
+  red with a broken sign and an angry Bliep when the link was lost); once connected a happy Bliep with a Bluetooth
+  badge for a moment. Low-battery card below 20 % (again below 10 %).
 - The screen follows the orientation of the board (IMU), dims when idle/asleep, shifts up to 3 px every 20 s against burn-in.
 - Battery icon in the header of every screen (hidden without a battery).
 

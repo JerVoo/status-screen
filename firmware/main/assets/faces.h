@@ -18,6 +18,7 @@ typedef enum {
     FACE_YAWN,
     FACE_WHISTLE,
     FACE_SWEAT,
+    FACE_ANGRY,
     FACE_COUNT,
 } face_id_t;
 
@@ -34,4 +35,4 @@ extern const lv_image_dsc_t face_drop_60;
 extern const lv_image_dsc_t *const face_images_30[FACE_COUNT];
 extern const lv_image_dsc_t face_drop_30;
 
-#define FACE_NAMES {"idle", "working", "waiting", "happy", "party", "worried", "failed", "sleep", "look_left", "look_right", "blink", "yawn", "whistle", "sweat"}
+#define FACE_NAMES {"idle", "working", "waiting", "happy", "party", "worried", "failed", "sleep", "look_left", "look_right", "blink", "yawn", "whistle", "sweat", "angry"}

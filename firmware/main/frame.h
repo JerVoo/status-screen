@@ -32,6 +32,8 @@ typedef enum {
 typedef enum {
     DEMO_NONE,
     DEMO_CONNECT,
+    DEMO_CONNECTED,
+    DEMO_LOST,
     DEMO_BATTERY,
 } demo_t;
 

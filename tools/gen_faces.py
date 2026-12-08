@@ -24,7 +24,7 @@ VIEWBOX = 200
 SEPARATE_COLOUR = "#7CC4FF"
 CUTOUT_COLOUR = "#000000"
 ORDER = ["idle", "working", "waiting", "happy", "party", "worried", "failed", "sleep",
-         "look_left", "look_right", "blink", "yawn", "whistle", "sweat"]
+         "look_left", "look_right", "blink", "yawn", "whistle", "sweat", "angry"]
 NS = "{http://www.w3.org/2000/svg}"
 
 

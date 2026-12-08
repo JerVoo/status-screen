@@ -348,6 +348,13 @@ static struct {
     lv_obj_t *cn_title;
     lv_obj_t *cn_body;
     lv_obj_t *cn_chip;
+    lv_obj_t *cn_rune_box;
+    lv_obj_t *cn_face_box;
+    lv_obj_t *cn_crack;
+    lv_obj_t *cn_badge;
+    face_t *cn_face;
+    int cn_mode; /* connect_mode_t shown, -1 = none yet */
+    uint32_t celebrate_until;
 
     /* overlays */
     lv_obj_t *toast;
@@ -1360,6 +1367,20 @@ static void render_bored(void)
 
 /* Bluetooth rune, 54x78 */
 static const lv_point_precise_t BT_BIG[] = {{6, 21}, {48, 57}, {27, 75}, {27, 3}, {48, 21}, {6, 57}};
+static const lv_point_precise_t BT_MID[] = {{2, 7}, {16, 19}, {9, 25}, {9, 1}, {16, 7}, {2, 19}};
+/* A zigzag in the disc colour over the rune: the broken Bluetooth sign */
+static const lv_point_precise_t CRACK[] = {{0, 44}, {14, 34}, {26, 46}, {40, 33}, {54, 42}};
+
+typedef enum {
+    CONNECT_SEARCH,
+    CONNECT_PAIR,
+    CONNECT_LOST,
+    CONNECT_OK,
+} connect_mode_t;
+
+#define CONNECT_SWAP_MS 350
+#define CONNECT_HOLD_MS 1400
+#define CELEBRATE_MS 2500
 
 static void ring_cb(void *obj, int32_t value)
 {
@@ -1472,10 +1493,25 @@ static void build_connect(void)
     lv_obj_t *disc = tile(root, 0, 0, 150, 150);
     lv_obj_set_style_radius(disc, LV_RADIUS_CIRCLE, 0);
     lv_obj_align(disc, LV_ALIGN_TOP_MID, 0, 70);
-    lv_obj_t *rune = box(disc);
-    lv_obj_set_size(rune, 54, 78);
-    lv_obj_center(rune);
-    ui.cn_rune = line(rune, BT_BIG, 6, 7, COLOR_BLUE);
+    ui.cn_rune_box = box(disc);
+    lv_obj_set_size(ui.cn_rune_box, 54, 78);
+    lv_obj_center(ui.cn_rune_box);
+    ui.cn_rune = line(ui.cn_rune_box, BT_BIG, 6, 7, COLOR_BLUE);
+    ui.cn_crack = line(ui.cn_rune_box, CRACK, 5, 6, COLOR_TILE);
+    /* The face gets its own box: the face animates its own opacity, the swap fades this box. */
+    ui.cn_face_box = box(disc);
+    lv_obj_set_size(ui.cn_face_box, FACE_SIZE_ALERT, FACE_SIZE_ALERT);
+    lv_obj_center(ui.cn_face_box);
+    ui.cn_face = view_face(ui.cn_face_box, FACE_SIZE_ALERT);
+    /* Bluetooth badge on the happy face once connected */
+    ui.cn_badge = filled(root, COLOR_GREEN, LV_RADIUS_CIRCLE);
+    lv_obj_set_size(ui.cn_badge, 44, 44);
+    lv_obj_align(ui.cn_badge, LV_ALIGN_TOP_MID, 52, 172);
+    lv_obj_t *badge_rune = box(ui.cn_badge);
+    lv_obj_set_size(badge_rune, 18, 26);
+    lv_obj_center(badge_rune);
+    line(badge_rune, BT_MID, 6, 3, 0x000000);
+    ui.cn_mode = -1;
 
     ui.cn_title = label(root, &ald_28, COLOR_WHITE);
     lv_obj_align(ui.cn_title, LV_ALIGN_TOP_MID, 0, 254);
@@ -1496,36 +1532,96 @@ static void build_connect(void)
     lv_obj_align(ui.cn_chip, LV_ALIGN_BOTTOM_MID, 0, -46);
 }
 
-static void render_connect(void)
+static connect_mode_t connect_mode(void)
 {
-    const char *title = "Verbinden…";
-    const char *body = "Bliep zoekt via Bluetooth naar de Bliep-app op je laptop";
-    uint32_t color = COLOR_BLUE;
-    char chip[64];
-    strlcpy(chip, ui.link.name, sizeof(chip));
-    if (ui.link.ever_connected && !ui.link.connected) {
-        title = "Verbinding kwijt";
-        body = "Bliep probeert opnieuw te verbinden met je laptop";
+    if (ui.frame.demo == DEMO_CONNECTED) {
+        return CONNECT_OK;
     }
-    if (ui.link.connected && ui.frame.demo != DEMO_CONNECT) {
-        title = "Verbonden";
-        body = "Even wachten op de eerste gegevens";
-        color = COLOR_GREEN;
+    if (ui.frame.demo == DEMO_LOST) {
+        return CONNECT_LOST;
+    }
+    if (ui.frame.demo == DEMO_CONNECT) {
+        return CONNECT_SEARCH;
     }
     if (ui.link.pairing_seconds_left > 0) {
-        title = "Koppelen";
-        body = "Kies Bliep in de Bliep-app op je laptop en klik op Koppelen";
-        color = COLOR_YELLOW;
+        return CONNECT_PAIR;
+    }
+    if (ui.link.connected) {
+        return CONNECT_OK;
+    }
+    return ui.link.ever_connected ? CONNECT_LOST : CONNECT_SEARCH;
+}
+
+/* Bluetooth sign and Bliep take turns in the disc: the rune fades out while the face fades in. */
+static void swap_cb(void *obj, int32_t value)
+{
+    lv_obj_set_style_opa(ui.cn_rune_box, (lv_opa_t)(LV_OPA_COVER - value), 0);
+    lv_obj_set_style_opa(ui.cn_face_box, (lv_opa_t)value, 0);
+}
+
+static void start_swapping(void)
+{
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, ui.cn_rune_box);
+    lv_anim_set_exec_cb(&anim, swap_cb);
+    lv_anim_set_values(&anim, LV_OPA_TRANSP, LV_OPA_COVER);
+    lv_anim_set_duration(&anim, CONNECT_SWAP_MS);
+    lv_anim_set_reverse_duration(&anim, CONNECT_SWAP_MS);
+    lv_anim_set_reverse_delay(&anim, CONNECT_HOLD_MS);
+    lv_anim_set_repeat_delay(&anim, CONNECT_HOLD_MS);
+    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_set_delay(&anim, CONNECT_HOLD_MS); /* start on the Bluetooth sign */
+    lv_anim_start(&anim);
+}
+
+/* Look of each state: colour, Bliep's mood, broken sign, texts. Set once per change of state. */
+static void style_connect(connect_mode_t mode)
+{
+    static const struct {
+        uint32_t color;
+        face_id_t mood;
+        const char *title;
+        const char *body;
+    } MODES[] = {
+        [CONNECT_SEARCH] = {COLOR_BLUE, FACE_WAITING, "Verbinden…", "Bliep zoekt via Bluetooth naar de Bliep-app op je laptop"},
+        [CONNECT_PAIR] = {COLOR_YELLOW, FACE_WAITING, "Koppelen", "Kies Bliep in de Bliep-app op je laptop en klik op Koppelen"},
+        [CONNECT_LOST] = {COLOR_RED, FACE_ANGRY, "Verbinding kwijt", "Bliep probeert opnieuw te verbinden met je laptop"},
+        [CONNECT_OK] = {COLOR_GREEN, FACE_HAPPY, "Verbonden!", "Even wachten op de eerste gegevens"},
+    };
+    ui.cn_mode = mode;
+    uint32_t color = MODES[mode].color;
+    face_set(ui.cn_face, MODES[mode].mood, color);
+    set_text(ui.cn_title, MODES[mode].title);
+    set_text(ui.cn_body, MODES[mode].body);
+    lv_obj_set_style_line_color(ui.cn_rune, lv_color_hex(color), 0);
+    lv_obj_set_style_border_color(ui.cn_ring, lv_color_hex(color), 0);
+    set_hidden(ui.cn_crack, mode != CONNECT_LOST);
+    set_hidden(ui.cn_badge, mode != CONNECT_OK);
+    lv_anim_delete(ui.cn_rune_box, swap_cb);
+    if (mode == CONNECT_OK) { /* connected: only the happy face, with the badge */
+        swap_cb(NULL, LV_OPA_COVER);
+        return;
+    }
+    swap_cb(NULL, LV_OPA_TRANSP);
+    start_swapping();
+}
+
+static void render_connect(void)
+{
+    connect_mode_t mode = connect_mode();
+    if ((int)mode != ui.cn_mode) {
+        style_connect(mode);
+    }
+    char chip[64];
+    strlcpy(chip, ui.link.name, sizeof(chip));
+    if (mode == CONNECT_PAIR) {
         snprintf(chip, sizeof(chip), "%s · NOG %d:%02d", ui.link.name, ui.link.pairing_seconds_left / 60,
                  ui.link.pairing_seconds_left % 60);
     }
     style_bar(PAD_WIDE, COLOR_LABEL, COLOR_GREEN, "BLUETOOTH");
-    set_text(ui.cn_title, title);
-    set_text(ui.cn_body, body);
     set_text(ui.cn_chip, chip);
     set_hidden(ui.cn_chip, chip[0] == '\0');
-    lv_obj_set_style_line_color(ui.cn_rune, lv_color_hex(color), 0);
-    lv_obj_set_style_border_color(ui.cn_ring, lv_color_hex(color), 0);
 }
 
 /* --- overlays -------------------------------------------------------------------------- */
@@ -1801,7 +1897,12 @@ static view_t choose_view(void)
         return VIEW_UPDATE;
     }
     bool connecting = ui.link.pairing_seconds_left > 0 || !link_ok() || !ui.frame.valid;
-    if (connecting || ui.frame.demo == DEMO_CONNECT) {
+    bool demo = ui.frame.demo == DEMO_CONNECT || ui.frame.demo == DEMO_CONNECTED || ui.frame.demo == DEMO_LOST;
+    bool celebrating = ui.celebrate_until != 0 && !passed(ui.celebrate_until);
+    if (!celebrating) {
+        ui.celebrate_until = 0; /* 0 = off; a stale moment would wrap around after weeks of uptime */
+    }
+    if (connecting || demo || celebrating) {
         return VIEW_CONNECT;
     }
     if (ui.resting) {
@@ -2341,6 +2442,10 @@ void ui_set_link(const ui_link_t *link)
 {
     if (ui.link.connected && !link->connected) {
         ui.link_lost_at = now_ms();
+    }
+    bool found = !ui.link.connected && link->connected && ui.view == VIEW_CONNECT;
+    if (found) {
+        ui.celebrate_until = now_ms() + CELEBRATE_MS; /* a happy Bliep before the overview takes over */
     }
     ui.link = *link;
     render();

@@ -241,6 +241,12 @@ static demo_t parse_demo(const cJSON *item)
     if (strcmp(name, "battery") == 0) {
         return DEMO_BATTERY;
     }
+    if (strcmp(name, "connected") == 0) {
+        return DEMO_CONNECTED;
+    }
+    if (strcmp(name, "connect_lost") == 0) {
+        return DEMO_LOST;
+    }
     return DEMO_NONE;
 }
 
