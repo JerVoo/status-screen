@@ -1447,6 +1447,7 @@ static void stop_everything(void)
     set_hidden(ui.limit, true);
     set_hidden(ui.battery, true);
     lv_timer_pause(ui.tick_timer);
+    ui.brightness = -1; /* a pulse may have been cut off halfway: set the level again */
 }
 
 static void build_connect(void)

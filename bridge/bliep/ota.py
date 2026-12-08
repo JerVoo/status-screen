@@ -3,16 +3,18 @@
 The board writes it to its inactive OTA partition and only boots it when the image checks out; a new image
 that never reaches the bridge again is rolled back by the board itself. Protocol (see firmware/main/ota.c),
 on the update characteristic, little endian:
-  BEGIN [0x01, size u32]                      -> {"t": "ota", "st": "ready"} or {"st": "error", "why": ...}
+  BEGIN [0x01, size u32]                      -> {"t": "ota", "st": "ready", "to": partition} or {"st": "error", ...}
   DATA  [0x02, block u16, offset u16, bytes]  -> {"st": "ack", "b": block} once a 4 KB block is written
   END   [0x03]                                -> {"st": "done"}, then the board restarts
   ABORT [0x04]
+After the restart the board's hello names the partition it runs from: only the new one means success.
 """
 
 from __future__ import annotations
 
 import logging
 import struct
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -33,6 +35,7 @@ MAX_SIZE = 6 * 1024 * 1024  # OTA partition size in firmware/partitions.csv
 READY_TIMEOUT = 15
 ACK_TIMEOUT = 5
 DONE_TIMEOUT = 30
+RESTART_TIMEOUT = 90
 RETRIES = 3
 MIN_BATTERY = 25
 
@@ -50,8 +53,11 @@ def _text(raw: bytes) -> str:
 
 def read_image(path: str | Path) -> Image:
     """Reads and checks an ESP-IDF app image for the board; raises ValueError when it is not one."""
+    file = Path(path).expanduser()
     try:
-        data = Path(path).expanduser().read_bytes()
+        if not file.is_file() or file.stat().st_size > MAX_SIZE:
+            raise ValueError("geen firmwarebestand, of groter dan de OTA-partitie")
+        data = file.read_bytes()
     except OSError as exc:
         raise ValueError(f"kan {path} niet lezen: {exc.strerror}") from exc
     if len(data) < APP_DESC_OFFSET + 112 or data[0] != IMAGE_MAGIC:
@@ -85,6 +91,8 @@ class Updater:
         self.packet_size = packet_size
         self.connected = connected
         self.image: Image | None = None
+        self.target = ""  # partition the board writes to, from its "ready"
+        self.lock = threading.Lock()
         self.block = 0
         self.tries = 0
         self.timer = 0
@@ -93,7 +101,12 @@ class Updater:
 
     @property
     def active(self) -> bool:
+        """Sending to the board: no frames meanwhile. Not while it restarts, it needs a frame to say hello."""
         return self.state["state"] in ("starting", "sending", "checking")
+
+    @property
+    def busy(self) -> bool:
+        return self.active or self.state["state"] == "restarting"
 
     @property
     def blocks(self) -> int:
@@ -103,7 +116,11 @@ class Updater:
         """Checks the link and the battery and claims the updater; raises ValueError when it cannot start.
 
         Safe from the HTTP thread: the sending itself starts with begin() on the main loop."""
-        if self.active:
+        with self.lock:
+            self._claim(image, board)
+
+    def _claim(self, image: Image, board: dict) -> None:
+        if self.busy:
             raise ValueError("er loopt al een update")
         if not self.connected():
             raise ValueError("bordje niet verbonden")
@@ -112,6 +129,7 @@ class Updater:
         if low:
             raise ValueError(f"batterij onder {MIN_BATTERY}%: sluit eerst de USB-kabel aan")
         self.image = image
+        self.target = ""
         self.block = 0
         self.tries = 0
         self.started = time.monotonic()
@@ -136,6 +154,7 @@ class Updater:
             self._fail(f"bordje: {message.get('why', 'onbekende fout')}")
             return
         if status == "ready" and self.state["state"] == "starting":
+            self.target = str(message.get("to", ""))
             self.state["state"] = "sending"
             self._send_block()
             return
@@ -143,7 +162,22 @@ class Updater:
             self._acked()
             return
         if status == "done":
+            self._await_restart()
+
+    def on_hello(self, message: dict) -> None:
+        """The board is back after its restart: the partition it runs from tells whether the update took."""
+        if self.state["state"] not in ("checking", "restarting"):
+            return
+        part = str(message.get("part", ""))
+        took = part == self.target if part and self.target else message.get("fw") == self.image.version
+        if took:
             self._finish()
+            return
+        self._fail("bordje draait nog de vorige versie: de nieuwe is teruggedraaid")
+
+    def _await_restart(self) -> None:
+        self.state["state"] = "restarting"
+        self._wait(RESTART_TIMEOUT)
 
     def _acked(self) -> None:
         self.block += 1
@@ -187,9 +221,12 @@ class Updater:
 
     def _timed_out(self) -> bool:
         self.timer = 0
+        if self.state["state"] == "restarting":
+            self._fail("bordje kwam niet terug na de herstart")
+            return False
         restarting = self.state["state"] == "checking" and not self.connected()
         if restarting:  # the board restarts right after "done": that message may not have made it
-            self._finish()
+            self._await_restart()
             return False
         if not self.connected():
             self._fail("verbinding verbroken")

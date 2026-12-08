@@ -29,8 +29,9 @@ DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"]
 SCAN_SECONDS = 8
 FIRMWARE_FILE = Path(__file__).resolve().parents[1] / "firmware" / "build" / "bliep.bin"
 UPDATE_TEXT = {"starting": "starten…", "sending": "versturen", "checking": "bordje controleert de firmware…",
-               "done": "klaar: het bordje start opnieuw", "error": "mislukt"}
-UPDATE_RUNNING = {"starting", "sending", "checking"}
+               "restarting": "bordje start opnieuw…", "done": "klaar: nieuwe versie draait", "error": "mislukt"}
+UPDATE_RUNNING = {"starting", "sending", "checking", "restarting"}
+UPDATE_IDLE = {"state": "idle", "pct": 0, "error": "", "version": "", "seconds": 0}
 SERVICE = "bliep-bridge.service"
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 
@@ -136,7 +137,7 @@ class Window(Adw.ApplicationWindow):
         self.row_gitlab.set_subtitle(self._gitlab_text(status["gitlab"]))
         self.row_screen.set_subtitle(f"{status['screen']}" + (f" · {IDLE_TEXT[status['idle']]}" if status["idle"] else ""))
         self.row_weather.set_subtitle(self._weather_text(status["weather"]))
-        self._show_update(status["board"], status["update"])
+        self._show_update(status["board"], status.get("update") or UPDATE_IDLE)
         self._show_now(status)
         return False
 

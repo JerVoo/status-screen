@@ -14,7 +14,7 @@
 
 /*
  * Protocol on the update characteristic (write without response, little endian):
- *   BEGIN [0x01, size u32]                      -> {"t":"ota","st":"ready"} or {"t":"ota","st":"error","why":"..."}
+ *   BEGIN [0x01, size u32]                      -> {"t":"ota","st":"ready","to":"ota_1"} or {"t":"ota","st":"error","why":"..."}
  *   DATA  [0x02, block u16, offset u16, bytes]  -> {"t":"ota","st":"ack","b":block} once a 4 KB block is written
  *   END   [0x03]                                -> {"t":"ota","st":"done"}, then the board restarts
  *   ABORT [0x04]
@@ -247,7 +247,9 @@ static void begin(void)
     taskEXIT_CRITICAL(&s_mux);
     s_active = true;
     status(OTA_STARTED, 0);
-    notify("{\"t\":\"ota\",\"st\":\"ready\"}");
+    char json[64];
+    snprintf(json, sizeof(json), "{\"t\":\"ota\",\"st\":\"ready\",\"to\":\"%s\"}", s_target->label);
+    notify(json);
     ESP_LOGI(TAG, "update started: %u bytes to %s", (unsigned)size, s_target->label);
 }
 
@@ -356,6 +358,11 @@ void ota_init(const ota_callbacks_t *callbacks)
     ESP_LOGI(TAG, "running from %s%s", running->label, s_confirm_pending ? " (new, not confirmed yet)" : "");
 }
 
+const char *ota_running_label(void)
+{
+    return esp_ota_get_running_partition()->label;
+}
+
 void ota_confirm_running(void)
 {
     if (!s_confirm_pending) {
@@ -370,6 +377,8 @@ void ota_check_unconfirmed(void)
 {
     if (s_confirm_pending && esp_timer_get_time() > CONFIRM_WITHIN_US) {
         ESP_LOGW(TAG, "new firmware never reached the bridge: back to the previous one");
-        esp_ota_mark_app_invalid_rollback_and_reboot();
+        s_confirm_pending = false; /* only one attempt: if it fails, this image just keeps running */
+        esp_err_t err = esp_ota_mark_app_invalid_rollback_and_reboot();
+        ESP_LOGE(TAG, "rollback not possible: %s", esp_err_to_name(err));
     }
 }

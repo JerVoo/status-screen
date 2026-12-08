@@ -84,6 +84,8 @@ class Bridge:
             self.board["battery"]["at"] = time.time()
         if kind == "hello":
             self.board["fw"] = message.get("fw", "")
+            self.board["part"] = message.get("part", "")
+            self.updater.on_hello(message)
             self.push(force=True)
 
     def handle_ack(self, event_id: str, open_page: bool) -> None:

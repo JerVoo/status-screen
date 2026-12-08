@@ -36,11 +36,12 @@ class ImageTest(unittest.TestCase):
         self.assertEqual((image.version, image.project, len(image.data)), ("abc1234", "bliep", 5000))
 
     def test_rejects_other_files(self) -> None:
-        for data in (b"hello", fake_image(5000, project="other"), b"\0" * 5000):
+        for data in (b"hello", fake_image(5000, project="other"), b"\0" * 5000, fake_image(ota.MAX_SIZE + 1)):
             with self.assertRaises(ValueError):
                 ota.read_image(self.write(data))
-        with self.assertRaises(ValueError):
-            ota.read_image("/nope/bliep.bin")
+        for path in ("/nope/bliep.bin", "/dev/zero", self.tmp.name):
+            with self.assertRaises(ValueError):
+                ota.read_image(path)
 
     def test_packets_cover_a_block_exactly(self) -> None:
         data = bytes(range(256)) * 20  # 5120 bytes: one full block and a short one
@@ -65,7 +66,7 @@ class UpdaterTest(unittest.TestCase):
         self.updater.prepare(self.image, {"battery": {"present": True, "pct": 80, "usb": False}})
         self.updater.begin()
         self.assertEqual(self.sent[0], (struct.pack("<BI", ota.OP_BEGIN, len(self.image.data)), True))
-        self.updater.on_message({"t": "ota", "st": "ready"})
+        self.updater.on_message({"t": "ota", "st": "ready", "to": "ota_1"})
         for block in range(3):
             packets = [p for p, _ in self.sent if p[0] == ota.OP_DATA and struct.unpack_from("<H", p, 1)[0] == block]
             self.assertTrue(packets, block)
@@ -73,8 +74,10 @@ class UpdaterTest(unittest.TestCase):
         self.assertEqual(self.sent[-1], (bytes([ota.OP_END]), True))
         self.assertEqual(self.updater.state["state"], "checking")
         self.updater.on_message({"t": "ota", "st": "done"})
+        self.assertEqual(self.updater.state["state"], "restarting")
+        self.assertFalse(self.updater.active)  # frames again: the board needs one before it says hello
+        self.updater.on_hello({"t": "hello", "fw": "abc1234", "part": "ota_1"})
         self.assertEqual((self.updater.state["state"], self.updater.state["pct"]), ("done", 100))
-        self.assertFalse(self.updater.active)
 
     def test_board_error_and_resend(self) -> None:
         self.updater.prepare(self.image, {})
@@ -94,12 +97,52 @@ class UpdaterTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.updater.prepare(self.image, {})
 
-    def test_restart_after_last_block_counts_as_done(self) -> None:
+    def start(self) -> None:
         self.updater.prepare(self.image, {})
+        self.updater.begin()
+        self.updater.on_message({"t": "ota", "st": "ready", "to": "ota_0"})
+
+    def test_lost_done_is_settled_by_the_hello_after_the_restart(self) -> None:
+        self.start()
         self.updater.state["state"] = "checking"
         self.link_up = False
         self.updater._timed_out()
+        self.assertEqual(self.updater.state["state"], "restarting")
+        self.updater.on_hello({"t": "hello", "fw": "abc1234", "part": "ota_0"})
         self.assertEqual(self.updater.state["state"], "done")
+
+    def test_rolled_back_image_is_an_error(self) -> None:
+        self.start()
+        self.updater.state["state"] = "restarting"
+        self.updater.on_hello({"t": "hello", "fw": "abc1234", "part": "ota_1"})
+        self.assertEqual(self.updater.state["state"], "error")
+
+    def test_board_that_never_returns_is_an_error(self) -> None:
+        self.start()
+        self.updater.state["state"] = "restarting"
+        self.updater._timed_out()
+        self.assertEqual(self.updater.state["error"], "bordje kwam niet terug na de herstart")
+
+    def test_retries_run_out_and_abort(self) -> None:
+        self.start()
+        for _ in range(ota.RETRIES + 1):
+            self.updater._timed_out()
+        self.assertEqual(self.updater.state["state"], "error")
+        self.assertEqual(self.sent[-1], (bytes([ota.OP_ABORT]), True))
+
+    def test_stale_ack_and_second_start_are_ignored(self) -> None:
+        self.start()
+        self.updater.on_message({"t": "ota", "st": "ack", "b": 5})
+        self.assertEqual(self.updater.block, 0)
+        with self.assertRaises(ValueError):
+            self.updater.prepare(self.image, {})
+
+    def test_disconnect_while_sending_fails_without_abort(self) -> None:
+        self.start()
+        self.link_up = False
+        before = len(self.sent)
+        self.updater._timed_out()
+        self.assertEqual((self.updater.state["error"], len(self.sent)), ("verbinding verbroken", before))
 
 
 if __name__ == "__main__":

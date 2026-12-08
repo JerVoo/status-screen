@@ -32,3 +32,6 @@ void ota_run(uint32_t timeout_ms);
 /* A new image confirms itself once the bridge talks to it; without that it is rolled back. */
 void ota_confirm_running(void);
 void ota_check_unconfirmed(void);
+
+/* Label of the partition the board runs from, reported in hello: the bridge checks an update with it. */
+const char *ota_running_label(void);

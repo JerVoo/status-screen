@@ -122,8 +122,9 @@ static void update_link(ui_link_t *link)
 /* The version is the image's own (git describe at build time), so the bridge can compare it with a .bin. */
 static void send_hello(const board_battery_t *battery)
 {
-    char json[80];
-    snprintf(json, sizeof(json), "{\"t\":\"hello\",\"fw\":\"%s\"}", esp_app_get_description()->version);
+    char json[112];
+    snprintf(json, sizeof(json), "{\"t\":\"hello\",\"fw\":\"%s\",\"part\":\"%s\"}",
+             esp_app_get_description()->version, ota_running_label());
     send(json);
     report_battery(battery);
     s_hello_due = false;
