@@ -16,6 +16,8 @@ Python 3 service using only the standard library plus the system GObject binding
 | POST | `/ack` | `{"id": "..."}` dismiss an event |
 | POST | `/demo` | `{"screen": "pipeline_failed"}` show a demo screen for 2 minutes (`GET /demo` lists them) |
 | POST | `/pair`, `/reload`, `/gitlab/poll` | pair the board, reload settings, poll GitLab now |
+| POST | `/firmware` | `{"path": ".../bliep.bin"}` update the board over Bluetooth (`bliep/ota.py`); progress in `/status` → `update` |
+| POST | `/firmware/abort` | stop a running update (the board keeps its current firmware) |
 | GET | `/status`, `/state`, `/frame` | status for the companion app, raw state, frame sent to the board |
 
 ## Screen logic

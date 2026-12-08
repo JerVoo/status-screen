@@ -109,6 +109,7 @@ typedef enum {
     VIEW_MRS,
     VIEW_PIPES,
     VIEW_WEATHER,
+    VIEW_UPDATE,
     VIEW_COUNT,
 } view_t;
 
@@ -363,6 +364,17 @@ static struct {
     lv_obj_t *limit_fill;
     lv_obj_t *limit_title;
     lv_obj_t *limit_text;
+
+    /* firmware update */
+    lv_obj_t *up_title;
+    lv_obj_t *up_fill;
+    lv_obj_t *up_pct;
+    lv_obj_t *up_note;
+    face_t *up_face;
+    bool updating;
+    ui_update_t update_state;
+    int update_pct;
+    lv_timer_t *tick_timer;
     char limit_dismissed[96]; /* ack id of the limit card that was tapped away */
 
     face_t *faces[2]; /* faces of the visible view, freed when it is replaced */
@@ -1354,6 +1366,89 @@ static void ring_cb(void *obj, int32_t value)
     lv_obj_set_style_border_opa((lv_obj_t *)obj, (lv_opa_t)value, 0);
 }
 
+/* --- firmware update ------------------------------------------------------------------- */
+
+#define UPDATE_TRACK_W 360
+#define UPDATE_FAILED_MS 5000
+
+#define UPDATE_TRACK_Y 60
+#define UPDATE_HAPPY_PCT 90
+
+static void build_update(void)
+{
+    lv_obj_t *root = ui.views[VIEW_UPDATE] = view(0x000000);
+    ui.up_title = label(root, &ald_28, COLOR_WHITE);
+    lv_obj_align(ui.up_title, LV_ALIGN_CENTER, 0, -130);
+    ui.up_pct = label(root, &ald_48, COLOR_BLUE);
+    lv_obj_align(ui.up_pct, LV_ALIGN_CENTER, 0, -75);
+    lv_obj_t *track = filled(root, COLOR_BORDER, 10);
+    lv_obj_set_size(track, UPDATE_TRACK_W, 20);
+    lv_obj_align(track, LV_ALIGN_CENTER, 0, UPDATE_TRACK_Y);
+    ui.up_fill = filled(track, COLOR_BLUE, 10);
+    lv_obj_set_height(ui.up_fill, 20);
+    /* Bliep rides along the bar: where he stands is how far the update is. */
+    ui.up_face = view_face(root, FACE_SIZE_USAGE);
+    ui.up_note = label(root, &and_16b, COLOR_SECONDARY);
+    lv_obj_align(ui.up_note, LV_ALIGN_CENTER, 0, 120);
+}
+
+static void render_update_face(int pct)
+{
+    face_id_t mood = pct >= UPDATE_HAPPY_PCT ? FACE_HAPPY : FACE_WORKING;
+    uint32_t color = COLOR_BLUE;
+    if (ui.update_state == UI_UPDATE_DONE) {
+        mood = FACE_PARTY;
+        color = COLOR_GREEN;
+    }
+    if (ui.update_state == UI_UPDATE_FAILED) {
+        mood = FACE_FAILED;
+        color = COLOR_RED;
+    }
+    face_set(ui.up_face, mood, color);
+    int x = -UPDATE_TRACK_W / 2 + pct * UPDATE_TRACK_W / 100;
+    lv_obj_align(face_obj(ui.up_face), LV_ALIGN_CENTER, x, UPDATE_TRACK_Y - 10 - FACE_SIZE_USAGE / 2);
+}
+
+static void render_update(void)
+{
+    static const char *const TITLES[] = {
+        [UI_UPDATE_RUNNING] = "Bliep wordt bijgewerkt",
+        [UI_UPDATE_DONE] = "Klaar",
+        [UI_UPDATE_FAILED] = "Bijwerken mislukt",
+    };
+    static const char *const NOTES[] = {
+        [UI_UPDATE_RUNNING] = "Laat de computer aan en dichtbij",
+        [UI_UPDATE_DONE] = "Bliep start opnieuw",
+        [UI_UPDATE_FAILED] = "De huidige versie blijft draaien",
+    };
+    char pct[8];
+    int value = ui.update_pct < 0 ? 0 : ui.update_pct > 100 ? 100 : ui.update_pct;
+    snprintf(pct, sizeof(pct), "%d%%", value);
+    set_text(ui.up_title, TITLES[ui.update_state]);
+    set_text(ui.up_pct, pct);
+    set_text(ui.up_note, NOTES[ui.update_state]);
+    set_bg(ui.up_fill, ui.update_state == UI_UPDATE_DONE ? COLOR_GREEN : COLOR_BLUE);
+    set_hidden(ui.up_fill, value == 0);
+    lv_obj_set_width(ui.up_fill, value * UPDATE_TRACK_W / 100 < 20 ? 20 : value * UPDATE_TRACK_W / 100);
+    render_update_face(value);
+}
+
+static void stop_act(void);
+
+/* While an update runs, everything else stops: idle acts, pulses, toasts, overlays and the clock tick. */
+static void stop_everything(void)
+{
+    stop_act();
+    if (ui.pulse_timer != NULL) {
+        lv_timer_delete(ui.pulse_timer);
+        ui.pulse_timer = NULL;
+    }
+    set_hidden(ui.toast, true);
+    set_hidden(ui.limit, true);
+    set_hidden(ui.battery, true);
+    lv_timer_pause(ui.tick_timer);
+}
+
 static void build_connect(void)
 {
     lv_obj_t *root = ui.views[VIEW_CONNECT] = view(0x000000);
@@ -1701,6 +1796,9 @@ static view_t frame_page(void)
 
 static view_t choose_view(void)
 {
+    if (ui.updating) {
+        return VIEW_UPDATE;
+    }
     bool connecting = ui.link.pairing_seconds_left > 0 || !link_ok() || !ui.frame.valid;
     if (connecting || ui.frame.demo == DEMO_CONNECT) {
         return VIEW_CONNECT;
@@ -1759,7 +1857,7 @@ static void (*const BUILDERS[VIEW_COUNT])(void) = {
     [VIEW_CONNECT] = build_connect, [VIEW_OVERVIEW] = build_overview, [VIEW_SESSIONS] = build_sessions,
     [VIEW_USAGE] = build_usage,     [VIEW_ALERT] = build_alert,       [VIEW_REST] = build_rest,
     [VIEW_BORED] = build_bored,     [VIEW_NIGHT] = build_night,       [VIEW_MRS] = build_mrs,
-    [VIEW_PIPES] = build_pipes,     [VIEW_WEATHER] = build_weather,
+    [VIEW_PIPES] = build_pipes,     [VIEW_WEATHER] = build_weather,   [VIEW_UPDATE] = build_update,
 };
 
 static void slide_x_cb(void *obj, int32_t value)
@@ -1809,7 +1907,7 @@ static void switch_view(view_t next)
     BUILDERS[next]();
     slide_in(ui.views[next]);
     lv_obj_move_foreground(ui.bar);
-    set_hidden(ui.bar, next == VIEW_NIGHT);
+    set_hidden(ui.bar, next == VIEW_NIGHT || next == VIEW_UPDATE);
     if (next == VIEW_REST || next == VIEW_BORED) {
         ui.next_act_at = now_ms() + 3000;
     }
@@ -1851,6 +1949,10 @@ static void render(void)
     case VIEW_WEATHER:
         render_weather_detail();
         break;
+    case VIEW_UPDATE:
+        render_update();
+        apply_brightness(next);
+        return; /* no toasts or cards over the update */
     default:
         render_connect();
         break;
@@ -2121,6 +2223,9 @@ static void on_gesture(void)
 
 static void on_touch(lv_event_t *event)
 {
+    if (ui.updating) {
+        return; /* nothing to tap during an update */
+    }
     lv_event_code_t code = lv_event_get_code(event);
     if (code == LV_EVENT_PRESSED) {
         ui.press_start = now_ms();
@@ -2164,7 +2269,7 @@ void ui_init(const ui_callbacks_t *callbacks)
     build_battery_overlay(); /* above the limit card */
     ui.next_shift_at = now_ms() + SHIFT_EVERY_S * 1000;
     render();
-    lv_timer_create(tick, TICK_MS, NULL);
+    ui.tick_timer = lv_timer_create(tick, TICK_MS, NULL);
 }
 
 static void sync_clock(const frame_t *frame)
@@ -2181,6 +2286,33 @@ static void sync_clock(const frame_t *frame)
         struct timeval tv = {.tv_sec = (time_t)frame->time, .tv_usec = 0};
         settimeofday(&tv, NULL);
     }
+}
+
+/* A failed update stays on screen for a moment, then the normal screens come back. */
+static void end_failed_update(lv_timer_t *timer)
+{
+    lv_timer_delete(timer);
+    if (ui.update_state != UI_UPDATE_FAILED) {
+        return; /* a new attempt started meanwhile */
+    }
+    ui.updating = false;
+    lv_timer_resume(ui.tick_timer);
+    render();
+}
+
+void ui_set_update(ui_update_t state, int pct)
+{
+    bool starting = !ui.updating && state == UI_UPDATE_RUNNING;
+    ui.update_state = state;
+    ui.update_pct = state == UI_UPDATE_FAILED ? ui.update_pct : pct;
+    ui.updating = true;
+    if (starting) {
+        stop_everything();
+    }
+    if (state == UI_UPDATE_FAILED) {
+        lv_timer_create(end_failed_update, UPDATE_FAILED_MS, NULL);
+    }
+    render();
 }
 
 void ui_apply_frame(const frame_t *frame)

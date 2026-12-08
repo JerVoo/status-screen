@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <esp_app_desc.h>
 #include <esp_log.h>
 #include <esp_random.h>
 #include <esp_system.h>
@@ -14,9 +15,9 @@
 #include "board.h"
 #include "frame.h"
 #include "lvgl.h"
+#include "ota.h"
 #include "ui.h"
 
-#define FIRMWARE_VERSION "1.0.0"
 #define LOOP_MS 100
 #define BATTERY_EVERY_MS 30000
 #define BATTERY_REPORT_EVERY_MS 300000
@@ -118,11 +119,27 @@ static void update_link(ui_link_t *link)
     }
 }
 
+/* The version is the image's own (git describe at build time), so the bridge can compare it with a .bin. */
 static void send_hello(const board_battery_t *battery)
 {
-    send("{\"t\":\"hello\",\"fw\":\"" FIRMWARE_VERSION "\"}");
+    char json[80];
+    snprintf(json, sizeof(json), "{\"t\":\"hello\",\"fw\":\"%s\"}", esp_app_get_description()->version);
+    send(json);
     report_battery(battery);
     s_hello_due = false;
+    ota_confirm_running(); /* the bridge answered: a freshly installed image is good */
+}
+
+static void on_update_status(ota_phase_t phase, int pct)
+{
+    static const ui_update_t STATES[] = {
+        [OTA_STARTED] = UI_UPDATE_RUNNING, [OTA_PROGRESS] = UI_UPDATE_RUNNING,
+        [OTA_DONE] = UI_UPDATE_DONE,       [OTA_FAILED] = UI_UPDATE_FAILED,
+    };
+    if (board_lock(-1)) {
+        ui_set_update(STATES[phase], pct);
+        board_unlock();
+    }
 }
 
 static void read_battery(board_battery_t *battery, bool *changed)
@@ -196,13 +213,16 @@ void app_main(void)
                  (unsigned)mem.total_size, (unsigned)mem.free_biggest_size);
         board_unlock();
     }
-    ble_link_init(on_frame);
+    ota_callbacks_t ota = {.notify = send, .status = on_update_status};
+    ota_init(&ota);
+    ble_link_callbacks_t ble = {.on_frame = on_frame, .on_update = ota_on_write, .on_disconnect = ota_on_disconnect};
+    ble_link_init(&ble);
     strlcpy(link.name, ble_link_name(), sizeof(link.name));
     for (char *c = link.name; *c != '\0'; c++) {
         *c = (*c >= 'a' && *c <= 'z') ? (char)(*c - 32) : *c;
     }
     link.pairing_seconds_left = -1;
-    ESP_LOGI(TAG, "Bliep %s as %s, free heap %u bytes", FIRMWARE_VERSION, ble_link_name(),
+    ESP_LOGI(TAG, "Bliep %s as %s, free heap %u bytes", esp_app_get_description()->version, ble_link_name(),
              (unsigned)esp_get_free_heap_size());
 
     TickType_t last_battery = 0;
@@ -212,6 +232,12 @@ void app_main(void)
     int rotation_candidate = -1;
     int rotation_stable = 0;
     for (;;) {
+        /* During a firmware update only the update runs: no sensors, battery reads or frames. */
+        ota_run(LOOP_MS);
+        ota_check_unconfirmed();
+        if (ota_active()) {
+            continue;
+        }
         TickType_t now = xTaskGetTickCount();
         if (now - last_orientation >= pdMS_TO_TICKS(ORIENTATION_EVERY_MS)) {
             update_orientation(&rotation, &rotation_candidate, &rotation_stable);
@@ -233,6 +259,5 @@ void app_main(void)
                 send_hello(&battery);
             }
         }
-        vTaskDelay(pdMS_TO_TICKS(LOOP_MS));
     }
 }

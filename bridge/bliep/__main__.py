@@ -11,7 +11,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import claude, config, demo, gitlab, links, weather
+from . import claude, config, demo, gitlab, links, ota, weather
 from .agents import Scanner
 from .ble import BleLink
 from .screen import build_frame, encode
@@ -34,6 +34,7 @@ class Bridge:
         self.poller = gitlab.Poller(self.store, lambda: self.cfg)
         self.weather = weather.Poller(self.store, lambda: self.cfg)
         self.link = BleLink(lambda: self.cfg["device"].get("address", ""), self.on_board_message)
+        self.updater = ota.Updater(self.link.write_update, self.link.packet_size, lambda: self.link.connected)
         self.demo_name = ""
         self.demo_until = 0.0
         self.last_payload = b""
@@ -56,6 +57,8 @@ class Bridge:
         GLib.idle_add(self.push)
 
     def push(self, force: bool = False) -> bool:
+        if self.updater.active:
+            return False  # the board only does the update now
         frame = self.frame()
         payload = json.dumps({k: v for k, v in frame.items() if k != "t"}, ensure_ascii=False, separators=(",", ":"))
         now = time.time()
@@ -69,9 +72,11 @@ class Bridge:
     # --- board messages ----------------------------------------------------
     def on_board_message(self, message: dict) -> None:
         kind = message.get("t")
-        log.info("Bordje: %s", message)
+        log.log(logging.DEBUG if kind == "ota" else logging.INFO, "Bordje: %s", message)
         if kind == "ack":
             self.handle_ack(str(message.get("id", "")), open_page=True)
+        if kind == "ota":
+            self.updater.on_message(message)
         if kind == "touch":
             self.store.touch()
         if kind == "bat":
@@ -134,6 +139,7 @@ class Bridge:
             "ble": {"status": self.link.status, "connected": self.link.connected, "error": self.link.last_error,
                     "address": self.cfg["device"].get("address", "")},
             "board": self.board,
+            "update": self.updater.state,
             "gitlab": {k: gl.get(k) for k in ("configured", "ok", "error", "last_poll", "summary", "mrs")},
             "events": [e for e in gl["events"] if e.get("active")],
             "screen": frame.get("ev", {}).get("ti", "").replace("\n", " ") or frame["s"],
@@ -163,6 +169,13 @@ class Bridge:
         self.handle_ack(str(payload["id"]), open_page=False)
         return {"ok": True}
 
+    def start_update(self, payload: dict) -> dict:
+        """Reads and checks the image here (HTTP thread); the sending runs on the main loop."""
+        image = ota.read_image(str(payload.get("path", "")))
+        self.updater.prepare(image, self.board)
+        GLib.idle_add(self.updater.begin)
+        return {"ok": True, "version": image.version}
+
     def routes(self) -> tuple[dict, dict]:
         get = {
             "/status": self.status,
@@ -178,6 +191,8 @@ class Bridge:
             "/demo": self.set_demo,
             "/pair": lambda _p: {"ok": bool(GLib.idle_add(self.link.pair))},
             "/gitlab/poll": lambda _p: self.poller.wakeup.set(),
+            "/firmware": self.start_update,
+            "/firmware/abort": lambda _p: {"ok": bool(GLib.idle_add(self.updater.abort))},
         }
         return get, post
 

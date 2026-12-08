@@ -31,8 +31,10 @@ static const ble_uuid128_t STATE_UUID =
     BLE_UUID128_INIT(0x01, 0x0e, 0x1b, 0x2a, 0x3d, 0x6c, 0x2a, 0x9f, 0x8e, 0x4b, 0x1a, 0x4c, 0x02, 0x00, 0x1e, 0x6b);
 static const ble_uuid128_t EVENT_UUID =
     BLE_UUID128_INIT(0x01, 0x0e, 0x1b, 0x2a, 0x3d, 0x6c, 0x2a, 0x9f, 0x8e, 0x4b, 0x1a, 0x4c, 0x03, 0x00, 0x1e, 0x6b);
+static const ble_uuid128_t UPDATE_UUID =
+    BLE_UUID128_INIT(0x01, 0x0e, 0x1b, 0x2a, 0x3d, 0x6c, 0x2a, 0x9f, 0x8e, 0x4b, 0x1a, 0x4c, 0x04, 0x00, 0x1e, 0x6b);
 
-static ble_frame_cb_t s_on_frame;
+static ble_link_callbacks_t s_cb;
 static uint8_t s_buf[FRAME_MAX + 1];
 static size_t s_len;
 static uint8_t s_seq;
@@ -118,8 +120,26 @@ static int state_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctx
     s_next++;
     if (s_next == s_count) {
         s_buf[s_len] = '\0';
-        s_on_frame((const char *)s_buf, s_len);
+        s_cb.on_frame((const char *)s_buf, s_len);
     }
+    return 0;
+}
+
+/* Firmware update data, written without response for speed; the protocol is in ota.c. */
+static int update_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    if (ctxt->op != BLE_GATT_ACCESS_OP_WRITE_CHR) {
+        return BLE_ATT_ERR_UNLIKELY;
+    }
+    if (!s_verified) {
+        return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
+    }
+    static uint8_t data[BLE_ATT_ATTR_MAX_LEN];
+    uint16_t len = 0;
+    if (ble_hs_mbuf_to_flat(ctxt->om, data, sizeof(data), &len) != 0) {
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    }
+    s_cb.on_update(data, len);
     return 0;
 }
 
@@ -145,6 +165,11 @@ static const struct ble_gatt_svc_def SERVICES[] = {
                     .val_handle = &s_event_handle,
                     .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_NOTIFY |
                          BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC,
+                },
+                {
+                    .uuid = &UPDATE_UUID.u,
+                    .access_cb = update_access,
+                    .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE_ENC,
                 },
                 {0},
             },
@@ -210,6 +235,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         s_conn = BLE_HS_CONN_HANDLE_NONE;
         s_subscribed = false;
         s_verified = false;
+        s_cb.on_disconnect();
         if (s_rejected) {
             ble_store_util_delete_peer(&s_rejected_addr);
             s_rejected = false;
@@ -272,9 +298,9 @@ static void host_task(void *param)
     nimble_port_freertos_deinit();
 }
 
-void ble_link_init(ble_frame_cb_t on_frame)
+void ble_link_init(const ble_link_callbacks_t *callbacks)
 {
-    s_on_frame = on_frame;
+    s_cb = *callbacks;
     uint8_t mac[6] = {0};
     esp_read_mac(mac, ESP_MAC_BT);
     snprintf(s_name, sizeof(s_name), "Bliep-%02X%02X", mac[4], mac[5]);

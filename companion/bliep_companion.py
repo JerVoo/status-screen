@@ -22,11 +22,15 @@ from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
 
-from bliep import ble, config, demo, gitlab, links  # noqa: E402
+from bliep import ble, config, demo, gitlab, links, ota  # noqa: E402
 
 APP_ID = "nl.elgentos.Bliep"
 DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"]
 SCAN_SECONDS = 8
+FIRMWARE_FILE = Path(__file__).resolve().parents[1] / "firmware" / "build" / "bliep.bin"
+UPDATE_TEXT = {"starting": "starten…", "sending": "versturen", "checking": "bordje controleert de firmware…",
+               "done": "klaar: het bordje start opnieuw", "error": "mislukt"}
+UPDATE_RUNNING = {"starting", "sending", "checking"}
 SERVICE = "bliep-bridge.service"
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 
@@ -132,6 +136,7 @@ class Window(Adw.ApplicationWindow):
         self.row_gitlab.set_subtitle(self._gitlab_text(status["gitlab"]))
         self.row_screen.set_subtitle(f"{status['screen']}" + (f" · {IDLE_TEXT[status['idle']]}" if status["idle"] else ""))
         self.row_weather.set_subtitle(self._weather_text(status["weather"]))
+        self._show_update(status["board"], status["update"])
         self._show_now(status)
         return False
 
@@ -290,7 +295,85 @@ class Window(Adw.ApplicationWindow):
         self.row_brightness.set_value(self.cfg["device"]["brightness"])
         display.add(self.row_brightness)
         page.add(display)
+        page.add(self._firmware_group())
         return page
+
+    # --- firmware update ---------------------------------------------------------
+    def _firmware_group(self) -> Adw.PreferencesGroup:
+        group = Adw.PreferencesGroup(title="Firmware", description="Bijwerken via Bluetooth duurt 1 à 2 minuten; het "
+                                     "bordje doet in die tijd niets anders. Mislukt het, dan blijft de huidige versie.")
+        self.row_fw_board = Adw.ActionRow(title="Op het bordje", subtitle="—")
+        self.firmware_path = FIRMWARE_FILE
+        self.firmware_version = ""
+        self.row_fw_file = Adw.ActionRow(title="Nieuwe firmware")
+        choose = Gtk.Button(label="Kiezen…", valign=Gtk.Align.CENTER)
+        choose.connect("clicked", self.on_choose_firmware)
+        self.row_fw_file.add_suffix(choose)
+        self.row_fw_update = Adw.ActionRow(title="Bijwerken")
+        self.fw_progress = Gtk.ProgressBar(valign=Gtk.Align.CENTER, hexpand=True, visible=False)
+        self.fw_button = Gtk.Button(label="Bijwerken", valign=Gtk.Align.CENTER, css_classes=["suggested-action"])
+        self.fw_button.connect("clicked", self.on_update_firmware)
+        self.row_fw_update.add_suffix(self.fw_progress)
+        self.row_fw_update.add_suffix(self.fw_button)
+        for row in (self.row_fw_board, self.row_fw_file, self.row_fw_update):
+            group.add(row)
+        self._show_firmware_file()
+        return group
+
+    def _show_firmware_file(self) -> None:
+        try:
+            self.firmware_version = ota.read_image(self.firmware_path).version
+            self.row_fw_file.set_subtitle(GLib.markup_escape_text(f"{self.firmware_version} · {self.firmware_path}"))
+        except ValueError as exc:
+            self.firmware_version = ""
+            self.row_fw_file.set_subtitle(GLib.markup_escape_text(f"{exc}"))
+        self.fw_button.set_sensitive(bool(self.firmware_version))
+
+    def on_choose_firmware(self, _button: Gtk.Button) -> None:
+        dialog = Gtk.FileDialog(title="Firmware kiezen")
+        binaries = Gtk.FileFilter(name="Firmware (*.bin)", patterns=["*.bin"])
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(binaries)
+        dialog.set_filters(filters)
+        if self.firmware_path.parent.is_dir():
+            dialog.set_initial_folder(Gio.File.new_for_path(str(self.firmware_path.parent)))
+        dialog.open(self, None, self._firmware_chosen)
+
+    def _firmware_chosen(self, dialog: Gtk.FileDialog, result: Gio.AsyncResult) -> None:
+        try:
+            chosen = dialog.open_finish(result)
+        except GLib.Error:
+            return  # cancelled
+        self.firmware_path = Path(chosen.get_path())
+        self._show_firmware_file()
+
+    def on_update_firmware(self, _button: Gtk.Button) -> None:
+        try:
+            bridge_request(self.cfg, "/firmware", {"path": str(self.firmware_path)})
+        except urllib.error.HTTPError as exc:
+            self.toast(f"Bijwerken kan niet: {json.loads(exc.read() or b'{}').get('error', exc.reason)}")
+            return
+        except (urllib.error.URLError, OSError) as exc:
+            self.toast(f"Bridge niet bereikbaar: {exc}")
+            return
+        self.fw_button.set_sensitive(False)
+        self.toast(f"Firmware {self.firmware_version} wordt verstuurd")
+
+    def _show_update(self, board: dict, update: dict) -> None:
+        on_board = board.get("fw") or "onbekend"
+        same = on_board == self.firmware_version
+        self.row_fw_board.set_subtitle(GLib.markup_escape_text(on_board + (" (zelfde als het bestand)" if same else "")))
+        running = update["state"] in UPDATE_RUNNING
+        self.fw_progress.set_visible(running)
+        self.fw_progress.set_fraction(update["pct"] / 100)
+        self.fw_button.set_visible(not running)
+        self.fw_button.set_sensitive(not running and bool(self.firmware_version))
+        text = UPDATE_TEXT.get(update["state"], "")
+        if running and update["state"] == "sending":
+            text = f"{text} · {update['pct']}% · {update['seconds']} s"
+        if update["state"] == "error":
+            text = f"{text}: {update['error']}"
+        self.row_fw_update.set_subtitle(GLib.markup_escape_text(text))
 
     def _device_text(self) -> str:
         device = self.cfg["device"]

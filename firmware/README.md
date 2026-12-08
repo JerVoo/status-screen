@@ -12,10 +12,21 @@ idf.py -p /dev/ttyACM0 flash monitor
 
 Your user must be in the `dialout` group to flash.
 
+## Updates over Bluetooth
+
+After one USB flash with the OTA partition table (`partitions.csv`: `ota_0` and `ota_1`, 6 MB each), new firmware
+can go over Bluetooth: companion → Bordje → Firmware → Bijwerken (or `POST /firmware {"path": ".../bliep.bin"}` on
+the bridge). The board writes the image to the inactive partition in 4 KB blocks (`main/ota.c`), checks it and
+restarts into it. While it updates, everything else stops: screens, animations, sensors, battery reads and frames.
+A new image confirms itself once it talks to the bridge again; if it crashes or does not reach the bridge within
+5 minutes, the bootloader goes back to the previous image (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). The version
+the board reports is the image's own (`git describe` at build time).
+
 ## Behaviour
 
 - BLE peripheral `Bliep-XXXX` with one service (`6b1e0001-…`): the bridge writes frames (chunked JSON) to
-  `6b1e0002-…`, the board notifies taps, swipes, `hello` and battery on `6b1e0003-…`. Both require an encrypted, bonded link.
+  `6b1e0002-…`, the board notifies taps, swipes, `hello` and battery on `6b1e0003-…`, firmware updates go to
+  `6b1e0004-…`. All require an encrypted, bonded link.
 - First pairing is accepted while the board has no bond. To pair another computer: long-press the screen for 3 s
   (pairing mode, 2 minutes).
 - Swipe on the overview: right to left → sessions, left to right → MRs, top to bottom → usage. Any swipe on those
@@ -35,7 +46,8 @@ Your user must be in the `dialout` group to flash.
 ## Layout
 
 - `components/board/`: board support (based on Waveshare's examples), own LVGL port with software rotation.
-- `main/`: `ble_link.c` (NimBLE), `frame.c` (JSON → struct), `ui.c` (screens, idle acts), `face.c` (Bliep).
+- `main/`: `ble_link.c` (NimBLE), `frame.c` (JSON → struct), `ui.c` (screens, idle acts), `face.c` (Bliep),
+  `ota.c` (updates over Bluetooth).
 - `main/assets/`: generated fonts and faces — regenerate with `tools/gen_fonts.sh` and `tools/gen_faces.py`.
 
 Memory: the C6 has ~180 KB of usable RAM shared with NimBLE. The LVGL pool is 64 KB (`CONFIG_LV_MEM_SIZE`);

@@ -3,6 +3,7 @@
 The board is a GATT peripheral with one service:
 - STATE (write): the bridge writes the frame as JSON, split in chunks of [seq, index, count, data...]
 - EVENT (notify): the board reports taps and swipes as small JSON messages
+- UPDATE (write, also without response): firmware updates, see ota.py
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ log = logging.getLogger("bliep.ble")
 SERVICE_UUID = "6b1e0001-4c1a-4b8e-9f2a-6c3d2a1b0e01"
 STATE_UUID = "6b1e0002-4c1a-4b8e-9f2a-6c3d2a1b0e01"
 EVENT_UUID = "6b1e0003-4c1a-4b8e-9f2a-6c3d2a1b0e01"
+UPDATE_UUID = "6b1e0004-4c1a-4b8e-9f2a-6c3d2a1b0e01"
 
 BLUEZ = "org.bluez"
 DEVICE_IFACE = "org.bluez.Device1"
@@ -74,6 +76,7 @@ class BleLink:
         self.device_path = ""
         self.state_char = ""
         self.event_char = ""
+        self.update_char = ""
         self.connecting = False
         self.notifying = False
         self.discovering_until = 0.0
@@ -206,6 +209,8 @@ class BleLink:
                 self.mtu = int(char.get("MTU", 185))
             if char["UUID"].lower() == EVENT_UUID:
                 self.event_char = path
+            if char["UUID"].lower() == UPDATE_UUID:
+                self.update_char = path
         if not self.state_char or not self.event_char:
             self.status = "geen Bliep-service gevonden"
             return
@@ -233,6 +238,7 @@ class BleLink:
         self.connected = False
         self.state_char = ""
         self.event_char = ""
+        self.update_char = ""
         self.status = status
 
     def _flush(self) -> None:
@@ -248,6 +254,17 @@ class BleLink:
             self._write_failed(exc)
             return
         self.pending = None
+
+    def write_update(self, packet: bytes, with_response: bool) -> None:
+        """One write on the update characteristic; raises GLib.Error when it fails."""
+        if not self.connected or not self.update_char:
+            raise GLib.Error("geen update-kanaal: firmware op het bordje is te oud voor draadloos bijwerken")
+        kind = "request" if with_response else "command"
+        args = GLib.Variant("(aya{sv})", (packet, {"type": GLib.Variant("s", kind)}))
+        self._call(self.update_char, CHAR_IFACE, "WriteValue", args, timeout=10000)
+
+    def packet_size(self) -> int:
+        return self.mtu - 3
 
     def _write_failed(self, exc: GLib.Error) -> None:
         self.last_error = exc.message

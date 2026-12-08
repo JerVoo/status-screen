@@ -22,7 +22,7 @@ GitLab API  ◄── polling every 45 s ──┘                              
 
 ## Quick start
 
-1. Flash the firmware (see `firmware/README.md`).
+1. Flash the firmware once over USB (see `firmware/README.md`); later updates can go over Bluetooth from the companion.
 2. `./install.sh` — installs the bridge as a systemd user service, the companion launcher and the Claude Code hooks
    (shows a diff and asks before changing your Claude settings).
 3. Open **Bliep** from the app menu: search and choose the board, fill in GitLab and work hours, save.

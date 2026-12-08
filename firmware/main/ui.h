@@ -22,3 +22,12 @@ void ui_init(const ui_callbacks_t *callbacks);
 void ui_apply_frame(const frame_t *frame);
 void ui_set_link(const ui_link_t *link);
 void ui_set_battery(const board_battery_t *battery);
+
+/* Firmware update: from the start everything else on the screen stops; pct 0..100. */
+typedef enum {
+    UI_UPDATE_RUNNING,
+    UI_UPDATE_DONE,
+    UI_UPDATE_FAILED,
+} ui_update_t;
+
+void ui_set_update(ui_update_t state, int pct);
