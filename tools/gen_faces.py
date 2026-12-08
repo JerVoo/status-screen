@@ -4,6 +4,8 @@
 Only the SVG subset the faces use is supported: rect, circle, ellipse and path with M/L/Q/Z,
 fill and/or round stroke, and opacity. The board recolours the A8 images with the mood colour.
 The blue sweat drop is split off into its own layer so it keeps its own colour.
+Cyberpunk style: shapes are drawn angular (square eyes, pupils and cheeks, curves become straight kinks, square
+line ends) and then snapped to a coarse pixel grid with hard edges, so Bliep is blocky.
 """
 
 from __future__ import annotations
@@ -20,6 +22,9 @@ FACES = ROOT / "design" / "faces"
 OUT = ROOT / "firmware" / "main" / "assets"
 SIZES = [270, 150, 116, 104, 60, 30]
 SUPER = 4
+GRID = 36  # pixel-art cells across the face (fewer on smaller images)
+THRESHOLD = 110  # a cell lights up from this much coverage (0..255)
+LINE_THRESHOLD = 40  # lower for strokes, so thin lines stay unbroken
 VIEWBOX = 200
 SEPARATE_COLOUR = "#7CC4FF"
 CUTOUT_COLOUR = "#000000"
@@ -28,10 +33,10 @@ ORDER = ["idle", "working", "waiting", "happy", "party", "worried", "failed", "s
 NS = "{http://www.w3.org/2000/svg}"
 
 
-def quad(p0, p1, p2, steps=24):
-    return [((1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0],
-             (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1])
-            for t in (i / steps for i in range(1, steps + 1))]
+def quad(p0, p1, p2):
+    """Angular stand-in for a quadratic curve: a straight kink at the curve's midpoint."""
+    mid = (0.25 * p0[0] + 0.5 * p1[0] + 0.25 * p2[0], 0.25 * p0[1] + 0.5 * p1[1] + 0.25 * p2[1])
+    return [mid, p2]
 
 
 def parse_path(d: str) -> list[tuple[list, bool]]:
@@ -63,11 +68,11 @@ def parse_path(d: str) -> list[tuple[list, bool]]:
 def stroke_polyline(draw: ImageDraw.ImageDraw, pts: list, width: float, closed: bool) -> None:
     if closed:
         pts = pts + [pts[0]]
-    radius = width / 2
+    half = width / 2
     for a, b in zip(pts, pts[1:]):
         draw.line([a, b], fill=255, width=max(int(round(width)), 1))
-    for x, y in pts:
-        draw.ellipse([x - radius, y - radius, x + radius, y + radius], fill=255)
+    for x, y in pts:  # square joints and ends
+        draw.rectangle([x - half, y - half, x + half, y + half], fill=255)
 
 
 def render_element(el: ET.Element, scale: float, size: int) -> Image.Image:
@@ -80,16 +85,16 @@ def render_element(el: ET.Element, scale: float, size: int) -> Image.Image:
     num = lambda name: float(el.get(name, 0)) * scale  # noqa: E731
     if tag == "rect":
         x, y, w, h, rx = num("x"), num("y"), num("width"), num("height"), num("rx")
-        draw.rounded_rectangle([x, y, x + w, y + h], radius=rx, fill=255)
+        draw.rectangle([x, y, x + w, y + h], fill=255)
     if tag in {"circle", "ellipse"}:
         cx, cy = num("cx"), num("cy")
         rx = num("r") if tag == "circle" else num("rx")
         ry = num("r") if tag == "circle" else num("ry")
         box = [cx - rx - width / 2, cy - ry - width / 2, cx + rx + width / 2, cy + ry + width / 2]
         if fill:
-            draw.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=255)
+            draw.rectangle([cx - rx, cy - ry, cx + rx, cy + ry], fill=255)
         if stroke:
-            draw.ellipse(box, outline=255, width=max(int(round(width)), 1))
+            draw.rectangle(box, outline=255, width=max(int(round(width)), 1))
     if tag == "path":
         for pts, closed in parse_path(el.get("d", "")):
             pts = [(x * scale, y * scale) for x, y in pts]
@@ -97,19 +102,26 @@ def render_element(el: ET.Element, scale: float, size: int) -> Image.Image:
                 draw.polygon(pts, fill=255)
             if stroke:
                 stroke_polyline(draw, pts, width, closed)
-    opacity = float(el.get("opacity", 1))
-    if opacity < 1:
-        layer = layer.point(lambda v: int(v * opacity))
     return layer
+
+
+def pixelate(layer: Image.Image, grid: int, opacity: float, line: bool) -> Image.Image:
+    """Coverage per grid cell, then hard edges: a cell is on or off, at the element's opacity."""
+    cells = layer.resize((grid, grid), Image.Resampling.BOX)
+    level = int(255 * opacity)
+    threshold = LINE_THRESHOLD if line else THRESHOLD
+    return cells.point(lambda v: level if v >= threshold else 0)
 
 
 def render(svg: Path, size: int) -> tuple[Image.Image, Image.Image | None]:
     big = size * SUPER
     scale = big / VIEWBOX
-    main = Image.new("L", (big, big), 0)
+    grid = min(GRID, size)
+    main = Image.new("L", (grid, grid), 0)
     extra = None
     for el in ET.parse(svg).getroot():
-        layer = render_element(el, scale, big)
+        line = el.get("stroke") is not None and el.get("fill", "none") == "none"
+        layer = pixelate(render_element(el, scale, big), grid, float(el.get("opacity", 1)), line)
         if el.get("fill", "").upper() == SEPARATE_COLOUR:
             extra = layer if extra is None else ImageChops.lighter(extra, layer)
             continue
@@ -117,7 +129,7 @@ def render(svg: Path, size: int) -> tuple[Image.Image, Image.Image | None]:
             main = ImageChops.subtract(main, layer)  # background shows through (eye glints, tongue)
             continue
         main = ImageChops.lighter(main, layer)
-    shrink = lambda img: img.resize((size, size), Image.Resampling.BOX)  # noqa: E731
+    shrink = lambda img: img.resize((size, size), Image.Resampling.NEAREST)  # noqa: E731
     return shrink(main), (shrink(extra) if extra else None)
 
 
