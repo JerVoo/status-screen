@@ -38,6 +38,7 @@ alerts when something needs you, and nothing at all when nothing happens.
 | **Deploys** (pipelines you start on `master`/`main`) | Live progress in the middle row of the overview, then "Live op productie" or "Deploy mislukt" |
 | **Google Calendar** (secret iCal address) | Your next appointment 30 minutes ahead in the overview, the whole screen 5 minutes ahead, with a button that opens its Google Meet on your laptop |
 | **Oh Dear** | A red alert when one of your sites goes down, a green one when it is back |
+| **Your working day** (GNOME idle time + Claude Code) | Bliep yawns after 90 minutes without a break and suggests one after two hours; 8 hours after your first Claude prompt of the day (from `work.start` on) it says "Klaar voor vandaag" with what the day held |
 | **Open-Meteo** | Weather now, the next six hours, rain for the next two hours in 15-minute steps, and a warning when it rains during lunch |
 | **The board itself** | Battery level, Bluetooth link state, firmware update progress |
 
@@ -105,6 +106,13 @@ All images below are rendered from the real firmware code with the host simulato
 |---|---|---|
 | <img src="docs/screens/rest.png" width="240"> | <img src="docs/screens/bored.png" width="240"> | <img src="docs/screens/night.png" width="240"> |
 | After 10 quiet minutes, or a swipe up on the overview; Bliep looks around, whistles, bounces, dozes | After 30 quiet minutes | Outside work hours, dimmed to 3 % |
+
+### Your working day
+
+| Tired | Break | Done for today |
+|---|---|---|
+| <img src="docs/screens/tired.png" width="240"> | <img src="docs/screens/break.png" width="240"> | <img src="docs/screens/day_done.png" width="240"> |
+| 90 minutes without a break | After every two hours without a break, for 15 minutes | 8 hours after the first Claude prompt from `work.start` on, for an hour |
 
 ### Connection and updates
 
@@ -234,6 +242,9 @@ How the sources are read:
 - **Claude Code**: session state from the hooks; agents and their context size from the transcript files.
 - **Agenda**: every 5 minutes, timed appointments of the next 36 hours, recurring ones expanded with their exceptions.
 - **Oh Dear**: every minute; a monitor is down when its uptime check fails and is not snoozed.
+- **Breaks**: every 30 seconds the bridge asks GNOME (Mutter's idle monitor) how long ago you last used keyboard or
+  mouse. Ten minutes without input, a locked screen or a sleeping laptop count as a break. Without GNOME there are no
+  break suggestions.
 
 ## Companion app
 

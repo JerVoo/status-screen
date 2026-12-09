@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
+from . import workday
 from .agents import Scanner
 from .store import Store
 
@@ -93,7 +94,7 @@ def project_name(folder: str) -> str:
     return path.name or "claude"
 
 
-def handle_event(store: Store, payload: dict, now: float | None = None) -> None:
+def handle_event(store: Store, payload: dict, now: float | None = None, work_start: str = "00:00") -> None:
     now = time.time() if now is None else now
     event = payload.get("hook_event_name", "")
     sid = payload.get("session_id", "")
@@ -118,7 +119,12 @@ def handle_event(store: Store, payload: dict, now: float | None = None) -> None:
         if payload.get("session_title"):
             session["name"] = str(payload["session_title"])
         started = event == "UserPromptSubmit" and session.get("status") != "working"
+        files = len(session["files"])
         changed = _apply(session, event, payload, now)
+        if event == "UserPromptSubmit":
+            workday.note_prompt(store.data, sid, now, work_start)
+        if len(session["files"]) > files:
+            workday.note_file(store.data, session["files"][-1], now)
         if started:
             add_toast(store, {"kind": "session", "sid": sid}, now)
     _finish(store, changed)

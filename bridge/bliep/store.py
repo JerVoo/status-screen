@@ -31,6 +31,8 @@ def empty_state() -> dict:
         "calendar": {"ok": True, "error": "", "events": []},
         "ohdear": {"down": {}, "up": {}},
         "toasts": [],
+        "day": {},  # the working day: start, sessions, files
+        "streak": {},  # time since the last break
         "acked": {},
         "last_change": time.time(),
         "last_touch": 0,

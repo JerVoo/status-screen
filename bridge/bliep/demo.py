@@ -34,6 +34,9 @@ SCREENS = {
     "deploy_failed": "Deploy: mislukt",
     "site_down": "Oh Dear: site plat",
     "site_up": "Oh Dear: site weer online",
+    "tired": "Werkdag: Bliep wordt moe",
+    "break": "Werkdag: tijd voor pauze",
+    "day_done": "Werkdag: klaar voor vandaag",
     "rest": "Rustscherm",
     "bored": "Verveeld",
     "night": "Nacht",
@@ -179,6 +182,15 @@ def state_for(name: str, now: float) -> dict:
         start = now + (3 if name == "meeting" else 14) * 60 + 30
         state["calendar"]["events"] = [{"id": "demo-standup", "title": "Stand-up team Magento", "start": start,
                                         "end": start + 15 * 60, "meet": MEET}]
+    if name in {"tired", "break"}:
+        worked = (100 if name == "tired" else 122) * 60
+        state["streak"] = {"since": now - worked, "seen": now}
+    if name == "day_done":
+        state["day"] = {"date": "demo", "start": now - 8 * 3600 - 120, "sessions": [str(i) for i in range(9)],
+                        "files": [f"/demo/{i}.php" for i in range(63)]}
+        state["gitlab"]["events"] = [  # earlier today: their own alerts are long gone
+            _event("deploy_success", now, path="acme/magento2", ref="master") | {"at": now - 3 * 3600},
+            _event("mr_approved", now, path="acme/magento2", iid=482, title="Caching") | {"at": now - 2 * 3600}]
     if name == "toast":
         state["toasts"] = [{"kind": "agent", "sid": "b", "name": "general-purpose", "at": now - 1}]
     if name in {"rest", "bored"}:

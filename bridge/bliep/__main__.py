@@ -11,7 +11,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import agenda, claude, config, demo, gitlab, links, ohdear, ota, weather
+from . import agenda, claude, config, demo, gitlab, links, ohdear, ota, weather, workday
 from .agents import Scanner
 from .ble import BleLink
 from . import screen
@@ -45,6 +45,8 @@ class Bridge:
         self.dirty = False
         self.last_save = 0.0
         self.board: dict = {}
+        self.idle = workday.IdleMonitor()
+        self.last_idle_check = 0.0
         self.store.on_change(self.schedule_push)
 
     # --- frame ---------------------------------------------------------
@@ -135,6 +137,10 @@ class Bridge:
             self.reload()
         claude.prune(self.store)
         claude.refresh_agents(self.store, self.scanner)
+        now = time.time()
+        if now - self.last_idle_check >= workday.CHECK_EVERY:
+            self.last_idle_check = now
+            self.idle.ask(lambda idle: workday.check(self.store, idle, time.time()))
         self.push()
         if self.dirty and time.time() - self.last_save >= SAVE_EVERY:
             self.store.save()
@@ -172,6 +178,7 @@ class Bridge:
             "weather": {k: v for k, v in snapshot["weather"].items() if k not in ("rain", "hours")} | {"frame": frame.get("wx")},
             "agenda": {k: snapshot.get("calendar", {}).get(k) for k in ("ok", "error", "configured", "events")},
             "ohdear": {k: snapshot.get("ohdear", {}).get(k) for k in ("ok", "error", "configured", "sites", "down")},
+            "day": snapshot.get("day", {}) | {"worked": round(workday.work_streak(snapshot, time.time()))},
             "frame": {k: frame.get(k) for k in ("ack", "ov", "ss", "us", "ev", "to", "mr", "pl", "wx", "wd", "lm")},
         }
 
@@ -208,7 +215,7 @@ class Bridge:
             "/demo": lambda _p: {"screens": demo.SCREENS},
         }
         post = {
-            "/claude/event": lambda p: claude.handle_event(self.store, p),
+            "/claude/event": lambda p: claude.handle_event(self.store, p, work_start=self.cfg["work"]["start"]),
             "/claude/usage": lambda p: claude.handle_usage(self.store, p),
             "/ack": self.ack,
             "/reload": lambda _p: {"ok": bool(GLib.idle_add(self.reload))},
