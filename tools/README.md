@@ -3,6 +3,11 @@
 - `gen_faces.py` (system Python with Pillow): rasterises `design/faces/*.svg` into white A8 images
   (270/150/116/104/60/30 px) in `firmware/main/assets/faces_*.c`, blocky pixel art, plus a small blurred glow per face.
   The board recolours them per mood.
+- `sim/` (needs gcc, a firmware build for `firmware/managed_components` and ESP-IDF for cJSON): host simulator of the
+  board UI. `make -C tools/sim` builds `ui.c`, `frame.c` and `face.c` with LVGL for the computer;
+  `/usr/bin/python3 tools/sim/render.py` renders every demo screen of the bridge to `docs/screens/*.png` (used in the
+  main README). `tools/sim/build/sim <c|n|l|p> <frame.json|update:state:pct> <out.ppm> <wait_ms> ...` renders frames
+  by hand.
 - `gen_fonts.sh` (needs `npx`, uses `lv_font_conv@1.5.2`): converts the fonts in `tools/fonts/` to LVGL fonts.
   Put these OFL fonts in `tools/fonts/` first (from Fontsource, e.g. `https://cdn.jsdelivr.net/npm/@fontsource/orbitron/files/`):
   `orbitron-latin-900-normal.woff`, `share-tech-mono-latin-400-normal.woff`, and

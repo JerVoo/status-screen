@@ -9,3 +9,6 @@ firmware/dependencies.lock
 tools/node_modules/
 tools/fonts/*.ttf
 tools/fonts/*.woff
+
+# host simulator build
+tools/sim/build/
