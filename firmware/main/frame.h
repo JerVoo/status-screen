@@ -164,7 +164,16 @@ typedef struct {
         int64_t at;
         int duration; /* 0: stays until tapped */
         char effect[12];
+        char button[20]; /* e.g. "Open Meet"; empty = no button */
     } alert;
+    struct {
+        bool valid; /* an appointment within 30 minutes: it takes the middle row of the overview */
+        char title[48];
+        char when[24];
+        char in[24];
+        bool meet;
+        char id[64];
+    } agenda;
     struct {
         char since[8];
         char date[32];

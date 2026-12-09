@@ -11,7 +11,8 @@ Run: `/usr/bin/python3 companion/bliep_companion.py` or start **Bliep** from the
   updating it over Bluetooth (default file `firmware/build/bliep.bin`), with progress.
 - **GitLab**: URL, personal access token (`read_api`), extra projects, poll interval, connection test.
 - **Werktijden**: work days, start/end time, time zone.
-- **Klanten & weer**: workspace folder and client names (`slug = Name` per line), weather place (looked up via
+- **Klanten & weer**: workspace folder and client names (`slug = Name` per line), the secret iCal address of your
+  agenda, weather place (looked up via
   Open-Meteo geocoding) and lunch window.
 
 Saving writes `~/.config/bliep/config.json` and `~/.config/bliep/.env`; the bridge picks the changes up by itself.

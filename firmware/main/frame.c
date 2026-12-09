@@ -199,6 +199,18 @@ static void parse_alert(const cJSON *ev, frame_t *out)
     out->alert.at = cJSON_IsNumber(start) ? (int64_t)start->valuedouble : 0;
     out->alert.duration = parse_int(get(ev, "du"), 0);
     COPY(out->alert.effect, get(ev, "fx"));
+    COPY(out->alert.button, get(ev, "bt"));
+}
+
+/* {t: title, w: "14:00–14:30", in: "over 12 min", m: has Meet, id} */
+static void parse_agenda(const cJSON *ag, frame_t *out)
+{
+    out->agenda.valid = cJSON_IsObject(ag);
+    COPY(out->agenda.title, get(ag, "t"));
+    COPY(out->agenda.when, get(ag, "w"));
+    COPY(out->agenda.in, get(ag, "in"));
+    out->agenda.meet = parse_int(get(ag, "m"), 0) != 0;
+    COPY(out->agenda.id, get(ag, "id"));
 }
 
 static void parse_rest(const cJSON *rs, frame_t *out)
@@ -280,6 +292,7 @@ bool frame_parse(const char *json, frame_t *out)
         parse_alert(ev, out);
     }
     parse_rest(get(root, "rs"), out);
+    parse_agenda(get(root, "ag"), out);
     const cJSON *toast = get(root, "to");
     COPY(out->toast.text, at(toast, 0));
     COPY(out->toast.id, at(toast, 1));

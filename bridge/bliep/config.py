@@ -1,4 +1,4 @@
-"""Settings for the bridge: non-secret settings in config.json, the GitLab token in .env."""
+"""Settings for the bridge: non-secret settings in config.json, secrets (GitLab token, iCal address) in .env."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ CONFIG_DIR = Path(os.environ.get("BLIEP_CONFIG_DIR", Path.home() / ".config" / "
 STATE_DIR = Path(os.environ.get("BLIEP_STATE_DIR", Path.home() / ".local" / "state" / "bliep"))
 CONFIG_FILE = CONFIG_DIR / "config.json"
 ENV_FILE = CONFIG_DIR / ".env"
+# Secret settings: where they live in the config dict, and their name in .env
+SECRETS = {"GITLAB_TOKEN": ("gitlab", "token"), "CALENDAR_ICS_URL": ("calendar", "url")}
 
 DEFAULTS: dict = {
     "port": 8765,
@@ -35,6 +37,9 @@ DEFAULTS: dict = {
         "root": "~/workspace",
         "names": {},
     },
+    "calendar": {
+        "enabled": True,
+    },
     "weather": {
         "enabled": True,
         "place": "Groningen",
@@ -56,7 +61,8 @@ def _merge(base: dict, override: dict) -> dict:
     return result
 
 
-def read_env(path: Path = ENV_FILE) -> dict[str, str]:
+def read_env(path: Path | None = None) -> dict[str, str]:
+    path = path or ENV_FILE  # looked up at call time, not when the function is defined
     values: dict[str, str] = {}
     if not path.exists():
         return values
@@ -77,22 +83,27 @@ def load() -> dict:
         except (OSError, ValueError):
             stored = {}
     cfg = _merge(DEFAULTS, stored)
-    cfg["gitlab"]["token"] = os.environ.get("GITLAB_TOKEN") or read_env().get("GITLAB_TOKEN", "")
+    env = read_env()
+    for name, (section, key) in SECRETS.items():
+        cfg[section][key] = os.environ.get(name) or env.get(name, "")
     return cfg
 
 
-def save(cfg: dict, token: str | None = None) -> None:
+def save(cfg: dict, secrets: dict[str, str] | None = None) -> None:
+    """Writes config.json without secrets; `secrets` ({"GITLAB_TOKEN": ...}) are merged into .env (mode 600)."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     public = copy.deepcopy(cfg)
-    public.get("gitlab", {}).pop("token", None)
+    for section, key in SECRETS.values():
+        public.get(section, {}).pop(key, None)
     tmp = CONFIG_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(public, indent=2, ensure_ascii=False) + "\n")
     tmp.replace(CONFIG_FILE)
-    if token is None:
+    if secrets is None:
         return
+    env = {**read_env(), **secrets}
     fd = os.open(ENV_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as fh:
-        fh.write(f"GITLAB_TOKEN={token}\n")
+        fh.write("".join(f"{name}={value}\n" for name, value in env.items() if value))
     os.chmod(ENV_FILE, 0o600)
 
 

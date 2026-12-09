@@ -26,6 +26,8 @@ SCREENS = {
     "claude_done": "Claude klaar",
     "pipeline_success": "Pipeline geslaagd",
     "toast": "Toast: agent gestart",
+    "agenda": "Agenda: afspraak over 14 min",
+    "meeting": "Agenda: afspraak over 3 min",
     "rest": "Rustscherm",
     "bored": "Verveeld",
     "night": "Nacht",
@@ -35,6 +37,9 @@ SCREENS = {
     "battery": "Batterij bijna leeg",
 }
 # Screens the board draws on its own (no bridge data needed); the frame only asks for them.
+MEET = "https://meet.google.com/"
+# What a tap opens in the demos: the Meet button of the demo appointment, as alert and as agenda tile.
+LINKS = {"demo-meeting": MEET, "demo-standup": MEET}
 BOARD_SCREENS = {"connect", "connected", "connect_lost", "battery"}
 WORKSPACE = os.path.expanduser(DEFAULTS["clients"]["root"])
 
@@ -146,6 +151,10 @@ def state_for(name: str, now: float) -> dict:
     if name in {"usage", "limit"}:
         state["usage"]["five_hour"]["pct"] = 86
     state["weather"]["rain"] = sorted(state["weather"]["rain"] + state["weather"].pop("rain_next"))
+    if name in {"agenda", "meeting"}:
+        start = now + (14 if name == "agenda" else 3) * 60 + 30
+        state["calendar"]["events"] = [{"id": "demo-standup", "title": "Stand-up team Magento", "start": start,
+                                        "end": start + 15 * 60, "meet": MEET}]
     if name == "toast":
         state["toasts"] = [{"kind": "agent", "sid": "b", "name": "general-purpose", "at": now - 1}]
     if name in {"rest", "bored"}:

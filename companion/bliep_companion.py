@@ -91,7 +91,9 @@ class Window(Adw.ApplicationWindow):
         self.row_gitlab = Adw.ActionRow(title="GitLab", subtitle="…")
         self.row_screen = Adw.ActionRow(title="Scherm nu", subtitle="…")
         self.row_weather = Adw.ActionRow(title="Weer", subtitle="…")
-        for row in (self.row_bridge, self.row_ble, self.row_battery, self.row_gitlab, self.row_screen, self.row_weather):
+        self.row_agenda = Adw.ActionRow(title="Agenda", subtitle="…")
+        for row in (self.row_bridge, self.row_ble, self.row_battery, self.row_gitlab, self.row_screen, self.row_weather,
+                    self.row_agenda):
             bridge.add(row)
         page.add(bridge)
 
@@ -126,7 +128,7 @@ class Window(Adw.ApplicationWindow):
         self.row_hooks.set_subtitle("geïnstalleerd" if installed else "niet geïnstalleerd: draai claude-hooks/install.sh")
         if status is None:
             self.row_bridge.set_subtitle(f"niet bereikbaar op poort {self.cfg['port']}")
-            for row in (self.row_ble, self.row_battery, self.row_gitlab, self.row_screen, self.row_weather):
+            for row in (self.row_ble, self.row_battery, self.row_gitlab, self.row_screen, self.row_weather, self.row_agenda):
                 row.set_subtitle("—")
             self._show_now(None)
             return False
@@ -137,9 +139,22 @@ class Window(Adw.ApplicationWindow):
         self.row_gitlab.set_subtitle(self._gitlab_text(status["gitlab"]))
         self.row_screen.set_subtitle(f"{status['screen']}" + (f" · {IDLE_TEXT[status['idle']]}" if status["idle"] else ""))
         self.row_weather.set_subtitle(self._weather_text(status["weather"]))
+        self.row_agenda.set_subtitle(GLib.markup_escape_text(self._agenda_text(status.get("agenda") or {})))
         self._show_update(status["board"], status.get("update") or UPDATE_IDLE)
         self._show_now(status)
         return False
+
+    @staticmethod
+    def _agenda_text(info: dict) -> str:
+        if not info.get("configured"):
+            return "niet gekoppeld: vul het iCal-adres in bij Klanten & weer"
+        if not info.get("ok"):
+            return f"ophalen mislukt ({info.get('error') or 'onbekend'})"
+        upcoming = [e for e in info.get("events") or [] if e["start"] > time.time()]
+        if not upcoming:
+            return "gekoppeld · geen afspraken in de komende 36 uur"
+        first = upcoming[0]
+        return f"gekoppeld · volgende: {first['title']} om {time.strftime('%H:%M', time.localtime(first['start']))}"
 
     @staticmethod
     def _weather_text(weather: dict) -> str:
@@ -499,6 +514,15 @@ class Window(Adw.ApplicationWindow):
         return page
 
     # --- clients and weather --------------------------------------------------------
+    def _agenda_group(self) -> Adw.PreferencesGroup:
+        group = Adw.PreferencesGroup(
+            title="Agenda",
+            description="Google Agenda: Instellingen › je agenda › Agenda integreren › Geheim adres in iCal-indeling. "
+                        "Afspraken binnen 30 minuten komen op het overzicht, binnen 5 minuten vol in beeld.")
+        self.row_ics = Adw.PasswordEntryRow(title="Geheim iCal-adres", text=self.cfg["calendar"].get("url", ""))
+        group.add(self.row_ics)
+        return group
+
     def _places_page(self) -> Adw.PreferencesPage:
         page = Adw.PreferencesPage()
         clients = self.cfg["clients"]
@@ -524,6 +548,7 @@ class Window(Adw.ApplicationWindow):
         self.row_lat = Adw.EntryRow(title="Breedtegraad", text=str(weather["lat"]))
         self.row_lon = Adw.EntryRow(title="Lengtegraad", text=str(weather["lon"]))
         self.row_lunch_start = Adw.EntryRow(title="Lunch van (UU:MM)", text=weather["lunch_start"])
+        page.add(self._agenda_group())
         self.row_lunch_end = Adw.EntryRow(title="Lunch tot (UU:MM)", text=weather["lunch_end"])
         for row in (self.row_wx_enabled, self.row_place, self.row_lat, self.row_lon, self.row_lunch_start,
                     self.row_lunch_end):
@@ -591,6 +616,11 @@ class Window(Adw.ApplicationWindow):
         except ValueError:
             self.toast("Breedte- en lengtegraad moeten getallen zijn")
             return
+        ics = self.row_ics.get_text().strip()
+        ics = "https://" + ics.removeprefix("webcal://") if ics.startswith("webcal://") else ics
+        if ics and not ics.startswith("https://"):
+            self.toast("Het iCal-adres begint met https://")
+            return
         cfg = self.cfg
         cfg["clients"].update(root=self.row_root.get_text().strip() or "~/workspace", names=self._client_names())
         cfg["weather"].update(enabled=self.row_wx_enabled.get_active(), place=self.row_place.get_text().strip(),
@@ -603,7 +633,7 @@ class Window(Adw.ApplicationWindow):
         cfg["device"]["brightness"] = int(self.row_brightness.get_value())
         cfg["work"].update(start=start, end=end, tz=tz,
                            days=[i for i, row in enumerate(self.day_rows) if row.get_active()])
-        config.save(cfg, token=self.row_token.get_text().strip())
+        config.save(cfg, {"GITLAB_TOKEN": self.row_token.get_text().strip(), "CALENDAR_ICS_URL": ics})
         self.cfg = config.load()
         self.toast("Opgeslagen; de bridge neemt het binnen enkele seconden over")
 

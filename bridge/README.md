@@ -3,7 +3,8 @@
 Python 3 service using only the standard library plus the system GObject bindings (`python3-gi`) for BlueZ.
 
 - Run: `/usr/bin/python3 bridge/run.py [-v]` (or the `bliep-bridge` user service from `../install.sh`)
-- Settings: `~/.config/bliep/config.json`, token in `~/.config/bliep/.env` (see `.env.example`). Reloaded automatically.
+- Settings: `~/.config/bliep/config.json`; secrets (GitLab token, secret iCal address) in `~/.config/bliep/.env`
+  (see `.env.example`). Reloaded automatically.
 - State (acks, GitLab baselines): `~/.local/state/bliep/state.json`
 - Tests: `/usr/bin/python3 -m unittest discover -s bridge/tests`
 
@@ -44,6 +45,10 @@ Tapping a GitLab alert on the board acks it and opens its GitLab page in the def
   parent group, mapped through `clients.names` (`{"slug": "Name"}`), otherwise capitalised.
 - **Agents**: the main agent and subagents of each session come from the Claude Code transcript files
   (`<transcript>/subagents/agent-*.jsonl`); tokens are the current context size.
+- **Agenda** from the secret iCal address of a calendar (`CALENDAR_ICS_URL`, Google Calendar: "Geheim adres in
+  iCal-indeling"), every 5 minutes (`bliep/agenda.py`): timed appointments of the next 36 hours, recurring ones
+  expanded with their exceptions, with their Google Meet link. Within 30 minutes an appointment takes the middle row
+  of the overview, within 5 minutes the whole screen; a tap opens its Meet.
 - **Weather** from Open-Meteo for `weather.lat`/`weather.lon` in `config.json` (default Groningen): now, min/max,
   wind, the next 6 hours, rain per 15 minutes for 2 hours, sunrise/sunset; rain between `weather.lunch_start` and
   `weather.lunch_end` is shown on the overview.

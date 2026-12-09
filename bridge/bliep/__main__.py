@@ -11,9 +11,10 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import claude, config, demo, gitlab, links, ota, weather
+from . import agenda, claude, config, demo, gitlab, links, ota, weather
 from .agents import Scanner
 from .ble import BleLink
+from . import screen
 from .screen import build_frame, encode
 from .server import make_server
 from .store import Store
@@ -33,6 +34,7 @@ class Bridge:
         self.scanner = Scanner()
         self.poller = gitlab.Poller(self.store, lambda: self.cfg)
         self.weather = weather.Poller(self.store, lambda: self.cfg)
+        self.agenda = agenda.Poller(self.store, lambda: self.cfg)
         self.link = BleLink(lambda: self.cfg["device"].get("address", ""), self.on_board_message)
         self.updater = ota.Updater(self.link.write_update, self.link.packet_size, lambda: self.link.connected)
         self.demo_name = ""
@@ -77,6 +79,8 @@ class Bridge:
             self.handle_ack(str(message.get("id", "")), open_page=True)
         if kind == "ota":
             self.updater.on_message(message)
+        if kind == "open":  # the Meet button of the appointment in the middle row
+            self.open_link(str(message.get("id", "")))
         if kind == "touch":
             self.store.touch()
         if kind == "bat":
@@ -93,15 +97,22 @@ class Bridge:
         if event_id.startswith("demo-"):
             self.demo_name = ""  # closing a demo alert ends the demo
             GLib.idle_add(self.push, True)
+            if open_page:
+                self.open_link(event_id)
             return
         if open_page and not self.store.is_acked(event_id):  # a second tap before the next frame: no second tab
             self.open_link(event_id)
         self.store.ack(event_id)
 
     def open_link(self, event_id: str) -> None:
-        """Tapping a GitLab alert opens its page (MR, ticket comment, failed job) in the default browser."""
-        events = self.store.snapshot()["gitlab"]["events"]
-        links.open_web(next((e.get("url") for e in events if e["id"] == event_id and e.get("url")), ""))
+        """Tapping an alert opens its page: MR, ticket comment, failed job or the Meet of an appointment."""
+        snapshot = self.store.snapshot()
+        pages = {e["id"]: e.get("url", "") for e in snapshot["gitlab"]["events"]}
+        meetings = snapshot.get("calendar", {}).get("events", [])
+        pages.update({screen.meeting_id(e): e.get("meet", "") for e in meetings})
+        pages.update({e["id"]: e.get("meet", "") for e in meetings})  # the agenda tile names the appointment itself
+        pages.update(demo.LINKS)
+        links.open_web(pages.get(event_id, ""))
 
     # --- periodic housekeeping ----------------------------------------------
     def tick(self) -> bool:
@@ -128,6 +139,7 @@ class Bridge:
         self.cfg_mtime = config.mtime()
         log.info("Instellingen opnieuw geladen")
         self.poller.wakeup.set()
+        self.agenda.wakeup.set()
         self.weather.wakeup.set()
         GLib.idle_add(self.push, True)
         return False
@@ -150,6 +162,7 @@ class Bridge:
             "sessions": snapshot["sessions"],
             "usage": snapshot["usage"],
             "weather": {k: v for k, v in snapshot["weather"].items() if k not in ("rain", "hours")} | {"frame": frame.get("wx")},
+            "agenda": {k: snapshot.get("calendar", {}).get(k) for k in ("ok", "error", "configured", "events")},
             "frame": {k: frame.get(k) for k in ("ack", "ov", "ss", "us", "ev", "to", "mr", "pl", "wx", "wd", "lm")},
         }
 
@@ -206,6 +219,7 @@ class Bridge:
         threading.Thread(target=server.serve_forever, name="http", daemon=True).start()
         threading.Thread(target=self.poller.run, args=(stop,), name="gitlab", daemon=True).start()
         threading.Thread(target=self.weather.run, args=(stop,), name="weather", daemon=True).start()
+        threading.Thread(target=self.agenda.run, args=(stop,), name="agenda", daemon=True).start()
         self.link.start()
         GLib.timeout_add_seconds(TICK, self.tick)
         loop = GLib.MainLoop()

@@ -272,6 +272,36 @@ class SessionsTest(unittest.TestCase):
         self.assertNotIn("to", screen.build_frame(state, CFG, WORKTIME + screen.TOAST_SECONDS))
 
 
+class CalendarTest(unittest.TestCase):
+    def with_meeting(self, minutes: float, meet: str = "https://meet.google.com/abc") -> dict:
+        state = state_with(WORKTIME)
+        start = WORKTIME + minutes * 60
+        state["calendar"]["events"] = [{"id": "e1", "title": "Stand-up", "start": start, "end": start + 900,
+                                        "meet": meet}]
+        return state
+
+    def test_middle_row_within_thirty_minutes(self) -> None:
+        frame = screen.build_frame(self.with_meeting(14.5), CFG, WORKTIME)
+        self.assertEqual(frame["s"], "overview")
+        self.assertEqual(frame["ag"], {"t": "Stand-up", "w": "13:23–13:38", "in": "over 15 min", "m": 1, "id": "e1"})
+        self.assertNotIn("ag", screen.build_frame(self.with_meeting(31), CFG, WORKTIME))
+
+    def test_whole_screen_within_five_minutes(self) -> None:
+        frame = screen.build_frame(self.with_meeting(3, meet=""), CFG, WORKTIME)
+        self.assertEqual((frame["s"], frame["ack"]), ("alert", "meet-e1"))
+        self.assertEqual((frame["ev"]["ti"], frame["ev"]["ft"][0]), ("Begint\nover 3 min", "Tik om te sluiten"))
+        self.assertNotIn("bt", frame["ev"])
+        with_meet = screen.build_frame(self.with_meeting(3), CFG, WORKTIME)["ev"]
+        self.assertEqual((with_meet["bt"], with_meet["ft"][0]), ("Open Meet", "Tik om de Meet te openen"))
+
+    def test_meeting_screen_goes_after_tap_or_five_minutes_past_start(self) -> None:
+        state = self.with_meeting(-4)
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["ev"]["ti"], "Begint\nnu")
+        state["acked"]["meet-e1"] = WORKTIME
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["s"], "overview")
+        self.assertEqual(screen.build_frame(self.with_meeting(-6), CFG, WORKTIME)["s"], "overview")
+
+
 class WeatherTest(unittest.TestCase):
     def weather(self, slots: list) -> dict:
         state = state_with(WORKTIME)

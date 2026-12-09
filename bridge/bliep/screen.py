@@ -60,6 +60,7 @@ ALERTS = {
     "mr_approved": AlertStyle(GREEN, "00200F", "party", "MIJN MR", "Goed-\ngekeurd!", 4, 1, "confetti"),
     "claude_done": AlertStyle(SKY, "001A20", "happy", "CLAUDE CODE", "Klaar!", 5, 1),
     "pipeline_success": AlertStyle(GREEN, "00200F", "happy", "PIPELINE", "Pipeline\ngeslaagd", 5, 1),
+    "meeting": AlertStyle(MAGENTA, "1A0010", "waiting", "AFSPRAAK", "Begint\nzo", 0, 2),
 }
 AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success"}
 MR_BADGE = {"denied": ("AFGEKEURD", ORANGE), "approved": ("GOEDGEKEURD", GREEN), "open": ("OPEN", LABEL)}
@@ -70,6 +71,8 @@ SESSION_ORDER = ("waiting", "working", "done")
 
 AUTO_DISMISS = 120
 DONE_DISMISS = 30  # "Claude klaar" only needs a glance
+MEETING_SOON = 30 * 60  # in the middle row of the overview from this long before
+MEETING_FULL = 5 * 60  # the whole screen from this long before until this long after the start
 USAGE_WARN = 80
 USAGE_URGENT = 95  # a limit card tapped away at 80 % comes back here
 LIMIT_NAMES = {"five_hour": "5-uurslimiet", "seven_day": "Weeklimiet"}
@@ -112,6 +115,8 @@ class Alert:
     cards: list[list[str]]
     ago: str = ""  # replaces the relative time, e.g. "2 sessies"
     until: float = 0.0  # auto-dismiss moment, 0 = stays until tapped or resolved
+    title: str = ""  # replaces the style's title, e.g. "Begint\nover 3 min"
+    button: str = ""  # a button on the board, e.g. "Open Meet"; a tap anywhere does the same
     shown_for: int = 0  # seconds between appearing and 'until'
     footer: list[str] = field(default_factory=lambda: ["Tik om te sluiten", ""])
 
@@ -273,8 +278,55 @@ def _claude_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
     return result
 
 
+# --- calendar ----------------------------------------------------------------------------------------------
+
+
+def _minutes_text(seconds: float) -> str:
+    minutes = math.ceil(seconds / 60)
+    return "nu" if minutes <= 0 else f"over {minutes} min"
+
+
+def _event_times(event: dict, tz: ZoneInfo) -> str:
+    start = datetime.fromtimestamp(event["start"], tz)
+    end = datetime.fromtimestamp(event["end"], tz)
+    return f"{start:%H:%M}–{end:%H:%M}"
+
+
+def meeting_id(event: dict) -> str:
+    return f"meet-{event['id']}"
+
+
+def _calendar_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
+    """An appointment from MEETING_FULL before its start until MEETING_FULL after it gets the whole screen."""
+    result = []
+    for event in state.get("calendar", {}).get("events", []):
+        near = -MEETING_FULL <= event["start"] - now <= MEETING_FULL
+        if not near or meeting_id(event) in state["acked"]:
+            continue
+        place = "Google Meet" if event.get("meet") else event.get("place", "")
+        result.append(Alert(
+            "meeting", event["start"] - MEETING_FULL, meeting_id(event),
+            [_card(event["title"], place)],
+            ago=_event_times(event, tz), until=event["start"] + MEETING_FULL, shown_for=2 * MEETING_FULL,
+            title=f"Begint\n{_minutes_text(event['start'] - now)}",
+            button="Open Meet" if event.get("meet") else "",
+            footer=["Tik om de Meet te openen" if event.get("meet") else "Tik om te sluiten", ""]))
+    return result
+
+
+def _agenda_block(state: dict, now: float, tz: ZoneInfo) -> dict:
+    """The next appointment within MEETING_SOON, for the middle row of the overview."""
+    upcoming = [e for e in state.get("calendar", {}).get("events", []) if 0 < e["start"] - now <= MEETING_SOON]
+    if not upcoming:
+        return {}
+    event = min(upcoming, key=lambda e: e["start"])
+    return {"ag": {"t": shorten(event["title"], 40), "w": _event_times(event, tz),
+                   "in": _minutes_text(event["start"] - now), "m": int(bool(event.get("meet"))), "id": event["id"]}}
+
+
 def pick(state: dict, cfg: dict, now: float) -> Alert | None:
-    alerts = _gitlab_alerts(state, cfg, now) + _claude_alerts(state, cfg, now)
+    tz = ZoneInfo(cfg["work"]["tz"])
+    alerts = _gitlab_alerts(state, cfg, now) + _claude_alerts(state, cfg, now) + _calendar_alerts(state, now, tz)
     if not alerts:
         return None
     return min(alerts, key=lambda a: (a.style.priority, -a.at))
@@ -288,12 +340,12 @@ def _alert_block(alert: Alert, now: float) -> dict:
         right = "verdwijnt zo" if left < 60 else f"verdwijnt over {math.ceil(left / 60)} min"
     if not right:
         right = "blijft staan"
-    return {
+    block = {
         "bg": style.bg,
         "ink": style.ink,
         "mood": style.mood,
         "tag": style.tag,
-        "ti": style.title,
+        "ti": alert.title or style.title,
         "ago": alert.ago or relative(now - alert.at),
         "cd": alert.cards,
         "ft": [alert.footer[0], right],
@@ -302,6 +354,9 @@ def _alert_block(alert: Alert, now: float) -> dict:
         "du": alert.shown_for if alert.until else 0,
         "fx": style.effect,
     }
+    if alert.button:
+        block["bt"] = alert.button
+    return block
 
 
 def usage_level(pct: int) -> int:
@@ -719,6 +774,7 @@ def build_frame(state: dict, cfg: dict, now: float) -> dict:
         "mr": _mr_block(state, cfg),
         "pl": _pipe_block(state, cfg, tz),
         **_weather_block(state, cfg, now, tz),
+        **_agenda_block(state, now, tz),
     }
     alert = pick(state, cfg, now)
     limit_id, window = pending_limit(state, now)
