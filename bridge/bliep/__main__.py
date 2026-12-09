@@ -78,6 +78,8 @@ class Bridge:
         log.log(logging.DEBUG if kind == "ota" else logging.INFO, "Bordje: %s", message)
         if kind == "ack":
             self.handle_ack(str(message.get("id", "")), open_page=True)
+        if kind == "dismiss":  # swiped away, or tapped next to its button: close without opening anything
+            self.handle_ack(str(message.get("id", "")), open_page=False)
         if kind == "ota":
             self.updater.on_message(message)
         if kind == "open":  # the Meet button of the appointment in the middle row

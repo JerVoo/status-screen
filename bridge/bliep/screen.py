@@ -32,6 +32,7 @@ SKY = "00F0FF"
 BLUE = "00C8FF"
 PURPLE = "B36BFF"
 MAGENTA = "FF2A6D"
+EVENT = "4D7CFF"  # appointments: electric blue, not a colour of danger
 MOOD_COLOR = {
     "idle": SKY, "sweat": ORANGE, "blink": SKY, "whistle": SKY, "yawn": SKY,
     "working": BLUE, "waiting": YELLOW, "happy": MAGENTA, "party": GREEN, "worried": ORANGE, "failed": RED,
@@ -60,7 +61,7 @@ ALERTS = {
     "mr_approved": AlertStyle(GREEN, "00200F", "party", "MR//APPROVED", "Goed-\ngekeurd!", 4, 1, "confetti"),
     "claude_done": AlertStyle(SKY, "001A20", "happy", "CLAUDE//DONE", "Klaar!", 5, 1),
     "pipeline_success": AlertStyle(GREEN, "00200F", "happy", "PIPELINE//PASSED", "Pipeline\ngeslaagd", 5, 1),
-    "meeting": AlertStyle(MAGENTA, "1A0010", "waiting", "AGENDA//MEETING", "Begint\nzo", 0, 2),
+    "meeting": AlertStyle(EVENT, "000A2A", "waiting", "AGENDA//MEETING", "Begint\nzo", 0, 2),
     "site_down": AlertStyle(RED, "1A0010", "failed", "OHDEAR//DOWN", "Site\nplat", 0, 3, "tape"),
     "site_up": AlertStyle(GREEN, "00200F", "happy", "OHDEAR//UP", "Weer\nonline", 5, 1),
     "deploy_failed": AlertStyle(RED, "1A0010", "failed", "DEPLOY//FAILED", "Deploy\nmislukt", 1, 3, "tape"),

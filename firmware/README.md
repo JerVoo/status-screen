@@ -35,8 +35,9 @@ the board reports is the image's own (`git describe` at build time).
 - Tap on the overview: weather tile → weather detail, Claude Code tile → sessions, MR tile → my MRs,
   pipeline tile → today's pipelines, Bliep → the screen behind its text (red pipeline → pipelines, denied MR →
   MRs, high usage → usage, otherwise sessions). Tap or swipe on those screens returns to the overview (also after 60 s).
-- Tap on an alert: dismiss it (GitLab alerts open their page on the computer). Tap on the limit or low-battery
-  card: close it. Tap on a rest screen: wake Bliep.
+- Tap on an alert: dismiss it (GitLab alerts open their page on the computer). An alert with a button ("Open Meet"):
+  only the button opens, a tap next to it just closes. A swipe in any direction closes any alert without opening.
+  Tap on the limit or low-battery card: close it. Tap on a rest screen: wake Bliep.
 - New alerts pulse the brightness (60 → 100 → 60 …, ending at 100); the overview gets a blue toast when a session
   or agent starts.
 - Connection screen while not connected: the Bluetooth sign and Bliep take turns (blue searching, yellow pairing,

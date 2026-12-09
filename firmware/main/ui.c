@@ -64,6 +64,7 @@ LV_FONT_DECLARE(wi_52);
 #define COLOR_SKY 0x00F0FF
 #define COLOR_BLUE 0x00C8FF
 #define COLOR_MAGENTA 0xFF2A6D
+#define COLOR_EVENT 0x4D7CFF /* appointments (same as EVENT in the bridge) */
 #define COLOR_SUN 0xF9F002
 #define COLOR_REST_SUN 0xB0A800
 #define COLOR_TOAST_INK 0x001A20
@@ -951,12 +952,12 @@ static void build_agenda_tile(lv_obj_t *root)
     ui.ov_agenda = tile(root, PAD, TILE_Y, SCREEN_SIZE - 2 * PAD, TILE_H);
     lv_obj_set_style_pad_hor(ui.ov_agenda, 16, 0);
     lv_obj_set_style_pad_ver(ui.ov_agenda, 12, 0);
-    lv_obj_set_style_border_color(ui.ov_agenda, lv_color_hex(COLOR_MAGENTA), 0);
+    lv_obj_set_style_border_color(ui.ov_agenda, lv_color_hex(COLOR_EVENT), 0);
     caps(ui.ov_agenda, "VOLGENDE AFSPRAAK");
     ui.ov_ag_title = label(ui.ov_agenda, &orb_22, COLOR_WHITE);
     one_line(ui.ov_ag_title, 310);
     lv_obj_set_pos(ui.ov_ag_title, 0, 26);
-    ui.ov_ag_line = label(ui.ov_agenda, &mono_14, COLOR_MAGENTA);
+    ui.ov_ag_line = label(ui.ov_agenda, &mono_14, COLOR_EVENT);
     lv_obj_align(ui.ov_ag_line, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     ui.ov_ag_meet = pill(ui.ov_agenda, COLOR_GREEN, 0x00200F, "Meet", NULL);
     lv_obj_align(ui.ov_ag_meet, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -2888,6 +2889,34 @@ static bool agenda_tapped(const lv_point_t *point)
     return true;
 }
 
+/* Close the alert on the board right away (the next frame confirms it); it moves out the way the finger went. */
+static void dismiss_alert(lv_dir_t from)
+{
+    send_id("dismiss", ui.frame.ack);
+    ui.frame.screen = SCREEN_OVERVIEW;
+    strlcpy(ui.alert_ack, ui.frame.ack, sizeof(ui.alert_ack));
+    ui.slide_from = from;
+    render();
+    ui.slide_from = LV_DIR_NONE;
+}
+
+/* An alert with a button (e.g. "Open Meet"): only the button opens; a tap next to it just closes the alert. */
+static bool alert_dismissed_by_tap(const lv_point_t *point)
+{
+    bool has_button = ui.view == VIEW_ALERT && ui.frame.ack[0] != '\0' && !lv_obj_is_hidden(ui.al_button);
+    if (!has_button) {
+        return false;
+    }
+    lv_area_t button;
+    lv_obj_get_coords(ui.al_button, &button);
+    bool on_button = point->x >= button.x1 && point->x <= button.x2 && point->y >= button.y1 && point->y <= button.y2;
+    if (on_button) {
+        return false;
+    }
+    dismiss_alert(LV_DIR_NONE);
+    return true;
+}
+
 static void on_tap(const lv_point_t *point)
 {
     if (dismiss_battery() || dismiss_limit() || agenda_tapped(point)) {
@@ -2904,6 +2933,9 @@ static void on_tap(const lv_point_t *point)
     }
     if (ui.view == VIEW_REST || ui.view == VIEW_BORED || ui.view == VIEW_NIGHT) {
         wake();
+        return;
+    }
+    if (alert_dismissed_by_tap(point)) {
         return;
     }
     bool can_ack = ui.frame.ack[0] != '\0' && needs_attention(ui.view);
@@ -2970,6 +3002,10 @@ static void on_gesture(void)
     lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_active());
     if (ui.view == VIEW_OVERVIEW && dir == LV_DIR_TOP) {
         go_to_rest();
+        return;
+    }
+    if (ui.view == VIEW_ALERT && ui.frame.ack[0] != '\0') {
+        dismiss_alert(opposite(dir)); /* swipe an alert away: closed, nothing opened */
         return;
     }
     view_t target = ui.view == VIEW_OVERVIEW ? swipe_target(dir) : VIEW_COUNT;
