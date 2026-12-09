@@ -32,6 +32,8 @@ SCREENS = {
     "deploy_agenda": "Deploy: loopt, met afspraak",
     "deploy_success": "Deploy: live op productie",
     "deploy_failed": "Deploy: mislukt",
+    "site_down": "Oh Dear: site plat",
+    "site_up": "Oh Dear: site weer online",
     "rest": "Rustscherm",
     "bored": "Verveeld",
     "night": "Nacht",
@@ -44,7 +46,7 @@ SCREENS = {
 MEET = "https://meet.google.com/"
 # What a tap opens in the demos: the Meet button of the demo appointment, as alert and as agenda tile.
 DEPLOY_URL = "https://gitlab.com/"
-LINKS = {"demo-meeting": MEET, "demo-standup": MEET, "demo-deploy-run": DEPLOY_URL}
+LINKS = {"demo-meeting": MEET, "demo-standup": MEET, "demo-deploy-run": DEPLOY_URL, "demo-site_down": "https://ohdear.app/"}
 BOARD_SCREENS = {"connect", "connected", "connect_lost", "battery"}
 WORKSPACE = os.path.expanduser(DEFAULTS["clients"]["root"])
 
@@ -162,6 +164,11 @@ def state_for(name: str, now: float) -> dict:
     if name in {"usage", "limit"}:
         state["usage"]["five_hour"]["pct"] = 86
     state["weather"]["rain"] = sorted(state["weather"]["rain"] + state["weather"].pop("rain_next"))
+    if name == "site_down":
+        state["ohdear"] = {"down": {"1": {"label": "acme.nl", "url": "https://acme.nl", "since": now - 240}}, "up": {}}
+    if name == "site_up":
+        state["ohdear"] = {"down": {}, "up": {"1": {"label": "acme.nl", "url": "https://acme.nl", "since": now - 420,
+                                                    "at": now - 5}}}
     if name in {"deploy", "deploy_agenda"}:
         state["gitlab"]["deploys"] = [{"id": "demo-deploy-run", "path": "acme/magento2", "ref": "master", "pct": 62,
                                        "stage": "deploy", "job": "deploy:production", "url": DEPLOY_URL,

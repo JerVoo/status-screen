@@ -61,6 +61,8 @@ ALERTS = {
     "claude_done": AlertStyle(SKY, "001A20", "happy", "CLAUDE//DONE", "Klaar!", 5, 1),
     "pipeline_success": AlertStyle(GREEN, "00200F", "happy", "PIPELINE//PASSED", "Pipeline\ngeslaagd", 5, 1),
     "meeting": AlertStyle(MAGENTA, "1A0010", "waiting", "AGENDA//MEETING", "Begint\nzo", 0, 2),
+    "site_down": AlertStyle(RED, "1A0010", "failed", "OHDEAR//DOWN", "Site\nplat", 0, 3, "tape"),
+    "site_up": AlertStyle(GREEN, "00200F", "happy", "OHDEAR//UP", "Weer\nonline", 5, 1),
     "deploy_failed": AlertStyle(RED, "1A0010", "failed", "DEPLOY//FAILED", "Deploy\nmislukt", 1, 3, "tape"),
     "deploy_success": AlertStyle(GREEN, "00200F", "party", "DEPLOY//LIVE", "Live op\nproductie", 4, 2, "confetti"),
 }
@@ -329,6 +331,35 @@ def _agenda_block(state: dict, now: float, tz: ZoneInfo) -> dict:
                    "in": _minutes_text(event["start"] - now), "m": int(bool(event.get("meet"))), "id": event["id"]}}
 
 
+# --- Oh Dear ---------------------------------------------------------------------------------------------
+
+
+def site_alert_id(kind: str, key: str, site: dict) -> str:
+    return f"{kind}-{key}-{int(site['since'])}"
+
+
+def _site_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
+    """A site that is down stays on screen until it is up again (or tapped away); back up is shown briefly."""
+    ohdear = state.get("ohdear") or {}
+    result = []
+    for key, site in (ohdear.get("down") or {}).items():
+        event_id = site_alert_id("down", key, site)
+        if event_id in state["acked"]:
+            continue
+        since = datetime.fromtimestamp(site["since"], tz)
+        result.append(Alert("site_down", site["since"], event_id, [_card(site["label"], f"plat sinds {since:%H:%M}")],
+                            footer=["Tik om de site te openen", "tot hij weer online is"]))
+    for key, site in (ohdear.get("up") or {}).items():
+        until = site["at"] + AUTO_DISMISS
+        event_id = site_alert_id("up", key, site)
+        if now >= until or event_id in state["acked"]:
+            continue
+        minutes = max(1, round((site["at"] - site["since"]) / 60))
+        result.append(Alert("site_up", site["at"], event_id, [_card(site["label"], f"was {minutes} min plat")],
+                            until=until, shown_for=AUTO_DISMISS))
+    return result
+
+
 # --- deploys -----------------------------------------------------------------------------------------------
 
 
@@ -345,7 +376,8 @@ def _deploy_block(state: dict, cfg: dict) -> dict:
 
 def pick(state: dict, cfg: dict, now: float) -> Alert | None:
     tz = ZoneInfo(cfg["work"]["tz"])
-    alerts = _gitlab_alerts(state, cfg, now) + _claude_alerts(state, cfg, now) + _calendar_alerts(state, now, tz)
+    alerts = (_gitlab_alerts(state, cfg, now) + _claude_alerts(state, cfg, now) + _calendar_alerts(state, now, tz)
+              + _site_alerts(state, now, tz))
     if not alerts:
         return None
     return min(alerts, key=lambda a: (a.style.priority, -a.at))

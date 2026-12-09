@@ -92,8 +92,9 @@ class Window(Adw.ApplicationWindow):
         self.row_screen = Adw.ActionRow(title="Scherm nu", subtitle="…")
         self.row_weather = Adw.ActionRow(title="Weer", subtitle="…")
         self.row_agenda = Adw.ActionRow(title="Agenda", subtitle="…")
+        self.row_ohdear_status = Adw.ActionRow(title="Oh Dear", subtitle="…")
         for row in (self.row_bridge, self.row_ble, self.row_battery, self.row_gitlab, self.row_screen, self.row_weather,
-                    self.row_agenda):
+                    self.row_agenda, self.row_ohdear_status):
             bridge.add(row)
         page.add(bridge)
 
@@ -128,7 +129,8 @@ class Window(Adw.ApplicationWindow):
         self.row_hooks.set_subtitle("geïnstalleerd" if installed else "niet geïnstalleerd: draai claude-hooks/install.sh")
         if status is None:
             self.row_bridge.set_subtitle(f"niet bereikbaar op poort {self.cfg['port']}")
-            for row in (self.row_ble, self.row_battery, self.row_gitlab, self.row_screen, self.row_weather, self.row_agenda):
+            for row in (self.row_ble, self.row_battery, self.row_gitlab, self.row_screen, self.row_weather, self.row_agenda,
+                        self.row_ohdear_status):
                 row.set_subtitle("—")
             self._show_now(None)
             return False
@@ -140,9 +142,21 @@ class Window(Adw.ApplicationWindow):
         self.row_screen.set_subtitle(f"{status['screen']}" + (f" · {IDLE_TEXT[status['idle']]}" if status["idle"] else ""))
         self.row_weather.set_subtitle(self._weather_text(status["weather"]))
         self.row_agenda.set_subtitle(GLib.markup_escape_text(self._agenda_text(status.get("agenda") or {})))
+        self.row_ohdear_status.set_subtitle(GLib.markup_escape_text(self._ohdear_text(status.get("ohdear") or {})))
         self._show_update(status["board"], status.get("update") or UPDATE_IDLE)
         self._show_now(status)
         return False
+
+    @staticmethod
+    def _ohdear_text(info: dict) -> str:
+        if not info.get("configured"):
+            return "niet gekoppeld: vul het token in bij GitLab › Oh Dear"
+        if not info.get("ok"):
+            return f"ophalen mislukt ({info.get('error') or 'onbekend'})"
+        down = [s["label"] for s in (info.get("down") or {}).values()]
+        if down:
+            return f"{len(down)} plat: {', '.join(down)}"
+        return f"gekoppeld · {info.get('sites', 0)} sites, alles online"
 
     @staticmethod
     def _agenda_text(info: dict) -> str:
@@ -477,6 +491,11 @@ class Window(Adw.ApplicationWindow):
         self.row_gitlab_test = Adw.ActionRow(title="Resultaat", subtitle="nog niet getest")
         group.add(self.row_gitlab_test)
         page.add(group)
+        ohdear = Adw.PreferencesGroup(title="Oh Dear", description="API-token (ohdear.app › API access). Het bordje "
+                                      "meldt als een site plat ligt en als hij weer online is.")
+        self.row_ohdear = Adw.PasswordEntryRow(title="Token", text=self.cfg["ohdear"].get("token", ""))
+        ohdear.add(self.row_ohdear)
+        page.add(ohdear)
         return page
 
     def on_test_gitlab(self, _button: Gtk.Button) -> None:
@@ -633,7 +652,8 @@ class Window(Adw.ApplicationWindow):
         cfg["device"]["brightness"] = int(self.row_brightness.get_value())
         cfg["work"].update(start=start, end=end, tz=tz,
                            days=[i for i, row in enumerate(self.day_rows) if row.get_active()])
-        config.save(cfg, {"GITLAB_TOKEN": self.row_token.get_text().strip(), "CALENDAR_ICS_URL": ics})
+        config.save(cfg, {"GITLAB_TOKEN": self.row_token.get_text().strip(), "CALENDAR_ICS_URL": ics,
+                          "OHDEAR_TOKEN": self.row_ohdear.get_text().strip()})
         self.cfg = config.load()
         self.toast("Opgeslagen; de bridge neemt het binnen enkele seconden over")
 
@@ -641,6 +661,7 @@ class Window(Adw.ApplicationWindow):
 IDLE_TEXT = {1: "rustscherm", 2: "verveeld", 3: "nacht"}
 KIND_TEXT = {"pipeline_failed": "Pipeline gefaald", "pipeline_success": "Pipeline geslaagd",
              "deploy_failed": "Deploy mislukt", "deploy_success": "Live op productie",
+             "site_down": "Site plat", "site_up": "Site weer online",
              "mr_changes_requested": "Wijzigingen gevraagd", "mr_approved": "MR goedgekeurd",
              "client_comment": "Klant reageert"}
 

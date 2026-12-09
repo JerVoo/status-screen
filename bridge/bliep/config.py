@@ -12,7 +12,8 @@ STATE_DIR = Path(os.environ.get("BLIEP_STATE_DIR", Path.home() / ".local" / "sta
 CONFIG_FILE = CONFIG_DIR / "config.json"
 ENV_FILE = CONFIG_DIR / ".env"
 # Secret settings: where they live in the config dict, and their name in .env
-SECRETS = {"GITLAB_TOKEN": ("gitlab", "token"), "CALENDAR_ICS_URL": ("calendar", "url")}
+SECRETS = {"GITLAB_TOKEN": ("gitlab", "token"), "CALENDAR_ICS_URL": ("calendar", "url"),
+           "OHDEAR_TOKEN": ("ohdear", "token")}
 
 DEFAULTS: dict = {
     "port": 8765,
@@ -38,6 +39,9 @@ DEFAULTS: dict = {
         "names": {},
     },
     "calendar": {
+        "enabled": True,
+    },
+    "ohdear": {
         "enabled": True,
     },
     "weather": {

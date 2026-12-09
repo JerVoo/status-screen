@@ -11,7 +11,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import agenda, claude, config, demo, gitlab, links, ota, weather
+from . import agenda, claude, config, demo, gitlab, links, ohdear, ota, weather
 from .agents import Scanner
 from .ble import BleLink
 from . import screen
@@ -35,6 +35,7 @@ class Bridge:
         self.poller = gitlab.Poller(self.store, lambda: self.cfg)
         self.weather = weather.Poller(self.store, lambda: self.cfg)
         self.agenda = agenda.Poller(self.store, lambda: self.cfg)
+        self.ohdear = ohdear.Poller(self.store, lambda: self.cfg)
         self.link = BleLink(lambda: self.cfg["device"].get("address", ""), self.on_board_message)
         self.updater = ota.Updater(self.link.write_update, self.link.packet_size, lambda: self.link.connected)
         self.demo_name = ""
@@ -112,6 +113,9 @@ class Bridge:
         pages.update({screen.meeting_id(e): e.get("meet", "") for e in meetings})
         pages.update({e["id"]: e.get("meet", "") for e in meetings})  # the agenda tile names the appointment itself
         pages.update({d["id"]: d.get("url", "") for d in snapshot["gitlab"].get("deploys") or []})
+        sites = snapshot.get("ohdear") or {}
+        for kind in ("down", "up"):
+            pages.update({screen.site_alert_id(kind, k, s): s.get("url", "") for k, s in (sites.get(kind) or {}).items()})
         pages.update(demo.LINKS)
         links.open_web(pages.get(event_id, ""))
 
@@ -141,6 +145,7 @@ class Bridge:
         log.info("Instellingen opnieuw geladen")
         self.poller.wakeup.set()
         self.agenda.wakeup.set()
+        self.ohdear.wakeup.set()
         self.weather.wakeup.set()
         GLib.idle_add(self.push, True)
         return False
@@ -164,6 +169,7 @@ class Bridge:
             "usage": snapshot["usage"],
             "weather": {k: v for k, v in snapshot["weather"].items() if k not in ("rain", "hours")} | {"frame": frame.get("wx")},
             "agenda": {k: snapshot.get("calendar", {}).get(k) for k in ("ok", "error", "configured", "events")},
+            "ohdear": {k: snapshot.get("ohdear", {}).get(k) for k in ("ok", "error", "configured", "sites", "down")},
             "frame": {k: frame.get(k) for k in ("ack", "ov", "ss", "us", "ev", "to", "mr", "pl", "wx", "wd", "lm")},
         }
 
@@ -221,6 +227,7 @@ class Bridge:
         threading.Thread(target=self.poller.run, args=(stop,), name="gitlab", daemon=True).start()
         threading.Thread(target=self.weather.run, args=(stop,), name="weather", daemon=True).start()
         threading.Thread(target=self.agenda.run, args=(stop,), name="agenda", daemon=True).start()
+        threading.Thread(target=self.ohdear.run, args=(stop,), name="ohdear", daemon=True).start()
         self.link.start()
         GLib.timeout_add_seconds(TICK, self.tick)
         loop = GLib.MainLoop()

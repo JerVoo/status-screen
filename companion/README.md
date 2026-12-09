@@ -9,7 +9,8 @@ Run: `/usr/bin/python3 companion/bliep_companion.py` or start **Bliep** from the
   board), sessions with their agents, my MRs and today's pipelines.
 - **Bordje**: search for the board over Bluetooth, choose it, pair, brightness; firmware version on the board and
   updating it over Bluetooth (default file `firmware/build/bliep.bin`), with progress.
-- **GitLab**: URL, personal access token (`read_api`), extra projects, poll interval, connection test.
+- **GitLab**: URL, personal access token (`read_api`), extra projects, poll interval, connection test; the Oh Dear
+  API token.
 - **Werktijden**: work days, start/end time, time zone.
 - **Klanten & weer**: workspace folder and client names (`slug = Name` per line), the secret iCal address of your
   agenda, weather place (looked up via

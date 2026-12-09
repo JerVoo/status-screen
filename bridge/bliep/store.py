@@ -29,6 +29,7 @@ def empty_state() -> dict:
         },
         "weather": {},
         "calendar": {"ok": True, "error": "", "events": []},
+        "ohdear": {"down": {}, "up": {}},
         "toasts": [],
         "acked": {},
         "last_change": time.time(),

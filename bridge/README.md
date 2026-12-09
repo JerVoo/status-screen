@@ -50,6 +50,8 @@ Tapping a GitLab alert on the board acks it and opens its GitLab page in the def
   AskUserQuestion, or `$ command`, `bewerk file`, a domain for a permission), cut to 160 characters.
 - **Agents**: the main agent and subagents of each session come from the Claude Code transcript files
   (`<transcript>/subagents/agent-*.jsonl`); tokens are the current context size.
+- **Oh Dear**: every minute the monitors of your Oh Dear account (`OHDEAR_TOKEN`, `bliep/ohdear.py`). A site whose
+  uptime check fails (and is not snoozed) gives a red alert until it is back; then a short green "weer online".
 - **Agenda** from the secret iCal address of a calendar (`CALENDAR_ICS_URL`, Google Calendar: "Geheim adres in
   iCal-indeling"), every 5 minutes (`bliep/agenda.py`): timed appointments of the next 36 hours, recurring ones
   expanded with their exceptions, with their Google Meet link. Within 30 minutes an appointment takes the middle row
