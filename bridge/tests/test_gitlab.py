@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -50,6 +51,8 @@ class FakeClient:
             return [p for p in self.pipelines if status is None or p["status"] == status]
         if path.endswith("/jobs"):
             return self.jobs
+        if "/pipelines/" in path:
+            return next(p for p in self.pipelines if p["id"] == int(path.rsplit("/", 1)[1]))
         raise AssertionError(path)
 
 
@@ -154,13 +157,64 @@ class PollerTest(unittest.TestCase):
         self.client.pipelines = [{**self.client.pipelines[0], "status": "success", "updated_at": "2026-12-08T12:05:00Z"}]
         events = self.poll()
         self.assertEqual([e["kind"] for e in events], ["deploy_success"])
-        self.assertEqual((self.store.data["gitlab"]["deploys"], self.poller.deploying), ([], False))
+        self.assertEqual((self.store.data["gitlab"]["deploys"], self.poller.deploying), ([], True))  # one more round
+        self.poll()
+        self.assertFalse(self.poller.deploying)
 
     def test_failed_deploy_is_its_own_kind(self) -> None:
         self.poll()
         self.client.pipelines = [{"id": 21, "status": "failed", "ref": "main", "updated_at": "2026-12-08T12:00:00Z"}]
         self.assertEqual([e["kind"] for e in self.poll()], ["deploy_failed"])
         self.assertEqual(self.store.data["gitlab"]["summary"]["pipelines_failed"], 1)
+
+    def deploy(self, **fields) -> dict:
+        return {"id": 30, "status": "running", "ref": "master", "created_at": "2026-12-08T12:00:00Z",
+                "web_url": "https://gitlab.example/p/-/pipelines/30", **fields}
+
+    def test_which_pipelines_count_as_running_deploy(self) -> None:
+        now = gitlab.parse_time("2026-12-08T12:30:00Z")
+        self.assertTrue(gitlab.deploy_active(self.deploy(status="waiting_for_resource"), now))
+        self.assertTrue(gitlab.deploy_active(self.deploy(status="manual"), now))
+        self.assertFalse(gitlab.deploy_active(self.deploy(status="manual"), now + gitlab.MANUAL_FOR))
+        self.assertFalse(gitlab.deploy_active(self.deploy(status="success"), now))
+        self.assertFalse(gitlab.is_deploy(self.deploy(source="schedule")))
+        self.assertFalse(gitlab.is_deploy(self.deploy(ref="feature/x")))
+        self.assertEqual(gitlab.kind_for(self.deploy(source="schedule"), "failed"), "pipeline_failed")
+
+    def test_current_job_prefers_running_then_pending(self) -> None:
+        jobs = [{"name": "later", "stage": "verify", "status": "created"},
+                {"name": "queued", "stage": "deploy", "status": "pending"}]
+        self.assertEqual(gitlab.deploy_progress(jobs), (0, "deploy", "queued"))
+
+    def test_quick_refresh_updates_progress_and_ends_with_full_poll(self) -> None:
+        self.poll()
+        self.client.pipelines = [self.deploy()]
+        self.client.jobs = [{"name": "build", "stage": "build", "status": "running"}]
+        self.poll()
+        self.client.jobs = [{"name": "build", "stage": "build", "status": "success"},
+                            {"name": "deploy", "stage": "deploy", "status": "running"}]
+        self.poller._refresh_deploys(self.client)
+        self.assertEqual(self.store.data["gitlab"]["deploys"][0]["pct"], 50)
+        self.client.pipelines = [self.deploy(status="success", updated_at="2026-12-08T12:10:00Z")]
+        self.poller.get_config = lambda: {"gitlab": {"url": "x", "token": "t", "extra_projects": []}}
+        with unittest.mock.patch.object(gitlab, "Client", return_value=self.client):
+            self.poller._refresh_deploys(self.client)
+        self.assertEqual(self.store.data["gitlab"]["deploys"], [])
+        self.assertIn("deploy_success", [e["kind"] for e in self.store.data["gitlab"]["events"]])
+
+    def test_failed_deploy_clears_after_newer_successful_deploy(self) -> None:
+        self.poll()
+        self.client.pipelines = [{"id": 40, "status": "failed", "ref": "master", "updated_at": "2026-12-08T12:00:00Z"}]
+        self.assertEqual([e["kind"] for e in self.poll()], ["deploy_failed"])
+        self.client.pipelines = [{"id": 41, "status": "success", "ref": "master", "updated_at": "2026-12-08T12:10:00Z"}]
+        self.assertEqual([e["kind"] for e in self.poll()], ["deploy_success"])
+
+    def test_gitlab_error_clears_running_deploy(self) -> None:
+        self.poll()
+        self.client.pipelines = [self.deploy()]
+        self.poll()
+        self.poller._set_status(configured=True, ok=False, error="HTTP 502")
+        self.assertEqual((self.store.data["gitlab"]["deploys"], self.poller.deploying), ([], False))
 
 
 if __name__ == "__main__":

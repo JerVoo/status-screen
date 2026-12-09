@@ -272,6 +272,18 @@ class SessionsTest(unittest.TestCase):
         self.assertNotIn("to", screen.build_frame(state, CFG, WORKTIME + screen.TOAST_SECONDS))
 
 
+class DeployTest(unittest.TestCase):
+    def test_running_deploy_in_frame(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["deploys"] = [{"id": "deploy-7-30", "path": "agency/acme/magento2", "ref": "master", "pct": 62,
+                                       "stage": "deploy", "job": "deploy:production", "url": "u", "started": 1}]
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        self.assertEqual(frame["dp"], {"t": "Acme", "r": "master", "pct": 62, "st": "deploy",
+                                       "j": "deploy:production", "id": "deploy-7-30"})
+        state["gitlab"]["deploys"] = []
+        self.assertNotIn("dp", screen.build_frame(state, CFG, WORKTIME))
+
+
 class CalendarTest(unittest.TestCase):
     def with_meeting(self, minutes: float, meet: str = "https://meet.google.com/abc") -> dict:
         state = state_with(WORKTIME)

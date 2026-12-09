@@ -223,6 +223,16 @@ static const struct {
 #define TAPE_STRIPE 18
 #define TAPE_STRIPES (TAPE_LEN / (2 * TAPE_STRIPE) + 1)
 
+/* Bar of square segments, drawn by one object instead of one object per segment (saves LVGL memory) */
+typedef struct {
+    lv_obj_t *obj;
+    int count;
+    int width;
+    int gap;
+    int lit;
+    uint32_t color;
+} segbar_t;
+
 /* Big text with a magenta and a cyan ghost behind it: the chromatic look of the cyberpunk design */
 typedef struct {
     lv_obj_t *box;
@@ -305,14 +315,13 @@ static struct {
     lv_obj_t *ov_wx_temp;
     lv_obj_t *ov_wx_line;
     lv_obj_t *ov_lunch;
-    lv_obj_t *ov_segments[SEGMENTS];
-    int ov_lit;
+    segbar_t ov_activity;
     tile_t ov_tiles[3];
     lv_obj_t *ov_bliep;
     lv_obj_t *ov_deploy; /* a running deploy takes the middle row; an appointment then goes where Bliep was */
     lv_obj_t *ov_dp_title;
     chroma_t ov_dp_pct;
-    lv_obj_t *ov_dp_segments[DEPLOY_SEGMENTS];
+    segbar_t ov_dp_bar;
     lv_obj_t *ov_dp_line;
     lv_obj_t *ov_agenda; /* replaces the three tiles when an appointment is near */
     lv_obj_t *ov_ag_title;
@@ -412,7 +421,7 @@ static struct {
 
     /* firmware update */
     lv_obj_t *up_title;
-    lv_obj_t *up_segments[UPDATE_SEGMENTS];
+    segbar_t up_bar;
     chroma_t up_pct;
     lv_obj_t *up_note;
     face_t *up_face;
@@ -671,6 +680,43 @@ static void chroma_set(chroma_t *c, const char *text)
     set_text(c->main, upper);
 }
 
+static void segbar_draw(lv_event_t *event)
+{
+    const segbar_t *bar = lv_event_get_user_data(event);
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t a;
+    lv_obj_get_coords(bar->obj, &a);
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    for (int i = 0; i < bar->count; i++) {
+        int x = a.x1 + i * (bar->width + bar->gap);
+        lv_area_t cell = {x, a.y1, x + bar->width - 1, a.y2};
+        dsc.bg_color = lv_color_hex(i < bar->lit ? bar->color : COLOR_OFF);
+        lv_draw_rect(layer, &dsc, &cell);
+    }
+}
+
+static void segbar_create(segbar_t *bar, lv_obj_t *parent, int count, int width, int height, int gap)
+{
+    bar->obj = box(parent);
+    bar->count = count;
+    bar->width = width;
+    bar->gap = gap;
+    bar->lit = -1;
+    lv_obj_set_size(bar->obj, count * (width + gap) - gap, height);
+    lv_obj_add_event_cb(bar->obj, segbar_draw, LV_EVENT_DRAW_MAIN_END, bar);
+}
+
+static void segbar_set(segbar_t *bar, int lit, uint32_t color)
+{
+    if (lit == bar->lit && color == bar->color) {
+        return;
+    }
+    bar->lit = lit;
+    bar->color = color;
+    lv_obj_invalidate(bar->obj);
+}
+
 /* Faint cyan grid behind the dashboards */
 static void grid_draw(lv_event_t *event)
 {
@@ -921,20 +967,16 @@ static void build_deploy_tile(lv_obj_t *root)
     lv_obj_set_style_pad_hor(ui.ov_deploy, 16, 0);
     lv_obj_set_style_pad_ver(ui.ov_deploy, 10, 0);
     lv_obj_set_style_border_color(ui.ov_deploy, lv_color_hex(COLOR_YELLOW), 0);
-    lv_obj_t *name = caps(ui.ov_deploy, "DEPLOY//PRODUCTION");
-    set_color(name, COLOR_YELLOW);
+    lv_obj_t *name = label(ui.ov_deploy, &mono_12, COLOR_YELLOW);
+    lv_obj_set_style_text_letter_space(name, 1, 0);
     lv_label_set_text(name, "DEPLOY//PRODUCTION");
     ui.ov_dp_title = label(ui.ov_deploy, &orb_22, COLOR_WHITE);
     one_line(ui.ov_dp_title, 300);
     lv_obj_set_pos(ui.ov_dp_title, 0, 18);
     chroma_create(&ui.ov_dp_pct, ui.ov_deploy, &orb_31, COLOR_WHITE);
     lv_obj_align(ui.ov_dp_pct.box, LV_ALIGN_TOP_RIGHT, 0, 4);
-    lv_obj_t *bar = row(ui.ov_deploy, 2);
-    lv_obj_set_pos(bar, 0, 50);
-    for (int i = 0; i < DEPLOY_SEGMENTS; i++) {
-        ui.ov_dp_segments[i] = filled(bar, COLOR_OFF, 0);
-        lv_obj_set_size(ui.ov_dp_segments[i], 11, 8);
-    }
+    segbar_create(&ui.ov_dp_bar, ui.ov_deploy, DEPLOY_SEGMENTS, 11, 8, 2);
+    lv_obj_set_pos(ui.ov_dp_bar.obj, 0, 50);
     ui.ov_dp_line = label(ui.ov_deploy, &mono_12, COLOR_LABEL);
     lv_obj_set_style_text_letter_space(ui.ov_dp_line, 1, 0);
     one_line(ui.ov_dp_line, SCREEN_SIZE - 2 * PAD - 32);
@@ -979,12 +1021,7 @@ static void build_overview(void)
     lv_label_set_text(name, "BLIEP.EXE // STATUS");
     ui.ov_title = label(text, &orb_22, COLOR_WHITE);
     one_line(ui.ov_title, 300);
-    lv_obj_t *segments = row(text, 3);
-    for (int i = 0; i < SEGMENTS; i++) {
-        ui.ov_segments[i] = filled(segments, COLOR_OFF, 0);
-        lv_obj_set_size(ui.ov_segments[i], 11, 6);
-    }
-    ui.ov_lit = -1;
+    segbar_create(&ui.ov_activity, text, SEGMENTS, 11, 6, 3);
     ui.ov_sub = label(text, &mono_12, COLOR_LABEL);
     one_line(ui.ov_sub, 300);
 
@@ -1040,30 +1077,23 @@ static void render_date(void)
 /* Activity bar under Bliep's status: a light that sweeps through the segments while Bliep is busy. */
 static void segments_cb(void *obj, int32_t lit)
 {
-    if (lit == ui.ov_lit) {
-        return;
-    }
-    ui.ov_lit = lit;
-    for (int i = 0; i < SEGMENTS; i++) {
-        set_bg(ui.ov_segments[i], i < lit ? ui.frame.overview.color : COLOR_OFF);
-    }
+    segbar_set(&ui.ov_activity, lit, ui.frame.overview.color);
 }
 
 static void render_segments(bool busy)
 {
-    bool running = lv_anim_get(ui.ov_segments[0], segments_cb) != NULL;
+    bool running = lv_anim_get(ui.ov_activity.obj, segments_cb) != NULL;
     if (busy == running) {
         return;
     }
-    lv_anim_delete(ui.ov_segments[0], segments_cb);
-    ui.ov_lit = -1;
+    lv_anim_delete(ui.ov_activity.obj, segments_cb);
     if (!busy) {
         segments_cb(NULL, 0);
         return;
     }
     lv_anim_t anim;
     lv_anim_init(&anim);
-    lv_anim_set_var(&anim, ui.ov_segments[0]);
+    lv_anim_set_var(&anim, ui.ov_activity.obj);
     lv_anim_set_exec_cb(&anim, segments_cb);
     lv_anim_set_values(&anim, 0, SEGMENTS);
     lv_anim_set_duration(&anim, 1600);
@@ -1082,10 +1112,7 @@ static void render_deploy_tile(void)
     set_upper(ui.ov_dp_title, line);
     snprintf(line, sizeof(line), "STAGE: %s // JOB: %s", ui.frame.deploy.stage, ui.frame.deploy.job);
     set_upper(ui.ov_dp_line, line);
-    int lit = ui.frame.deploy.pct * DEPLOY_SEGMENTS / 100;
-    for (int i = 0; i < DEPLOY_SEGMENTS; i++) {
-        set_bg(ui.ov_dp_segments[i], i < lit ? COLOR_YELLOW : COLOR_OFF);
-    }
+    segbar_set(&ui.ov_dp_bar, ui.frame.deploy.pct * DEPLOY_SEGMENTS / 100, COLOR_YELLOW);
 }
 
 /* Middle row: the three status tiles, or a running deploy, or a near appointment. With both a deploy and an
@@ -1847,12 +1874,8 @@ static void build_update(void)
     lv_obj_align(ui.up_title, LV_ALIGN_TOP_RIGHT, -PAD, PAD - 2);
     ui.up_face = view_face(root, FACE_SIZE_BORED);
     lv_obj_align(face_obj(ui.up_face), LV_ALIGN_TOP_MID, 0, 52);
-    lv_obj_t *bar = row(root, 4);
-    lv_obj_align(bar, LV_ALIGN_TOP_MID, 0, 330);
-    for (int i = 0; i < UPDATE_SEGMENTS; i++) {
-        ui.up_segments[i] = filled(bar, COLOR_OFF, 0);
-        lv_obj_set_size(ui.up_segments[i], 14, 14);
-    }
+    segbar_create(&ui.up_bar, root, UPDATE_SEGMENTS, 14, 14, 4);
+    lv_obj_align(ui.up_bar.obj, LV_ALIGN_TOP_MID, 0, 330);
     chroma_create(&ui.up_pct, root, &orb_42, COLOR_WHITE);
     lv_obj_align(ui.up_pct.box, LV_ALIGN_TOP_MID, 0, 356);
     lv_obj_t *foot = row(root, 0);
@@ -1905,10 +1928,7 @@ static void render_update(void)
     chroma_set(&ui.up_pct, pct);
     set_text(ui.up_note, NOTES[ui.update_state]);
     face_set(ui.up_face, mood, color);
-    int lit = value * UPDATE_SEGMENTS / 100;
-    for (int i = 0; i < UPDATE_SEGMENTS; i++) {
-        set_bg(ui.up_segments[i], i < lit ? color : COLOR_OFF);
-    }
+    segbar_set(&ui.up_bar, value * UPDATE_SEGMENTS / 100, color);
 }
 
 static void stop_act(void);
@@ -2783,7 +2803,8 @@ static view_t tile_at(const lv_point_t *point)
     if (weather) {
         return VIEW_WEATHER;
     }
-    bool bliep = x >= 0 && x < SCREEN_SIZE - 2 * PAD && y >= BLIEP_Y && y < BLIEP_Y + BLIEP_H;
+    bool bliep = !lv_obj_is_hidden(ui.ov_bliep) && x >= 0 && x < SCREEN_SIZE - 2 * PAD && y >= BLIEP_Y
+                 && y < BLIEP_Y + BLIEP_H;
     if (bliep) {
         return bliep_target();
     }
