@@ -71,7 +71,7 @@ class PriorityTest(unittest.TestCase):
         state["sessions"]["bbbbbbbb-2"] = session("waiting", WORKTIME, folder="/ws/globex/api")
         frame = screen.build_frame(state, CFG, WORKTIME)
         ev = frame["ev"]
-        self.assertEqual((ev["ti"], ev["ago"], frame["al"]), ("Wacht op\njou", "2 sessies", 2))
+        self.assertEqual((ev["ti"], ev["ago"], frame["al"]), ("Wacht\nop jou", "2 sessies", 2))
         self.assertEqual(ev["cd"], [["Globex B.V.", "magento2"], ["Acme", "Prijzen · wil iets"]])
         self.assertEqual(frame["ack"], f"cwa-bbbbbbbb-{int(WORKTIME)}|cwa-aaaaaaaa-{int(WORKTIME - 60)}")
         for part in frame["ack"].split("|"):

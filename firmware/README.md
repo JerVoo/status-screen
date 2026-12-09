@@ -44,7 +44,12 @@ the board reports is the image's own (`git describe` at build time).
   badge for a moment. Low-battery card below 20 % (again below 10 %).
 - An appointment within 30 minutes replaces the three tiles in the middle row of the overview (tap: open its Meet);
   from 5 minutes before the start it gets the whole screen with an "Open Meet" button.
-- The screen follows the orientation of the board (IMU), dims when idle/asleep, shifts up to 3 px every 20 s against burn-in.
+- The screen follows the orientation of the board (IMU), dims when idle/asleep, shifts up to 3 px every 20 s against burn-in,
+  and gets a short burst of static now and then (dashboards and rest screen about every minute, alerts every few
+  seconds; not at night). Bliep has a neon glow: a small blurred copy of each face (`tools/gen_faces.py`) stretched
+  behind it.
+- Rest screen: a HUD frame with the clock, date, weather and terminal lines; updates show Bliep big with a segmented
+  progress bar and the percentage under it.
 - Battery icon in the header of every screen (hidden without a battery).
 
 ## Layout

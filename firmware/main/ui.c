@@ -9,7 +9,7 @@
 
 #include "face.h"
 
-/* Cyberpunk fonts (tools/gen_fonts.sh): Orbitron (orb_) is digits-only at 13, 19 and from 31 up; Rajdhani raj_/rajb_. */
+/* Cyberpunk fonts (tools/gen_fonts.sh): Orbitron Black (orb_) is digits-only at 13, 19 and from 31 up; Share Tech Mono (mono_). */
 LV_FONT_DECLARE(orb_13);
 LV_FONT_DECLARE(orb_17);
 LV_FONT_DECLARE(orb_19);
@@ -20,18 +20,19 @@ LV_FONT_DECLARE(orb_31);
 LV_FONT_DECLARE(orb_40);
 LV_FONT_DECLARE(orb_42);
 LV_FONT_DECLARE(orb_45);
+LV_FONT_DECLARE(orb_58);
 LV_FONT_DECLARE(orb_96);
 LV_FONT_DECLARE(orb_118);
-LV_FONT_DECLARE(rajb_13);
-LV_FONT_DECLARE(rajb_14);
-LV_FONT_DECLARE(raj_14);
-LV_FONT_DECLARE(rajb_15);
-LV_FONT_DECLARE(raj_15);
-LV_FONT_DECLARE(raj_16);
-LV_FONT_DECLARE(rajb_16);
-LV_FONT_DECLARE(rajb_18);
-LV_FONT_DECLARE(raj_19);
-LV_FONT_DECLARE(raj_22);
+LV_FONT_DECLARE(mono_11);
+LV_FONT_DECLARE(mono_12);
+LV_FONT_DECLARE(mono_12);
+LV_FONT_DECLARE(mono_13);
+LV_FONT_DECLARE(mono_13);
+LV_FONT_DECLARE(mono_14);
+LV_FONT_DECLARE(mono_14);
+LV_FONT_DECLARE(mono_16);
+LV_FONT_DECLARE(mono_16);
+LV_FONT_DECLARE(mono_18);
 LV_FONT_DECLARE(wi_16);
 LV_FONT_DECLARE(wi_34);
 LV_FONT_DECLARE(wi_52);
@@ -85,19 +86,32 @@ LV_FONT_DECLARE(wi_52);
 #define BATTERY_CRITICAL 10
 #define BATTERY_RESET 25
 #define CARD_OPA 31 /* rgba(0,0,0,.12) */
+#define CARD_CUT 10 /* cut corners of the black alert cards */
 #define SLIDE_MS 260
-#define GLITCH_MS 240
-#define GLITCH_BARS 3
+#define STATIC_FRAME_MS 45 /* static noise redraws this often while a burst lasts */
+#define STATIC_SPECKS 60     /* per strength step */
+#define STATIC_BARS 4        /* idem */
+#define STATIC_SWITCH_MS 260 /* burst on a screen change */
+#define STATIC_ALERT_MS 600  /* burst on (and now and then during) an alert */
+#define STATIC_IDLE_MS 350   /* burst now and then on the dashboards, also against burn-in */
 /* Overview tiles that open a screen when tapped (x, y, w, h as in build_tile). */
-#define TILE_Y 210
+#define CLOCK_Y 50 /* clock + weather tile on the overview */
+#define CLOCK_H 120
+#define WX_X (PAD + 250) /* its weather half: a tap opens the weather screen */
+#define WX_Y CLOCK_Y
+#define WX_W 190
+#define WX_H CLOCK_H
+#define TILE_Y 182
 #define TILE_W 140
-#define TILE_H 116
-#define WX_X (PAD + 225) /* weather tile on the overview */
-#define WX_Y 50
-#define WX_W 215
-#define WX_H 150
-#define BLIEP_Y 336 /* Bliep tile on the overview */
-#define BLIEP_H 120
+#define TILE_H 96
+#define BLIEP_Y 290 /* Bliep tile on the overview */
+#define BLIEP_H 108
+#define HAZARD_Y 414
+#define HAZARD_H 12
+#define SEGMENTS 20 /* activity bar in the Bliep tile */
+#define UPDATE_SEGMENTS 24
+#define GRID_STEP 24
+#define CHROMA 2 /* px offset of the magenta and cyan ghosts behind big text */
 #define RAIN_BAR_W 40
 #define RAIN_BAR_H 50
 #define RAIN_FULL 20 /* 2 mm in 15 minutes fills a bar */
@@ -208,11 +222,18 @@ static const struct {
 #define TAPE_STRIPE 18
 #define TAPE_STRIPES (TAPE_LEN / (2 * TAPE_STRIPE) + 1)
 
+/* Big text with a magenta and a cyan ghost behind it: the chromatic look of the cyberpunk design */
+typedef struct {
+    lv_obj_t *box;
+    lv_obj_t *red;
+    lv_obj_t *cyan;
+    lv_obj_t *main;
+} chroma_t;
+
 typedef struct {
     lv_obj_t *root;
     lv_obj_t *label;
-    lv_obj_t *value;
-    lv_obj_t *dot;
+    chroma_t value;
     lv_obj_t *text;
 } tile_t;
 
@@ -270,26 +291,26 @@ static struct {
     /* status bar */
     lv_obj_t *bar;
     lv_obj_t *bar_left;
-    lv_obj_t *bar_bt;
-    lv_obj_t *bat_box;
-    lv_obj_t *bat_body;
-    lv_obj_t *bat_nub;
-    lv_obj_t *bat_fill;
-    lv_obj_t *bat_bolt;
+    lv_obj_t *bar_live; /* "● LIVE" on the overview */
+    lv_obj_t *bar_dot;
+    lv_obj_t *bar_blocks; /* three blocks on alerts */
+    lv_obj_t *bat_cells[5];
     lv_obj_t *bat_pct;
 
     /* overview */
-    lv_obj_t *ov_clock;
-    face_t *ov_tiny;
-    lv_obj_t *ov_calm;
-    lv_obj_t *ov_wx_label;
+    lv_obj_t *ov_date;
+    chroma_t ov_clock;
     lv_obj_t *ov_wx_icon;
     lv_obj_t *ov_wx_temp;
     lv_obj_t *ov_wx_line;
-    lv_obj_t *ov_wx_precip;
-    lv_obj_t *ov_wx_wind;
-    lv_obj_t *ov_wx_range;
+    lv_obj_t *ov_lunch;
+    lv_obj_t *ov_segments[SEGMENTS];
+    int ov_lit;
     tile_t ov_tiles[3];
+    lv_obj_t *ov_agenda; /* replaces the three tiles when an appointment is near */
+    lv_obj_t *ov_ag_title;
+    lv_obj_t *ov_ag_line;
+    lv_obj_t *ov_ag_meet;
     face_t *ov_face;
     lv_obj_t *ov_title;
     lv_obj_t *ov_sub;
@@ -324,18 +345,21 @@ static struct {
     /* alert */
     face_t *al_face;
     lv_obj_t *al_tag;
-    lv_obj_t *al_title;
     lv_obj_t *al_ago;
     alert_card_t al_cards[FRAME_CARDS];
     lv_obj_t *al_foot_left;
-    lv_obj_t *al_foot_right;
-    lv_obj_t *al_track;
-    lv_obj_t *al_fill;
+    chroma_t al_chroma;
+    lv_obj_t *al_button;
+    lv_obj_t *al_button_text;
+    lv_obj_t *al_cursor;
+    lv_obj_t *al_barcode;
     lv_obj_t *al_tape[TAPE_STRIPES];
     lv_obj_t *al_confetti[CONFETTI_COUNT];
 
     /* rest, bored, night */
-    lv_obj_t *rs_clock;
+    chroma_t rs_clock;
+    lv_obj_t *rs_frame;
+    lv_obj_t *rs_cursor;
     lv_obj_t *rs_date;
     lv_obj_t *rs_wx_icon;
     lv_obj_t *rs_wx_temp;
@@ -355,6 +379,7 @@ static struct {
     lv_obj_t *cn_body;
     lv_obj_t *cn_chip;
     lv_obj_t *cn_rune_box;
+    lv_obj_t *cn_ghosts[2]; /* magenta and cyan copies of the rune: the chromatic look */
     lv_obj_t *cn_face_box;
     lv_obj_t *cn_crack;
     lv_obj_t *cn_badge;
@@ -380,8 +405,8 @@ static struct {
 
     /* firmware update */
     lv_obj_t *up_title;
-    lv_obj_t *up_fill;
-    lv_obj_t *up_pct;
+    lv_obj_t *up_segments[UPDATE_SEGMENTS];
+    chroma_t up_pct;
     lv_obj_t *up_note;
     face_t *up_face;
     bool updating;
@@ -418,7 +443,13 @@ static struct {
     uint32_t pulse_start;
     uint32_t pulse_length;
     char alert_ack[96];
-    lv_obj_t *glitch_bars[GLITCH_BARS];
+    lv_obj_t *static_layer; /* noise over everything, drawn only during a burst */
+    lv_timer_t *static_timer;
+    uint32_t static_until;
+    uint32_t next_static_at;
+    uint32_t static_seed;
+    int static_strength;
+    int static_roll;
     bool resting;      /* rest screen chosen by a swipe up: until a tap, a swipe or a new alert */
     char rest_ack[96]; /* alert or limit card that was there already when the rest screen was chosen */
 } ui;
@@ -453,12 +484,12 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color)
     return obj;
 }
 
-/* Upper-case tile label in HUD style: "// LOKALE TIJD" */
+/* Upper-case tile label in HUD style: "CLAUDE//" */
 static lv_obj_t *caps(lv_obj_t *parent, const char *text)
 {
-    lv_obj_t *obj = label(parent, &rajb_13, COLOR_LABEL);
+    lv_obj_t *obj = label(parent, &mono_12, COLOR_LABEL);
     lv_obj_set_style_text_letter_space(obj, 1, 0);
-    lv_label_set_text_fmt(obj, "// %s", text);
+    lv_label_set_text_fmt(obj, "%s//", text);
     return obj;
 }
 
@@ -592,11 +623,140 @@ static lv_obj_t *line(lv_obj_t *parent, const lv_point_precise_t *points, int co
     return obj;
 }
 
-/* Only the visible view exists: the C6 has too little RAM to keep every screen built. */
+/* --- cyberpunk details ----------------------------------------------------------------- */
+
+/* Upper case for ASCII and Latin-1 letters in UTF-8 (é -> É): the design writes all short texts in capitals. */
+static void to_upper(char *out, size_t size, const char *text)
+{
+    size_t i = 0;
+    for (; text[i] != '\0' && i + 1 < size; i++) {
+        unsigned char c = (unsigned char)text[i];
+        bool latin = i > 0 && (unsigned char)text[i - 1] == 0xC3 && c >= 0xA0 && c <= 0xBE && c != 0xB7;
+        out[i] = (char)((c >= 'a' && c <= 'z') || latin ? c - 0x20 : c);
+    }
+    out[i] = '\0';
+}
+
+static void set_upper(lv_obj_t *obj, const char *text)
+{
+    char upper[128];
+    to_upper(upper, sizeof(upper), text);
+    set_text(obj, upper);
+}
+
+static void chroma_create(chroma_t *c, lv_obj_t *parent, const lv_font_t *font, uint32_t color)
+{
+    c->box = box(parent);
+    lv_obj_set_size(c->box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    c->red = label(c->box, font, COLOR_MAGENTA);
+    c->cyan = label(c->box, font, COLOR_SKY);
+    lv_obj_set_pos(c->cyan, 2 * CHROMA, 0);
+    c->main = label(c->box, font, color);
+    lv_obj_set_pos(c->main, CHROMA, 0);
+}
+
+static void chroma_set(chroma_t *c, const char *text)
+{
+    char upper[64];
+    to_upper(upper, sizeof(upper), text);
+    set_text(c->red, upper);
+    set_text(c->cyan, upper);
+    set_text(c->main, upper);
+}
+
+/* Faint cyan grid behind the dashboards */
+static void grid_draw(lv_event_t *event)
+{
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_color = lv_color_hex(COLOR_SKY);
+    dsc.bg_opa = 14;
+    for (int i = GRID_STEP; i < SCREEN_SIZE; i += GRID_STEP) {
+        lv_area_t across = {0, i, SCREEN_SIZE - 1, i};
+        lv_area_t down = {i, 0, i, SCREEN_SIZE - 1};
+        lv_draw_rect(layer, &dsc, &across);
+        lv_draw_rect(layer, &dsc, &down);
+    }
+}
+
+static void parallelogram(lv_layer_t *layer, lv_color_t color, int x, int y1, int y2, int width)
+{
+    int slant = y2 - y1;
+    lv_draw_triangle_dsc_t dsc;
+    lv_draw_triangle_dsc_init(&dsc);
+    dsc.color = color;
+    dsc.p[0] = (lv_point_precise_t){x, y2};
+    dsc.p[1] = (lv_point_precise_t){x + width, y2};
+    dsc.p[2] = (lv_point_precise_t){x + width + slant, y1};
+    lv_draw_triangle(layer, &dsc);
+    dsc.p[1] = (lv_point_precise_t){x + slant, y1};
+    lv_draw_triangle(layer, &dsc);
+}
+
+/* Yellow and black hazard stripes */
+static void hazard_draw(lv_event_t *event)
+{
+    lv_obj_t *obj = lv_event_get_target_obj(event);
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    for (int x = a.x1 - (a.y2 - a.y1); x < a.x2; x += 24) {
+        parallelogram(layer, lv_color_black(), x, a.y1, a.y2, 12);
+    }
+}
+
+/* A decorative barcode in the object's text colour */
+static void barcode_draw(lv_event_t *event)
+{
+    static const uint8_t BARS[] = {2, 1, 3, 1, 1, 2, 1, 3, 2, 1, 1, 1, 3, 2, 1, 2, 1, 1, 3, 1, 2, 1, 1, 2, 3, 1};
+    lv_obj_t *obj = lv_event_get_target_obj(event);
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_color = lv_obj_get_style_text_color(obj, 0);
+    int x = a.x1;
+    for (size_t i = 0; i < sizeof(BARS) && x < a.x2; i++) {
+        bool bar = i % 2 == 0;
+        int width = BARS[i] * 2;
+        lv_area_t stripe = {x, a.y1, x + width - 1, a.y2};
+        if (bar) {
+            lv_draw_rect(layer, &dsc, &stripe);
+        }
+        x += width;
+    }
+}
+
+/* Cut top-right and bottom-left corners in the colour behind the card: the black cards of the alerts */
+static void card_cut_draw(lv_event_t *event)
+{
+    lv_obj_t *obj = lv_event_get_target_obj(event);
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    lv_draw_triangle_dsc_t cut;
+    lv_draw_triangle_dsc_init(&cut);
+    cut.color = lv_color_hex(ui.frame.alert.bg);
+    cut.p[0] = (lv_point_precise_t){a.x2 - CARD_CUT, a.y1};
+    cut.p[1] = (lv_point_precise_t){a.x2 + 1, a.y1};
+    cut.p[2] = (lv_point_precise_t){a.x2 + 1, a.y1 + CARD_CUT + 1};
+    lv_draw_triangle(layer, &cut);
+    cut.p[0] = (lv_point_precise_t){a.x1, a.y2 - CARD_CUT};
+    cut.p[1] = (lv_point_precise_t){a.x1, a.y2 + 1};
+    cut.p[2] = (lv_point_precise_t){a.x1 + CARD_CUT + 1, a.y2 + 1};
+    lv_draw_triangle(layer, &cut);
+}
+
+/* Only the visible view exists: the C6 has too little RAM to keep every screen built. Dark views get the grid. */
 static lv_obj_t *view(uint32_t bg)
 {
     lv_obj_t *obj = filled(ui.stage, bg, 0);
     lv_obj_set_size(obj, SCREEN_SIZE, SCREEN_SIZE);
+    if (bg == 0x000000) {
+        lv_obj_add_event_cb(obj, grid_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    }
     return obj;
 }
 
@@ -638,65 +798,59 @@ static const char *weather_glyph(const char *name)
 
 /* --- status bar --------------------------------------------------------------------- */
 
-/* Bluetooth rune, 9x13 */
-static const lv_point_precise_t BT_SMALL[] = {{1, 3.5}, {8, 9.5}, {4.5, 12.5}, {4.5, 0.5}, {8, 3.5}, {1, 9.5}};
-/* Bolt over the battery while charging */
-static const lv_point_precise_t BOLT[] = {{13, 1}, {9, 6.5}, {14, 6.5}, {10, 12}};
+#define BAT_CELLS 5
 
 static void build_bar(void)
 {
     ui.bar = box(ui.stage);
     lv_obj_set_height(ui.bar, BAR_H);
-    ui.bar_left = label(ui.bar, &rajb_15, COLOR_LABEL);
+    lv_obj_t *left = row(ui.bar, 8);
+    lv_obj_align(left, LV_ALIGN_LEFT_MID, 0, 0);
+    ui.bar_left = label(left, &mono_13, COLOR_LABEL);
     lv_obj_set_style_text_letter_space(ui.bar_left, 1, 0);
-    lv_obj_align(ui.bar_left, LV_ALIGN_LEFT_MID, 0, 0);
+    ui.bar_live = row(left, 6);
+    ui.bar_dot = dot(ui.bar_live, 8);
+    lv_obj_t *live = label(ui.bar_live, &mono_13, COLOR_WHITE);
+    lv_obj_set_style_text_letter_space(live, 1, 0);
+    lv_label_set_text(live, "LIVE");
+    ui.bar_blocks = row(left, 3);
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *block = filled(ui.bar_blocks, COLOR_MAGENTA, 0);
+        lv_obj_set_size(block, 7, 7);
+    }
 
-    lv_obj_t *right = row(ui.bar, 6);
+    lv_obj_t *right = row(ui.bar, 3);
     lv_obj_align(right, LV_ALIGN_RIGHT_MID, 0, 0);
-    lv_obj_t *bt = box(right);
-    lv_obj_set_size(bt, 10, 14);
-    ui.bar_bt = line(bt, BT_SMALL, 6, 2, COLOR_LABEL);
-
-    ui.bat_box = box(right);
-    lv_obj_set_size(ui.bat_box, 27, 13);
-    ui.bat_body = box(ui.bat_box);
-    lv_obj_set_size(ui.bat_body, 23, 13);
-    lv_obj_set_style_border_width(ui.bat_body, 2, 0);
-    lv_obj_set_style_radius(ui.bat_body, 3, 0);
-    ui.bat_nub = filled(ui.bat_box, COLOR_LABEL, 1);
-    lv_obj_set_size(ui.bat_nub, 2, 5);
-    lv_obj_set_pos(ui.bat_nub, 24, 4);
-    ui.bat_fill = filled(ui.bat_box, COLOR_GREEN, 2);
-    lv_obj_set_pos(ui.bat_fill, 3, 3);
-    lv_obj_set_size(ui.bat_fill, 17, 7);
-    ui.bat_bolt = line(ui.bat_box, BOLT, 4, 2, COLOR_WHITE);
-    ui.bat_pct = label(right, &rajb_15, COLOR_LABEL);
-    lv_obj_set_style_text_letter_space(ui.bat_pct, 1, 0);
+    for (int i = 0; i < BAT_CELLS; i++) {
+        ui.bat_cells[i] = filled(right, COLOR_MAGENTA, 0);
+        lv_obj_set_size(ui.bat_cells[i], 5, 11);
+    }
+    ui.bat_pct = label(right, &mono_13, COLOR_LABEL);
+    lv_obj_set_style_margin_left(ui.bat_pct, 5, 0);
 }
 
+/* Status bar: text on the left (the overview shows "● LIVE" after it, alerts three blocks), battery cells right. */
 static void style_bar(int pad, uint32_t color, uint32_t fill, const char *text)
 {
     lv_obj_set_pos(ui.bar, pad, pad);
     lv_obj_set_width(ui.bar, SCREEN_SIZE - 2 * pad);
-    set_text(ui.bar_left, text);
+    set_upper(ui.bar_left, text);
     set_color(ui.bar_left, color);
     set_color(ui.bat_pct, color);
-    lv_obj_set_style_line_color(ui.bar_bt, lv_color_hex(color), 0);
-    lv_obj_set_style_border_color(ui.bat_body, lv_color_hex(color), 0);
-    set_bg(ui.bat_nub, color);
+    set_hidden(ui.bar_live, ui.view != VIEW_OVERVIEW);
+    set_hidden(ui.bar_blocks, ui.view != VIEW_ALERT);
+    set_bg(ui.bar_dot, ui.link.connected ? COLOR_MAGENTA : COLOR_DIM);
 
     const board_battery_t *bat = &ui.bat;
     bool show = bat->present && bat->percent >= 0;
-    set_hidden(ui.bat_box, !show);
     set_hidden(ui.bat_pct, !show);
-    if (!show) {
-        return;
-    }
     int pct = bat->percent > 100 ? 100 : bat->percent;
-    lv_obj_set_width(ui.bat_fill, pct * 17 / 100 < 2 ? 2 : pct * 17 / 100);
-    set_bg(ui.bat_fill, pct < BATTERY_LOW ? COLOR_RED : fill);
-    set_hidden(ui.bat_bolt, !bat->charging);
-    lv_obj_set_style_line_color(ui.bat_bolt, lv_color_hex(color), 0);
+    int lit = (pct + 19) / 20;
+    uint32_t cell = pct < BATTERY_LOW ? COLOR_RED : bat->charging ? COLOR_SKY : fill;
+    for (int i = 0; i < BAT_CELLS; i++) {
+        set_hidden(ui.bat_cells[i], !show);
+        set_bg(ui.bat_cells[i], i < lit ? cell : COLOR_OFF);
+    }
     char pct_text[16];
     snprintf(pct_text, sizeof(pct_text), "%d%%", pct);
     set_text(ui.bat_pct, pct_text);
@@ -704,116 +858,223 @@ static void style_bar(int pad, uint32_t color, uint32_t fill, const char *text)
 
 /* --- overview ------------------------------------------------------------------------ */
 
+/* Middle-row tile: a coloured bar on the left, "NAME//" in that colour, a big value and a line under it. */
 static void build_tile(lv_obj_t *root, tile_t *t, int x, const char *name)
 {
     t->root = tile(root, x, TILE_Y, TILE_W, TILE_H);
-    lv_obj_set_style_pad_hor(t->root, 14, 0);
-    lv_obj_set_style_pad_ver(t->root, 12, 0);
-    t->label = caps(t->root, name);
-    t->value = label(t->root, &orb_31, COLOR_WHITE);
-    lv_obj_set_pos(t->value, 0, 26);
-    lv_obj_t *bottom = row(t->root, 8);
-    lv_obj_align(bottom, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    t->dot = dot(bottom, 8);
-    t->text = label(bottom, &raj_15, COLOR_SECONDARY);
-    one_line(t->text, 96);
+    lv_obj_t *accent = filled(t->root, COLOR_LABEL, 0);
+    lv_obj_set_size(accent, 3, TILE_H - 2);
+    lv_obj_set_style_pad_left(t->root, 0, 0);
+    lv_obj_t *inner = box(t->root);
+    lv_obj_set_size(inner, TILE_W - 18, TILE_H - 22);
+    lv_obj_set_pos(inner, 14, 10);
+    t->label = caps(inner, name);
+    chroma_create(&t->value, inner, &orb_31, COLOR_WHITE);
+    lv_obj_set_pos(t->value.box, -CHROMA, 22);
+    t->text = label(inner, &mono_12, COLOR_SECONDARY);
+    one_line(t->text, TILE_W - 20);
+    lv_obj_align(t->text, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+}
+
+/* Meet button: green pill with dark text, on the agenda tile and (in the alert's colours) on the alert */
+static lv_obj_t *pill(lv_obj_t *parent, uint32_t bg, uint32_t ink, const char *text, lv_obj_t **label_out)
+{
+    lv_obj_t *obj = filled(parent, bg, 0);
+    lv_obj_set_size(obj, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(obj, 18, 0);
+    lv_obj_set_style_pad_ver(obj, 10, 0);
+    lv_obj_t *text_label = label(obj, &mono_16, ink);
+    lv_label_set_text(text_label, text);
+    if (label_out != NULL) {
+        *label_out = text_label;
+    }
+    return obj;
+}
+
+static void build_agenda_tile(lv_obj_t *root)
+{
+    ui.ov_agenda = tile(root, PAD, TILE_Y, SCREEN_SIZE - 2 * PAD, TILE_H);
+    lv_obj_set_style_pad_hor(ui.ov_agenda, 16, 0);
+    lv_obj_set_style_pad_ver(ui.ov_agenda, 12, 0);
+    lv_obj_set_style_border_color(ui.ov_agenda, lv_color_hex(COLOR_MAGENTA), 0);
+    caps(ui.ov_agenda, "VOLGENDE AFSPRAAK");
+    ui.ov_ag_title = label(ui.ov_agenda, &orb_22, COLOR_WHITE);
+    one_line(ui.ov_ag_title, 310);
+    lv_obj_set_pos(ui.ov_ag_title, 0, 26);
+    ui.ov_ag_line = label(ui.ov_agenda, &mono_14, COLOR_MAGENTA);
+    lv_obj_align(ui.ov_ag_line, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    ui.ov_ag_meet = pill(ui.ov_agenda, COLOR_GREEN, 0x00200F, "Meet", NULL);
+    lv_obj_align(ui.ov_ag_meet, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_hidden(ui.ov_agenda, true);
 }
 
 static void build_overview(void)
 {
     lv_obj_t *root = ui.views[VIEW_OVERVIEW] = view(0x000000);
 
-    lv_obj_t *clock = tile(root, PAD, 50, 215, 150);
+    lv_obj_t *clock = tile(root, PAD, CLOCK_Y, SCREEN_SIZE - 2 * PAD, CLOCK_H);
     lv_obj_set_style_pad_hor(clock, 16, 0);
-    lv_obj_set_style_pad_ver(clock, 14, 0);
-    caps(clock, "LOKALE TIJD");
-    ui.ov_clock = label(clock, &orb_45, COLOR_WHITE);
-    lv_obj_set_style_text_letter_space(ui.ov_clock, -1, 0);
-    lv_obj_align(ui.ov_clock, LV_ALIGN_LEFT_MID, 0, 2);
-    lv_obj_t *calm = row(clock, 8);
-    lv_obj_align(calm, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    ui.ov_tiny = view_face(calm, FACE_SIZE_TINY);
-    ui.ov_calm = label(calm, &raj_15, COLOR_SECONDARY);
+    lv_obj_set_style_pad_ver(clock, 12, 0);
+    ui.ov_date = label(clock, &mono_13, COLOR_SKY);
+    lv_obj_set_style_text_letter_space(ui.ov_date, 1, 0);
+    chroma_create(&ui.ov_clock, clock, &orb_58, COLOR_WHITE);
+    lv_obj_align(ui.ov_clock.box, LV_ALIGN_BOTTOM_LEFT, -CHROMA, 0);
+    ui.ov_wx_icon = label(clock, &wi_34, COLOR_MAGENTA);
+    lv_obj_align(ui.ov_wx_icon, LV_ALIGN_TOP_RIGHT, 0, -4);
+    ui.ov_wx_temp = label(clock, &orb_29, COLOR_WHITE);
+    lv_obj_align(ui.ov_wx_temp, LV_ALIGN_RIGHT_MID, 0, 10);
+    ui.ov_wx_line = label(clock, &mono_12, COLOR_LABEL);
+    lv_obj_set_style_text_letter_space(ui.ov_wx_line, 1, 0);
+    lv_obj_align(ui.ov_wx_line, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 
-    lv_obj_t *wx = tile(root, WX_X, WX_Y, WX_W, WX_H);
-    lv_obj_set_style_pad_hor(wx, 16, 0);
-    lv_obj_set_style_pad_ver(wx, 14, 0);
-    ui.ov_wx_label = caps(wx, "WEER");
-    one_line(ui.ov_wx_label, 183);
-    lv_obj_t *now = row(wx, 10);
-    lv_obj_align(now, LV_ALIGN_LEFT_MID, 0, -6); /* rain glyphs hang below the cloud: keep clear of the line below */
-    ui.ov_wx_icon = label(now, &wi_52, COLOR_SUN);
-    ui.ov_wx_temp = label(now, &orb_40, COLOR_WHITE);
-    ui.ov_wx_line = row(wx, 4);
-    lv_obj_align(ui.ov_wx_line, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    lv_obj_t *drop = label(ui.ov_wx_line, &wi_16, COLOR_BLUE);
-    lv_label_set_text(drop, GLYPH_RAINDROP);
-    ui.ov_wx_precip = label(ui.ov_wx_line, &raj_14, COLOR_SECONDARY);
-    lv_obj_set_style_margin_right(ui.ov_wx_precip, 6, 0);
-    lv_obj_t *wind = label(ui.ov_wx_line, &wi_16, COLOR_LABEL);
-    lv_label_set_text(wind, GLYPH_WIND);
-    ui.ov_wx_wind = label(ui.ov_wx_line, &raj_14, COLOR_SECONDARY);
-    lv_obj_set_style_margin_right(ui.ov_wx_wind, 6, 0);
-    ui.ov_wx_range = label(ui.ov_wx_line, &raj_14, COLOR_SECONDARY);
-
-    build_tile(root, &ui.ov_tiles[0], PAD, "CLAUDE CODE");
-    build_tile(root, &ui.ov_tiles[1], PAD + 150, "MIJN MR'S");
-    build_tile(root, &ui.ov_tiles[2], PAD + 300, "PIPELINES");
+    build_tile(root, &ui.ov_tiles[0], PAD, "CLAUDE");
+    build_tile(root, &ui.ov_tiles[1], PAD + 150, "MR'S");
+    build_tile(root, &ui.ov_tiles[2], PAD + 300, "PIPE");
+    build_agenda_tile(root);
 
     lv_obj_t *bliep = tile(root, PAD, BLIEP_Y, SCREEN_SIZE - 2 * PAD, BLIEP_H);
-    lv_obj_set_style_pad_top(bliep, 7, 0);
-    lv_obj_set_style_pad_left(bliep, 10, 0);
-    lv_obj_set_style_pad_right(bliep, 18, 0);
+    lv_obj_set_style_border_color(bliep, lv_color_hex(0x1F6F80), 0);
+    lv_obj_set_style_pad_all(bliep, 0, 0);
     ui.ov_face = view_face(bliep, FACE_SIZE_TILE);
-    lv_obj_t *text = column(bliep, 2);
-    lv_obj_align(text, LV_ALIGN_LEFT_MID, FACE_SIZE_TILE + 14, -4);
-    caps(text, "BLIEP");
-    ui.ov_title = label(text, &orb_22, COLOR_IDLE);
-    one_line(ui.ov_title, 290);
-    ui.ov_sub = label(text, &raj_16, COLOR_SECONDARY);
-    one_line(ui.ov_sub, 290);
+    lv_obj_align(face_obj(ui.ov_face), LV_ALIGN_LEFT_MID, 6, 0);
+    lv_obj_t *text = column(bliep, 5);
+    lv_obj_align(text, LV_ALIGN_LEFT_MID, FACE_SIZE_TILE + 16, 0);
+    lv_obj_t *name = label(text, &mono_12, COLOR_MAGENTA);
+    lv_obj_set_style_text_letter_space(name, 1, 0);
+    lv_label_set_text(name, "BLIEP.EXE // STATUS");
+    ui.ov_title = label(text, &orb_22, COLOR_WHITE);
+    one_line(ui.ov_title, 300);
+    lv_obj_t *segments = row(text, 3);
+    for (int i = 0; i < SEGMENTS; i++) {
+        ui.ov_segments[i] = filled(segments, COLOR_OFF, 0);
+        lv_obj_set_size(ui.ov_segments[i], 11, 6);
+    }
+    ui.ov_lit = -1;
+    ui.ov_sub = label(text, &mono_12, COLOR_LABEL);
+    one_line(ui.ov_sub, 300);
+
+    lv_obj_t *hazard = filled(root, COLOR_YELLOW, 0);
+    lv_obj_set_size(hazard, SCREEN_SIZE - 2 * PAD, HAZARD_H);
+    lv_obj_set_pos(hazard, PAD, HAZARD_Y);
+    lv_obj_add_event_cb(hazard, hazard_draw, LV_EVENT_DRAW_MAIN_END, NULL);
 }
 
+/* "2" -> "02", as in the design; other values ("5/5", "–") stay as they are */
 static void render_tile(tile_t *t, const frame_tile_t *data)
 {
-    set_text(t->value, data->value);
-    set_text(t->text, data->text);
-    set_bg(t->dot, data->dot);
+    char value[16];
+    bool single = data->value[0] >= '0' && data->value[0] <= '9' && data->value[1] == '\0';
+    snprintf(value, sizeof(value), single ? "0%s" : "%s", data->value);
+    chroma_set(&t->value, value);
+    set_upper(t->text, data->text);
+    set_color(t->label, data->dot);
+    set_bg(lv_obj_get_child(t->root, 0), data->dot);
 }
 
 static void render_weather(void)
 {
     const char *glyph = ui.frame.weather.valid ? weather_glyph(ui.frame.weather.icon) : NULL;
     set_text(ui.ov_wx_icon, glyph != NULL ? glyph : "");
-    set_text(ui.ov_wx_temp, ui.frame.weather.valid ? ui.frame.weather.temp : "–");
-    set_hidden(ui.ov_wx_line, !ui.frame.weather.valid);
-    set_text(ui.ov_wx_precip, ui.frame.weather.precip);
-    set_text(ui.ov_wx_wind, ui.frame.weather.wind);
-    set_text(ui.ov_wx_range, ui.frame.weather.range);
-    /* Rain during lunch replaces the tile label, in rain blue. */
+    char temp[16];
+    snprintf(temp, sizeof(temp), "%02d°C", atoi(ui.frame.weather.temp));
+    set_text(ui.ov_wx_temp, ui.frame.weather.valid ? temp : "--°C");
+    char line[64];
+    snprintf(line, sizeof(line), "REGEN %s · %s", ui.frame.weather.precip, ui.frame.weather.wind);
+    /* Rain during lunch replaces the weather line, in rain blue. */
     bool lunch = ui.frame.weather.lunch[0] != '\0';
-    set_text(ui.ov_wx_label, lunch ? ui.frame.weather.lunch : "// WEER");
-    set_color(ui.ov_wx_label, lunch ? COLOR_BLUE : COLOR_LABEL);
-    lv_obj_set_style_text_font(ui.ov_wx_label, lunch ? &rajb_14 : &rajb_13, 0);
+    set_upper(ui.ov_wx_line, lunch ? ui.frame.weather.lunch : ui.frame.weather.valid ? line : "");
+    set_color(ui.ov_wx_line, lunch ? COLOR_BLUE : COLOR_LABEL);
+}
+
+/* "LOCAL_TIME // DI 08.12" */
+static void render_date(void)
+{
+    static const char *const DAYS[] = {"ZO", "MA", "DI", "WO", "DO", "VR", "ZA"};
+    if (!time_known()) {
+        set_text(ui.ov_date, "LOCAL_TIME");
+        return;
+    }
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    char text[40];
+    snprintf(text, sizeof(text), "LOCAL_TIME // %s %02d.%02d", DAYS[tm.tm_wday], tm.tm_mday, tm.tm_mon + 1);
+    set_text(ui.ov_date, text);
+}
+
+/* Activity bar under Bliep's status: a light that sweeps through the segments while Bliep is busy. */
+static void segments_cb(void *obj, int32_t lit)
+{
+    if (lit == ui.ov_lit) {
+        return;
+    }
+    ui.ov_lit = lit;
+    for (int i = 0; i < SEGMENTS; i++) {
+        set_bg(ui.ov_segments[i], i < lit ? ui.frame.overview.color : COLOR_OFF);
+    }
+}
+
+static void render_segments(bool busy)
+{
+    bool running = lv_anim_get(ui.ov_segments[0], segments_cb) != NULL;
+    if (busy == running) {
+        return;
+    }
+    lv_anim_delete(ui.ov_segments[0], segments_cb);
+    ui.ov_lit = -1;
+    if (!busy) {
+        segments_cb(NULL, 0);
+        return;
+    }
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, ui.ov_segments[0]);
+    lv_anim_set_exec_cb(&anim, segments_cb);
+    lv_anim_set_values(&anim, 0, SEGMENTS);
+    lv_anim_set_duration(&anim, 1600);
+    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_set_repeat_delay(&anim, 300);
+    lv_anim_start(&anim);
+}
+
+static void render_agenda_tile(void)
+{
+    bool near = ui.frame.agenda.valid;
+    for (int i = 0; i < 3; i++) {
+        set_hidden(ui.ov_tiles[i].root, near);
+    }
+    set_hidden(ui.ov_agenda, !near);
+    if (!near) {
+        return;
+    }
+    char line[64];
+    snprintf(line, sizeof(line), "%s · %s", ui.frame.agenda.when, ui.frame.agenda.in);
+    set_upper(ui.ov_ag_title, ui.frame.agenda.title);
+    set_text(ui.ov_ag_line, line);
+    set_hidden(ui.ov_ag_meet, !ui.frame.agenda.meet);
 }
 
 static void render_overview(void)
 {
     char clock[8];
     format_clock(clock, sizeof(clock));
-    style_bar(PAD, COLOR_LABEL, COLOR_GREEN, ui.frame.head);
-    set_text(ui.ov_clock, clock);
-    face_id_t mood = face_id_from_name(ui.frame.overview.mood);
-    face_set(ui.ov_tiny, mood, ui.frame.overview.color);
-    set_text(ui.ov_calm, ui.frame.overview.calm);
+    style_bar(PAD, COLOR_SKY, COLOR_MAGENTA, "SYS://BLIEP.NET");
+    render_date();
+    chroma_set(&ui.ov_clock, clock);
     render_weather();
     render_tile(&ui.ov_tiles[0], &ui.frame.overview.claude);
     render_tile(&ui.ov_tiles[1], &ui.frame.overview.mrs);
     render_tile(&ui.ov_tiles[2], &ui.frame.overview.pipes);
+    render_agenda_tile();
+    face_id_t mood = face_id_from_name(ui.frame.overview.mood);
     face_set(ui.ov_face, mood, ui.frame.overview.color);
-    set_text(ui.ov_title, ui.frame.overview.title);
-    set_color(ui.ov_title, ui.frame.overview.color);
-    set_text(ui.ov_sub, ui.frame.overview.sub);
+    set_upper(ui.ov_title, ui.frame.overview.title);
+    set_upper(ui.ov_sub, ui.frame.overview.sub);
+    bool busy = mood == FACE_WORKING || mood == FACE_WAITING;
+    render_segments(busy);
+    if (!busy) {
+        segments_cb(NULL, 0);
+    }
 }
 
 /* --- sessions ------------------------------------------------------------------------ */
@@ -823,13 +1084,13 @@ static void build_agent_row(lv_obj_t *parent, agent_row_t *a)
     a->row = row(parent, 8);
     lv_obj_set_size(a->row, lv_pct(100), 20);
     a->dot = dot(a->row, 6);
-    a->name = label(a->row, &raj_16, COLOR_WHITE);
+    a->name = label(a->row, &mono_14, COLOR_WHITE);
     lv_obj_set_flex_grow(a->name, 1);
     lv_label_set_long_mode(a->name, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_height(a->name, lv_font_get_line_height(&raj_16));
-    a->chip = label(a->row, &rajb_14, COLOR_BLUE);
+    lv_obj_set_height(a->name, lv_font_get_line_height(&mono_14));
+    a->chip = label(a->row, &mono_12, COLOR_BLUE);
     lv_obj_set_style_border_width(a->chip, 1, 0);
-    lv_obj_set_style_radius(a->chip, 6, 0);
+    lv_obj_set_style_radius(a->chip, 0, 0);
     lv_obj_set_style_pad_hor(a->chip, 6, 0);
     a->tokens = label(a->row, &orb_13, COLOR_WHITE);
     lv_obj_set_width(a->tokens, 52);
@@ -852,26 +1113,26 @@ static void build_sessions(void)
         lv_obj_t *head = row(c->card, 8);
         lv_obj_set_size(head, lv_pct(100), 24);
         c->client = label(head, &orb_17, COLOR_WHITE);
-        c->title = label(head, &raj_16, COLOR_LABEL);
+        c->title = label(head, &mono_14, COLOR_LABEL);
         lv_obj_set_flex_grow(c->title, 1);
         lv_label_set_long_mode(c->title, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_height(c->title, lv_font_get_line_height(&raj_16));
-        c->badge = label(head, &rajb_13, 0x000000);
+        lv_obj_set_height(c->title, lv_font_get_line_height(&mono_14));
+        c->badge = label(head, &mono_11, 0x000000);
         lv_obj_set_style_text_letter_space(c->badge, 1, 0);
         lv_obj_set_style_bg_opa(c->badge, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(c->badge, 6, 0);
+        lv_obj_set_style_radius(c->badge, 0, 0);
         lv_obj_set_style_pad_hor(c->badge, 7, 0);
         lv_obj_set_style_pad_ver(c->badge, 3, 0);
         for (int j = 0; j < FRAME_AGENTS; j++) {
             build_agent_row(c->card, &c->agents[j]);
         }
     }
-    ui.ss_empty = label(root, &raj_19, COLOR_LABEL);
+    ui.ss_empty = label(root, &mono_16, COLOR_LABEL);
     lv_label_set_text(ui.ss_empty, "Geen lopende sessies");
     lv_obj_align(ui.ss_empty, LV_ALIGN_CENTER, 0, 0);
-    ui.ss_foot_left = label(root, &rajb_15, COLOR_LABEL);
+    ui.ss_foot_left = label(root, &mono_13, COLOR_LABEL);
     lv_obj_align(ui.ss_foot_left, LV_ALIGN_BOTTOM_LEFT, PAD, -PAD);
-    ui.ss_foot_right = label(root, &rajb_15, COLOR_LABEL);
+    ui.ss_foot_right = label(root, &mono_13, COLOR_LABEL);
     lv_obj_align(ui.ss_foot_right, LV_ALIGN_BOTTOM_RIGHT, -PAD, -PAD);
 }
 
@@ -892,7 +1153,7 @@ static void render_agent(agent_row_t *a, const frame_agent_t *data, uint32_t sta
 
 static void render_sessions(void)
 {
-    style_bar(PAD, COLOR_LABEL, COLOR_GREEN, ui.frame.sessions.head);
+    style_bar(PAD, COLOR_SKY, COLOR_MAGENTA, ui.frame.sessions.head);
     int count = ui.frame.sessions.count;
     for (int i = 0; i < FRAME_SESSIONS; i++) {
         session_card_t *c = &ui.ss_cards[i];
@@ -901,7 +1162,7 @@ static void render_sessions(void)
             continue;
         }
         const frame_session_t *s = &ui.frame.sessions.items[i];
-        set_text(c->client, s->client);
+        set_upper(c->client, s->client);
         set_text(c->title, s->title);
         set_text(c->badge, s->badge);
         set_bg(c->badge, s->badge_color);
@@ -934,20 +1195,20 @@ static void build_list(view_t index)
         lv_obj_t *head = row(c->card, 8);
         lv_obj_set_size(head, lv_pct(100), 24);
         c->big = label(head, &orb_17, COLOR_WHITE);
-        c->tag = label(head, &raj_16, COLOR_LABEL);
+        c->tag = label(head, &mono_14, COLOR_LABEL);
         lv_obj_set_flex_grow(c->tag, 1);
-        c->badge = label(head, &rajb_13, 0x000000);
+        c->badge = label(head, &mono_11, 0x000000);
         lv_obj_set_style_text_letter_space(c->badge, 1, 0);
         lv_obj_set_style_bg_opa(c->badge, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(c->badge, 6, 0);
+        lv_obj_set_style_radius(c->badge, 0, 0);
         lv_obj_set_style_pad_hor(c->badge, 7, 0);
         lv_obj_set_style_pad_ver(c->badge, 3, 0);
-        c->line = label(c->card, &raj_16, COLOR_SECONDARY);
+        c->line = label(c->card, &mono_14, COLOR_SECONDARY);
         one_line(c->line, SCREEN_SIZE - 2 * PAD - 28);
     }
-    ui.ls_empty = label(root, &raj_19, COLOR_LABEL);
+    ui.ls_empty = label(root, &mono_16, COLOR_LABEL);
     lv_obj_align(ui.ls_empty, LV_ALIGN_CENTER, 0, 0);
-    ui.ls_foot = label(root, &rajb_15, COLOR_LABEL);
+    ui.ls_foot = label(root, &mono_13, COLOR_LABEL);
     lv_obj_align(ui.ls_foot, LV_ALIGN_BOTTOM_LEFT, PAD, -PAD);
 }
 
@@ -963,7 +1224,7 @@ static void build_pipes(void)
 
 static void render_list(const frame_list_t *list, const char *empty)
 {
-    style_bar(PAD, COLOR_LABEL, COLOR_GREEN, list->head);
+    style_bar(PAD, COLOR_SKY, COLOR_MAGENTA, list->head);
     for (int i = 0; i < FRAME_LIST; i++) {
         list_card_t *c = &ui.ls_cards[i];
         set_hidden(c->card, i >= list->count);
@@ -971,7 +1232,7 @@ static void render_list(const frame_list_t *list, const char *empty)
             continue;
         }
         const frame_row_t *r = &list->rows[i];
-        set_text(c->big, r->big);
+        set_upper(c->big, r->big);
         set_text(c->tag, r->tag);
         set_text(c->badge, r->badge);
         set_bg(c->badge, r->badge_color);
@@ -988,10 +1249,10 @@ static void build_hour(lv_obj_t *parent, hour_col_t *h)
 {
     h->col = column(parent, 0);
     lv_obj_set_flex_align(h->col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    h->time = label(h->col, &rajb_15, COLOR_LABEL);
+    h->time = label(h->col, &mono_13, COLOR_LABEL);
     h->icon = label(h->col, &wi_34, COLOR_SECONDARY);
     h->temp = label(h->col, &orb_19, COLOR_WHITE);
-    h->chance = label(h->col, &rajb_14, COLOR_BLUE);
+    h->chance = label(h->col, &mono_12, COLOR_BLUE);
 }
 
 static void build_weather(void)
@@ -1006,11 +1267,11 @@ static void build_weather(void)
     ui.wx_temp = label(big, &orb_45, COLOR_WHITE);
     lv_obj_t *text = column(now, 4);
     lv_obj_align(text, LV_ALIGN_LEFT_MID, 196, 0);
-    ui.wx_text = label(text, &raj_19, COLOR_WHITE);
+    ui.wx_text = label(text, &mono_16, COLOR_WHITE);
     one_line(ui.wx_text, 206);
-    ui.wx_range = label(text, &raj_16, COLOR_SECONDARY);
+    ui.wx_range = label(text, &mono_14, COLOR_SECONDARY);
     one_line(ui.wx_range, 206);
-    ui.wx_sun = label(text, &raj_16, COLOR_LABEL);
+    ui.wx_sun = label(text, &mono_14, COLOR_LABEL);
     one_line(ui.wx_sun, 206);
 
     lv_obj_t *hours = tile(root, PAD, 178, SCREEN_SIZE - 2 * PAD, 152);
@@ -1029,7 +1290,7 @@ static void build_weather(void)
     lv_obj_set_style_pad_hor(rain, 18, 0);
     lv_obj_set_style_pad_ver(rain, 12, 0);
     caps(rain, "NEERSLAG 2 UUR");
-    ui.wx_note = label(rain, &rajb_15, COLOR_BLUE);
+    ui.wx_note = label(rain, &mono_13, COLOR_BLUE);
     lv_obj_align(ui.wx_note, LV_ALIGN_TOP_RIGHT, 0, -2);
     int gap = (SCREEN_SIZE - 2 * PAD - 36 - FRAME_RAIN * RAIN_BAR_W) / (FRAME_RAIN - 1);
     for (int i = 0; i < FRAME_RAIN; i++) {
@@ -1040,7 +1301,7 @@ static void build_weather(void)
     static const char *const MARKS[] = {"nu", "+1 u", "+2 u"};
     static const lv_align_t ALIGNS[] = {LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_BOTTOM_MID, LV_ALIGN_BOTTOM_RIGHT};
     for (int i = 0; i < 3; i++) {
-        lv_obj_t *mark = label(rain, &raj_14, COLOR_LABEL);
+        lv_obj_t *mark = label(rain, &mono_12, COLOR_LABEL);
         lv_label_set_text(mark, MARKS[i]);
         lv_obj_align(mark, ALIGNS[i], 0, 0);
     }
@@ -1058,7 +1319,7 @@ static void render_hour(hour_col_t *h, const frame_hour_t *data)
 static void render_weather_detail(void)
 {
     const frame_weather_t *wx = &ui.frame.weather;
-    style_bar(PAD, COLOR_LABEL, COLOR_GREEN, "WEER");
+    style_bar(PAD, COLOR_SKY, COLOR_MAGENTA, "WEER");
     const char *glyph = wx->valid ? weather_glyph(wx->icon) : NULL;
     set_text(ui.wx_icon, glyph != NULL ? glyph : "");
     set_text(ui.wx_temp, wx->valid ? wx->temp : "–");
@@ -1092,7 +1353,7 @@ static void build_usage_bar(lv_obj_t *root, usage_bar_t *b, int y, const char *n
     lv_obj_set_style_pad_hor(card, 16, 0);
     lv_obj_set_style_pad_top(card, 12, 0);
     b->label = caps(card, name);
-    b->reset = label(card, &rajb_15, COLOR_SECONDARY);
+    b->reset = label(card, &mono_13, COLOR_SECONDARY);
     lv_obj_align(b->reset, LV_ALIGN_TOP_RIGHT, 0, -2);
     b->pct = label(card, &orb_42, COLOR_WHITE);
     lv_obj_set_pos(b->pct, 0, 24);
@@ -1117,7 +1378,7 @@ static void build_usage(void)
     lv_obj_set_flex_align(ui.us_box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(ui.us_box, 16, 0);
     ui.us_face = view_face(ui.us_box, FACE_SIZE_USAGE);
-    ui.us_msg = label(ui.us_box, &rajb_18, COLOR_SECONDARY);
+    ui.us_msg = label(ui.us_box, &mono_16, COLOR_SECONDARY);
     lv_obj_set_flex_grow(ui.us_msg, 1);
     lv_label_set_long_mode(ui.us_msg, LV_LABEL_LONG_MODE_WRAP);
 }
@@ -1137,7 +1398,7 @@ static void render_bar(usage_bar_t *b, const frame_bar_t *data)
 
 static void render_usage(void)
 {
-    style_bar(PAD, COLOR_LABEL, COLOR_GREEN, "CLAUDE USAGE");
+    style_bar(PAD, COLOR_SKY, COLOR_MAGENTA, "CLAUDE USAGE");
     render_bar(&ui.us_bars[0], &ui.frame.usage.five);
     render_bar(&ui.us_bars[1], &ui.frame.usage.week);
     bool sweat = strcmp(ui.frame.usage.mood, "sweat") == 0;
@@ -1211,6 +1472,11 @@ static void start_confetti(bool run)
     }
 }
 
+static void cursor_cb(void *obj, int32_t value)
+{
+    lv_obj_set_style_text_opa((lv_obj_t *)obj, value > 50 ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+}
+
 static void build_alert(void)
 {
     lv_obj_t *root = ui.views[VIEW_ALERT] = view(COLOR_RED);
@@ -1218,63 +1484,63 @@ static void build_alert(void)
     build_confetti(root);
 
     /* Face + tag/title/time, then the cards: one column so long titles push the cards down. */
-    lv_obj_t *content = column(root, 10);
-    lv_obj_set_pos(content, PAD_WIDE, PAD_WIDE + BAR_H + 8);
-    lv_obj_t *top = row(content, 12);
+    lv_obj_t *content = column(root, 12);
+    lv_obj_set_pos(content, PAD_WIDE, PAD_WIDE + BAR_H + 10);
+    lv_obj_t *top = row(content, 10);
     ui.al_face = view_face(top, FACE_SIZE_ALERT);
     lv_obj_t *head = column(top, 6);
-    ui.al_tag = label(head, &rajb_14, COLOR_RED);
+    ui.al_tag = label(head, &mono_12, COLOR_RED);
     lv_obj_set_style_text_letter_space(ui.al_tag, 1, 0);
     lv_obj_set_style_bg_opa(ui.al_tag, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(ui.al_tag, 8, 0);
-    lv_obj_set_style_pad_hor(ui.al_tag, 9, 0);
-    lv_obj_set_style_pad_ver(ui.al_tag, 5, 0);
-    ui.al_title = label(head, &orb_29, 0x000000);
-    lv_obj_set_style_text_line_space(ui.al_title, -4, 0);
-    ui.al_ago = label(head, &rajb_16, 0x000000);
-    lv_obj_set_style_text_opa(ui.al_ago, 191, 0); /* .75 */
+    lv_obj_set_style_pad_hor(ui.al_tag, 6, 0);
+    lv_obj_set_style_pad_ver(ui.al_tag, 3, 0);
+    chroma_create(&ui.al_chroma, head, &orb_29, 0x000000);
+    lv_obj_set_style_text_line_space(ui.al_chroma.red, -4, 0);
+    lv_obj_set_style_text_line_space(ui.al_chroma.cyan, -4, 0);
+    lv_obj_set_style_text_line_space(ui.al_chroma.main, -4, 0);
+    ui.al_ago = label(head, &mono_13, 0x000000);
 
     lv_obj_t *cards = column(content, 8);
     for (int i = 0; i < FRAME_CARDS; i++) {
         alert_card_t *c = &ui.al_cards[i];
-        c->card = filled(cards, 0x000000, 14);
-        lv_obj_set_style_bg_opa(c->card, CARD_OPA, 0);
-        lv_obj_set_size(c->card, SCREEN_SIZE - 2 * PAD_WIDE, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_hor(c->card, 16, 0);
-        lv_obj_set_style_pad_ver(c->card, 9, 0);
-        lv_obj_set_flex_flow(c->card, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(c->card, 2, 0);
-        c->big = label(c->card, &orb_24, 0x000000);
-        one_line(c->big, SCREEN_SIZE - 2 * PAD_WIDE - 32);
-        c->small = label(c->card, &rajb_18, 0x000000);
-        one_line(c->small, SCREEN_SIZE - 2 * PAD_WIDE - 32);
-        lv_obj_set_style_text_opa(c->small, 204, 0); /* .8 */
+        c->card = filled(cards, 0x000000, 0);
+        lv_obj_set_size(c->card, SCREEN_SIZE - 2 * PAD_WIDE - 8, 46);
+        lv_obj_set_style_pad_hor(c->card, 14, 0);
+        lv_obj_add_event_cb(c->card, card_cut_draw, LV_EVENT_DRAW_POST, NULL);
+        c->big = label(c->card, &orb_22, COLOR_YELLOW);
+        one_line(c->big, 260);
+        lv_obj_align(c->big, LV_ALIGN_LEFT_MID, 0, 0);
+        c->small = label(c->card, &mono_13, COLOR_SKY);
+        lv_obj_set_style_text_align(c->small, LV_TEXT_ALIGN_RIGHT, 0);
+        one_line(c->small, 136);
+        lv_obj_align(c->small, LV_ALIGN_RIGHT_MID, 0, 0);
     }
 
-    ui.al_foot_left = label(root, &rajb_15, 0x000000);
-    lv_obj_align(ui.al_foot_left, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -(PAD_WIDE + 11));
-    ui.al_foot_right = label(root, &rajb_15, 0x000000);
-    lv_obj_set_style_text_opa(ui.al_foot_right, 191, 0);
-    lv_obj_align(ui.al_foot_right, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -(PAD_WIDE + 11));
-    ui.al_track = filled(root, 0x000000, 3);
-    lv_obj_set_style_bg_opa(ui.al_track, CARD_OPA, 0);
-    lv_obj_set_size(ui.al_track, SCREEN_SIZE - 2 * PAD_WIDE, 5);
-    lv_obj_align(ui.al_track, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -PAD_WIDE);
-    ui.al_fill = filled(ui.al_track, 0x000000, 3);
-    lv_obj_set_style_bg_opa(ui.al_fill, LV_OPA_COVER, 0);
-    lv_obj_set_height(ui.al_fill, 5);
-}
+    lv_obj_t *side = filled(root, COLOR_MAGENTA, 0);
+    lv_obj_set_size(side, 5, 100);
+    lv_obj_set_pos(side, SCREEN_SIZE - 9, 110);
 
-static void render_progress(void)
-{
-    int width = SCREEN_SIZE - 2 * PAD_WIDE;
-    int fill = width;
-    if (ui.frame.alert.duration > 0 && time_known()) {
-        int64_t left = ui.frame.alert.at + ui.frame.alert.duration - (int64_t)time(NULL);
-        left = left < 0 ? 0 : left > ui.frame.alert.duration ? ui.frame.alert.duration : left;
-        fill = (int)(left * width / ui.frame.alert.duration);
-    }
-    lv_obj_set_width(ui.al_fill, fill < 5 ? 5 : fill);
+    lv_obj_t *foot = row(root, 0);
+    lv_obj_align(foot, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -(PAD_WIDE + 6));
+    ui.al_foot_left = label(foot, &mono_13, 0x000000);
+    lv_obj_set_style_text_letter_space(ui.al_foot_left, 1, 0);
+    ui.al_cursor = label(foot, &mono_13, 0x000000);
+    lv_label_set_text(ui.al_cursor, "_");
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, ui.al_cursor);
+    lv_anim_set_exec_cb(&anim, cursor_cb);
+    lv_anim_set_values(&anim, 0, 100);
+    lv_anim_set_duration(&anim, 1000);
+    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&anim);
+    lv_obj_t *barcode = label(root, &mono_13, 0x000000);
+    lv_obj_set_size(barcode, 92, 28);
+    lv_obj_align(barcode, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
+    lv_obj_add_event_cb(barcode, barcode_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    ui.al_barcode = barcode;
+    ui.al_button = pill(root, 0x000000, COLOR_WHITE, "", &ui.al_button_text);
+    lv_obj_align(ui.al_button, LV_ALIGN_BOTTOM_MID, 0, -(PAD_WIDE + 44));
 }
 
 static void render_alert(void)
@@ -1284,16 +1550,16 @@ static void render_alert(void)
     char clock[8];
     char head[24];
     format_clock(clock, sizeof(clock));
-    snprintf(head, sizeof(head), "MELDING · %s", clock);
+    snprintf(head, sizeof(head), "// ALERT %s", clock);
     style_bar(PAD_WIDE, ink, ink, head);
     set_bg(ui.views[VIEW_ALERT], bg);
     face_set(ui.al_face, face_id_from_name(ui.frame.alert.mood), ink);
-    set_text(ui.al_tag, ui.frame.alert.tag);
+    set_upper(ui.al_tag, ui.frame.alert.tag);
     set_color(ui.al_tag, bg);
     set_bg(ui.al_tag, ink);
-    set_text(ui.al_title, ui.frame.alert.title);
-    set_color(ui.al_title, ink);
-    set_text(ui.al_ago, ui.frame.alert.ago);
+    chroma_set(&ui.al_chroma, ui.frame.alert.title);
+    set_color(ui.al_chroma.main, ink);
+    set_upper(ui.al_ago, ui.frame.alert.ago);
     set_color(ui.al_ago, ink);
     for (int i = 0; i < FRAME_CARDS; i++) {
         alert_card_t *c = &ui.al_cards[i];
@@ -1301,18 +1567,21 @@ static void render_alert(void)
         if (i >= ui.frame.alert.card_count) {
             continue;
         }
-        set_text(c->big, ui.frame.alert.cards[i].big);
-        set_color(c->big, ink);
+        set_upper(c->big, ui.frame.alert.cards[i].big);
+        set_color(c->big, bg);
+        set_bg(c->card, ink);
         set_text(c->small, ui.frame.alert.cards[i].small);
-        set_color(c->small, ink);
-        set_hidden(c->small, ui.frame.alert.cards[i].small[0] == '\0');
     }
-    set_text(ui.al_foot_left, ui.frame.alert.foot_left);
+    char foot[64];
+    snprintf(foot, sizeof(foot), "> %s", ui.frame.alert.foot_left);
+    set_upper(ui.al_foot_left, foot);
     set_color(ui.al_foot_left, ink);
-    set_text(ui.al_foot_right, ui.frame.alert.foot_right);
-    set_color(ui.al_foot_right, ink);
-    set_bg(ui.al_fill, ink);
-    render_progress();
+    set_color(ui.al_cursor, ink);
+    set_color(ui.al_barcode, ink);
+    set_hidden(ui.al_button, ui.frame.alert.button[0] == '\0');
+    set_upper(ui.al_button_text, ui.frame.alert.button);
+    set_color(ui.al_button_text, bg);
+    set_bg(ui.al_button, ink);
 
     bool tape = strcmp(ui.frame.alert.effect, "tape") == 0;
     for (int i = 0; i < TAPE_STRIPES; i++) {
@@ -1333,27 +1602,63 @@ static void render_alert(void)
 
 /* --- rest, bored, night ---------------------------------------------------------------- */
 
+static void ring_cb(void *obj, int32_t value);
+static void brackets_draw(lv_event_t *event);
+
 static void build_rest(void)
 {
     lv_obj_t *root = ui.views[VIEW_REST] = view(0x000000);
-    ui.rs_clock = label(root, &orb_96, COLOR_IDLE);
-    lv_obj_set_style_text_letter_space(ui.rs_clock, -2, 0);
-    lv_obj_set_pos(ui.rs_clock, PAD_WIDE - 4, 70);
-    ui.rs_date = label(root, &raj_22, COLOR_LABEL);
-    lv_obj_set_pos(ui.rs_date, PAD_WIDE, 192);
-    lv_obj_t *wx = row(root, 8);
-    lv_obj_set_pos(wx, PAD_WIDE, 228);
-    ui.rs_wx_icon = label(wx, &wi_34, COLOR_REST_SUN);
-    ui.rs_wx_temp = label(wx, &orb_19, COLOR_SECONDARY);
-    ui.rs_wx_text = label(wx, &raj_19, COLOR_LABEL);
+    /* HUD frame with corner brackets around the clock; its border opacity breathes */
+    ui.rs_frame = box(root);
+    lv_obj_set_size(ui.rs_frame, SCREEN_SIZE - 2 * PAD_WIDE, 178);
+    lv_obj_set_pos(ui.rs_frame, PAD_WIDE, 58);
+    lv_obj_set_style_border_color(ui.rs_frame, lv_color_hex(COLOR_SKY), 0);
+    lv_obj_add_event_cb(ui.rs_frame, brackets_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, ui.rs_frame);
+    lv_anim_set_exec_cb(&anim, ring_cb);
+    lv_anim_set_values(&anim, 60, 200);
+    lv_anim_set_duration(&anim, 2400);
+    lv_anim_set_reverse_duration(&anim, 2400);
+    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&anim);
+    lv_obj_t *mode = label(ui.rs_frame, &mono_12, COLOR_MAGENTA);
+    lv_obj_set_style_text_letter_space(mode, 2, 0);
+    lv_label_set_text(mode, "STANDBY_MODE // IDLE");
+    lv_obj_align(mode, LV_ALIGN_TOP_MID, 0, 14);
+    chroma_create(&ui.rs_clock, ui.rs_frame, &orb_96, COLOR_IDLE);
+    lv_obj_align(ui.rs_clock.box, LV_ALIGN_CENTER, 0, 0);
+    ui.rs_date = label(ui.rs_frame, &mono_16, COLOR_SECONDARY);
+    lv_obj_set_style_text_letter_space(ui.rs_date, 2, 0);
+    lv_obj_align(ui.rs_date, LV_ALIGN_BOTTOM_MID, 0, -14);
 
-    lv_obj_t *left = column(root, 4);
-    lv_obj_align(left, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -(PAD_WIDE + 12));
-    ui.rs_since = label(left, &rajb_15, COLOR_DIM);
-    lv_obj_set_style_text_letter_space(ui.rs_since, 1, 0);
-    lv_obj_t *quiet = label(left, &raj_15, COLOR_DIM);
-    lv_label_set_text(quiet, "geen actieve sessies of meldingen");
-    ui.rs_act = label(left, &raj_15, COLOR_LABEL);
+    lv_obj_t *wx = row(root, 10);
+    lv_obj_set_pos(wx, PAD_WIDE, 254);
+    ui.rs_wx_icon = label(wx, &wi_34, COLOR_MAGENTA);
+    ui.rs_wx_temp = label(wx, &orb_19, COLOR_WHITE);
+    ui.rs_wx_text = label(wx, &mono_14, COLOR_LABEL);
+    lv_obj_set_style_text_letter_space(ui.rs_wx_text, 1, 0);
+
+    lv_obj_t *term = column(root, 5);
+    lv_obj_align(term, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -(PAD_WIDE + 6));
+    ui.rs_since = label(term, &mono_13, COLOR_LABEL);
+    lv_obj_t *quiet = label(term, &mono_13, COLOR_DIM);
+    lv_label_set_text(quiet, "> GEEN SESSIES OF MELDINGEN");
+    lv_obj_t *act = row(term, 0);
+    ui.rs_act = label(act, &mono_13, COLOR_SKY);
+    ui.rs_cursor = label(act, &mono_13, COLOR_SKY);
+    lv_label_set_text(ui.rs_cursor, "_");
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, ui.rs_cursor);
+    lv_anim_set_exec_cb(&anim, cursor_cb);
+    lv_anim_set_values(&anim, 0, 100);
+    lv_anim_set_duration(&anim, 1000);
+    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&anim);
+    for (int i = 0; i < 3; i++) {
+        lv_obj_set_style_text_letter_space(lv_obj_get_child(term, i), 1, 0);
+    }
     ui.rs_face = view_face(root, FACE_SIZE_REST);
     lv_obj_align(face_obj(ui.rs_face), LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE + 6, -PAD_WIDE + 6);
 }
@@ -1366,9 +1671,9 @@ static void build_bored(void)
     lv_obj_align(ui.bd_clock, LV_ALIGN_TOP_MID, 0, 160);
     ui.bd_face = view_face(root, FACE_SIZE_BORED);
     lv_obj_align(face_obj(ui.bd_face), LV_ALIGN_CENTER, 0, 4);
-    ui.bd_act = label(root, &raj_15, COLOR_LABEL);
+    ui.bd_act = label(root, &mono_13, COLOR_LABEL);
     lv_obj_align(ui.bd_act, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -PAD_WIDE);
-    lv_obj_t *hint = label(root, &raj_15, COLOR_DIM);
+    lv_obj_t *hint = label(root, &mono_13, COLOR_DIM);
     lv_label_set_text(hint, "tik om wakker te maken");
     lv_obj_align(hint, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
 }
@@ -1376,6 +1681,7 @@ static void build_bored(void)
 static void build_night(void)
 {
     lv_obj_t *root = ui.views[VIEW_NIGHT] = view(0x000000);
+    lv_obj_remove_event_cb(root, grid_draw); /* pitch black at night: AMOLED pixels off */
     ui.nt_face = view_face(root, FACE_SIZE_REST);
     lv_obj_center(face_obj(ui.nt_face));
 }
@@ -1384,17 +1690,19 @@ static void render_rest(void)
 {
     char clock[8];
     char since[32];
+    char act[40];
     format_clock(clock, sizeof(clock));
-    style_bar(PAD_WIDE, COLOR_DIM, COLOR_DIM, "RUSTSCHERM");
-    set_text(ui.rs_clock, clock);
-    set_text(ui.rs_date, ui.frame.rest.date);
+    style_bar(PAD_WIDE, COLOR_DIM, COLOR_DIM, "SYS://STANDBY");
+    chroma_set(&ui.rs_clock, clock);
+    set_upper(ui.rs_date, ui.frame.rest.date);
     const char *glyph = ui.frame.weather.valid ? weather_glyph(ui.frame.weather.icon) : NULL;
     set_text(ui.rs_wx_icon, glyph != NULL ? glyph : "");
     set_text(ui.rs_wx_temp, ui.frame.weather.valid ? ui.frame.weather.temp : "");
-    set_text(ui.rs_wx_text, ui.frame.rest.weather);
-    snprintf(since, sizeof(since), "STIL SINDS %s", ui.frame.rest.since);
+    set_upper(ui.rs_wx_text, ui.frame.rest.weather);
+    snprintf(since, sizeof(since), "> IDLE SINDS %s", ui.frame.rest.since);
     set_text(ui.rs_since, since);
-    set_text(ui.rs_act, ui.act >= 0 ? ACTS[ui.act].name : "");
+    snprintf(act, sizeof(act), "> %s", ui.act >= 0 ? ACTS[ui.act].name : "STANDBY");
+    set_upper(ui.rs_act, act);
     if (ui.act < 0) {
         face_set(ui.rs_face, FACE_IDLE, COLOR_REST_FACE);
     }
@@ -1431,41 +1739,97 @@ typedef enum {
 #define CONNECT_HOLD_MS 1400
 #define CELEBRATE_MS 2500
 
+#define RUNE_GHOST 3   /* px the magenta and cyan runes sit beside the main one */
+#define BRACKET_LEN 26 /* corner brackets around the connection tile */
+
 static void ring_cb(void *obj, int32_t value)
 {
     lv_obj_set_style_border_opa((lv_obj_t *)obj, (lv_opa_t)value, 0);
 }
 
+/* Four L-shaped corner brackets in the object's border colour and opacity */
+static void brackets_draw(lv_event_t *event)
+{
+    lv_obj_t *obj = lv_event_get_target_obj(event);
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_color = lv_obj_get_style_border_color(obj, 0);
+    dsc.bg_opa = lv_obj_get_style_border_opa(obj, 0);
+    const int t = 3;
+    const lv_area_t parts[] = {
+        {a.x1, a.y1, a.x1 + BRACKET_LEN, a.y1 + t - 1}, {a.x1, a.y1, a.x1 + t - 1, a.y1 + BRACKET_LEN},
+        {a.x2 - BRACKET_LEN, a.y1, a.x2, a.y1 + t - 1}, {a.x2 - t + 1, a.y1, a.x2, a.y1 + BRACKET_LEN},
+        {a.x1, a.y2 - t + 1, a.x1 + BRACKET_LEN, a.y2}, {a.x1, a.y2 - BRACKET_LEN, a.x1 + t - 1, a.y2},
+        {a.x2 - BRACKET_LEN, a.y2 - t + 1, a.x2, a.y2}, {a.x2 - t + 1, a.y2 - BRACKET_LEN, a.x2, a.y2},
+    };
+    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+        lv_draw_rect(layer, &dsc, &parts[i]);
+    }
+}
+
 /* --- firmware update ------------------------------------------------------------------- */
 
-#define UPDATE_TRACK_W 360
 #define UPDATE_FAILED_MS 5000
-
-#define UPDATE_TRACK_Y 60
 #define UPDATE_HAPPY_PCT 90
 
+/* Bliep big in the middle, the segmented progress bar under him, the percentage under that. */
 static void build_update(void)
 {
     lv_obj_t *root = ui.views[VIEW_UPDATE] = view(0x000000);
-    ui.up_title = label(root, &orb_24, COLOR_WHITE);
-    lv_obj_align(ui.up_title, LV_ALIGN_CENTER, 0, -130);
-    ui.up_pct = label(root, &orb_42, COLOR_BLUE);
-    lv_obj_align(ui.up_pct, LV_ALIGN_CENTER, 0, -75);
-    lv_obj_t *track = filled(root, COLOR_BORDER, 10);
-    lv_obj_set_size(track, UPDATE_TRACK_W, 20);
-    lv_obj_align(track, LV_ALIGN_CENTER, 0, UPDATE_TRACK_Y);
-    ui.up_fill = filled(track, COLOR_BLUE, 10);
-    lv_obj_set_height(ui.up_fill, 20);
-    /* Bliep rides along the bar: where he stands is how far the update is. */
-    ui.up_face = view_face(root, FACE_SIZE_USAGE);
-    ui.up_note = label(root, &rajb_18, COLOR_SECONDARY);
-    lv_obj_align(ui.up_note, LV_ALIGN_CENTER, 0, 120);
+    lv_obj_t *head = label(root, &mono_13, COLOR_MAGENTA);
+    lv_obj_set_style_text_letter_space(head, 2, 0);
+    lv_label_set_text(head, "// FIRMWARE_UPDATE");
+    lv_obj_set_pos(head, PAD, PAD);
+    ui.up_title = label(root, &orb_17, COLOR_WHITE);
+    lv_obj_align(ui.up_title, LV_ALIGN_TOP_RIGHT, -PAD, PAD - 2);
+    ui.up_face = view_face(root, FACE_SIZE_BORED);
+    lv_obj_align(face_obj(ui.up_face), LV_ALIGN_TOP_MID, 0, 52);
+    lv_obj_t *bar = row(root, 4);
+    lv_obj_align(bar, LV_ALIGN_TOP_MID, 0, 330);
+    for (int i = 0; i < UPDATE_SEGMENTS; i++) {
+        ui.up_segments[i] = filled(bar, COLOR_OFF, 0);
+        lv_obj_set_size(ui.up_segments[i], 14, 14);
+    }
+    chroma_create(&ui.up_pct, root, &orb_42, COLOR_WHITE);
+    lv_obj_align(ui.up_pct.box, LV_ALIGN_TOP_MID, 0, 356);
+    lv_obj_t *foot = row(root, 0);
+    lv_obj_align(foot, LV_ALIGN_TOP_LEFT, PAD, 420);
+    ui.up_note = label(foot, &mono_13, COLOR_SKY);
+    lv_obj_set_style_text_letter_space(ui.up_note, 1, 0);
+    lv_obj_t *cursor = label(foot, &mono_13, COLOR_SKY);
+    lv_label_set_text(cursor, "_");
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, cursor);
+    lv_anim_set_exec_cb(&anim, cursor_cb);
+    lv_anim_set_values(&anim, 0, 100);
+    lv_anim_set_duration(&anim, 1000);
+    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&anim);
+    lv_obj_t *hazard = filled(root, COLOR_YELLOW, 0);
+    lv_obj_set_size(hazard, SCREEN_SIZE - 2 * PAD, 10);
+    lv_obj_set_pos(hazard, PAD, SCREEN_SIZE - PAD - 10);
+    lv_obj_add_event_cb(hazard, hazard_draw, LV_EVENT_DRAW_MAIN_END, NULL);
 }
 
-static void render_update_face(int pct)
+static void render_update(void)
 {
-    face_id_t mood = pct >= UPDATE_HAPPY_PCT ? FACE_HAPPY : FACE_WORKING;
-    uint32_t color = COLOR_BLUE;
+    static const char *const TITLES[] = {
+        [UI_UPDATE_RUNNING] = "BIJWERKEN",
+        [UI_UPDATE_DONE] = "KLAAR",
+        [UI_UPDATE_FAILED] = "MISLUKT",
+    };
+    static const char *const NOTES[] = {
+        [UI_UPDATE_RUNNING] = "> LAAT DE COMPUTER AAN EN DICHTBIJ",
+        [UI_UPDATE_DONE] = "> BLIEP START OPNIEUW",
+        [UI_UPDATE_FAILED] = "> DE HUIDIGE VERSIE BLIJFT DRAAIEN",
+    };
+    int value = ui.update_pct < 0 ? 0 : ui.update_pct > 100 ? 100 : ui.update_pct;
+    face_id_t mood = value >= UPDATE_HAPPY_PCT ? FACE_HAPPY : FACE_WORKING;
+    uint32_t color = COLOR_SKY;
     if (ui.update_state == UI_UPDATE_DONE) {
         mood = FACE_PARTY;
         color = COLOR_GREEN;
@@ -1474,33 +1838,17 @@ static void render_update_face(int pct)
         mood = FACE_FAILED;
         color = COLOR_RED;
     }
-    face_set(ui.up_face, mood, color);
-    int x = -UPDATE_TRACK_W / 2 + pct * UPDATE_TRACK_W / 100;
-    lv_obj_align(face_obj(ui.up_face), LV_ALIGN_CENTER, x, UPDATE_TRACK_Y - 10 - FACE_SIZE_USAGE / 2);
-}
-
-static void render_update(void)
-{
-    static const char *const TITLES[] = {
-        [UI_UPDATE_RUNNING] = "Bliep wordt bijgewerkt",
-        [UI_UPDATE_DONE] = "Klaar",
-        [UI_UPDATE_FAILED] = "Bijwerken mislukt",
-    };
-    static const char *const NOTES[] = {
-        [UI_UPDATE_RUNNING] = "Laat de computer aan en dichtbij",
-        [UI_UPDATE_DONE] = "Bliep start opnieuw",
-        [UI_UPDATE_FAILED] = "De huidige versie blijft draaien",
-    };
     char pct[8];
-    int value = ui.update_pct < 0 ? 0 : ui.update_pct > 100 ? 100 : ui.update_pct;
     snprintf(pct, sizeof(pct), "%d%%", value);
     set_text(ui.up_title, TITLES[ui.update_state]);
-    set_text(ui.up_pct, pct);
+    set_color(ui.up_title, color);
+    chroma_set(&ui.up_pct, pct);
     set_text(ui.up_note, NOTES[ui.update_state]);
-    set_bg(ui.up_fill, ui.update_state == UI_UPDATE_DONE ? COLOR_GREEN : COLOR_BLUE);
-    set_hidden(ui.up_fill, value == 0);
-    lv_obj_set_width(ui.up_fill, value * UPDATE_TRACK_W / 100 < 20 ? 20 : value * UPDATE_TRACK_W / 100);
-    render_update_face(value);
+    face_set(ui.up_face, mood, color);
+    int lit = value * UPDATE_SEGMENTS / 100;
+    for (int i = 0; i < UPDATE_SEGMENTS; i++) {
+        set_bg(ui.up_segments[i], i < lit ? color : COLOR_OFF);
+    }
 }
 
 static void stop_act(void);
@@ -1523,12 +1871,12 @@ static void stop_everything(void)
 static void build_connect(void)
 {
     lv_obj_t *root = ui.views[VIEW_CONNECT] = view(0x000000);
+    /* Pulsing HUD corner brackets around the tile (colour and opacity from the border style) */
     ui.cn_ring = box(root);
-    lv_obj_set_size(ui.cn_ring, 176, 176);
-    lv_obj_align(ui.cn_ring, LV_ALIGN_TOP_MID, 0, 57);
-    lv_obj_set_style_radius(ui.cn_ring, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(ui.cn_ring, 3, 0);
+    lv_obj_set_size(ui.cn_ring, 182, 182);
+    lv_obj_align(ui.cn_ring, LV_ALIGN_TOP_MID, 0, 54);
     lv_obj_set_style_border_color(ui.cn_ring, lv_color_hex(COLOR_BLUE), 0);
+    lv_obj_add_event_cb(ui.cn_ring, brackets_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     lv_anim_t anim;
     lv_anim_init(&anim);
     lv_anim_set_var(&anim, ui.cn_ring);
@@ -1540,22 +1888,32 @@ static void build_connect(void)
     lv_anim_start(&anim);
 
     lv_obj_t *disc = tile(root, 0, 0, 150, 150);
-    lv_obj_set_style_radius(disc, LV_RADIUS_CIRCLE, 0);
     lv_obj_align(disc, LV_ALIGN_TOP_MID, 0, 70);
     ui.cn_rune_box = box(disc);
-    lv_obj_set_size(ui.cn_rune_box, 54, 78);
+    lv_obj_set_size(ui.cn_rune_box, 54 + 2 * RUNE_GHOST, 78);
     lv_obj_center(ui.cn_rune_box);
+    static const uint32_t GHOSTS[] = {COLOR_MAGENTA, COLOR_SKY};
+    for (int i = 0; i < 2; i++) {
+        ui.cn_ghosts[i] = line(ui.cn_rune_box, BT_BIG, 6, 7, GHOSTS[i]);
+        lv_obj_set_style_line_rounded(ui.cn_ghosts[i], false, 0);
+        lv_obj_set_style_line_opa(ui.cn_ghosts[i], 170, 0);
+        lv_obj_set_pos(ui.cn_ghosts[i], i * 2 * RUNE_GHOST, 0);
+    }
     ui.cn_rune = line(ui.cn_rune_box, BT_BIG, 6, 7, COLOR_BLUE);
-    ui.cn_crack = line(ui.cn_rune_box, CRACK, 5, 6, COLOR_TILE);
+    lv_obj_set_style_line_rounded(ui.cn_rune, false, 0);
+    lv_obj_set_pos(ui.cn_rune, RUNE_GHOST, 0);
+    ui.cn_crack = line(ui.cn_rune_box, CRACK, 5, 8, COLOR_TILE);
+    lv_obj_set_style_line_rounded(ui.cn_crack, false, 0);
+    lv_obj_set_pos(ui.cn_crack, RUNE_GHOST, 0);
     /* The face gets its own box: the face animates its own opacity, the swap fades this box. */
     ui.cn_face_box = box(disc);
     lv_obj_set_size(ui.cn_face_box, FACE_SIZE_ALERT, FACE_SIZE_ALERT);
     lv_obj_center(ui.cn_face_box);
     ui.cn_face = view_face(ui.cn_face_box, FACE_SIZE_ALERT);
     /* Bluetooth badge on the happy face once connected */
-    ui.cn_badge = filled(root, COLOR_GREEN, LV_RADIUS_CIRCLE);
-    lv_obj_set_size(ui.cn_badge, 44, 44);
-    lv_obj_align(ui.cn_badge, LV_ALIGN_TOP_MID, 52, 172);
+    ui.cn_badge = filled(root, COLOR_GREEN, 0);
+    lv_obj_set_size(ui.cn_badge, 40, 40);
+    lv_obj_align(ui.cn_badge, LV_ALIGN_TOP_MID, 60, 182);
     lv_obj_t *badge_rune = box(ui.cn_badge);
     lv_obj_set_size(badge_rune, 18, 26);
     lv_obj_center(badge_rune);
@@ -1564,18 +1922,18 @@ static void build_connect(void)
 
     ui.cn_title = label(root, &orb_24, COLOR_WHITE);
     lv_obj_align(ui.cn_title, LV_ALIGN_TOP_MID, 0, 254);
-    ui.cn_body = label(root, &raj_19, COLOR_SECONDARY);
+    ui.cn_body = label(root, &mono_16, COLOR_SECONDARY);
     lv_obj_set_width(ui.cn_body, SCREEN_SIZE - 2 * 48);
     lv_obj_set_style_text_align(ui.cn_body, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(ui.cn_body, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_align(ui.cn_body, LV_ALIGN_TOP_MID, 0, 298);
-    ui.cn_chip = label(root, &rajb_16, COLOR_SECONDARY);
+    ui.cn_chip = label(root, &mono_14, COLOR_SECONDARY);
     lv_obj_set_style_text_letter_space(ui.cn_chip, 1, 0);
     lv_obj_set_style_bg_opa(ui.cn_chip, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(ui.cn_chip, lv_color_hex(COLOR_TILE), 0);
     lv_obj_set_style_border_width(ui.cn_chip, 1, 0);
     lv_obj_set_style_border_color(ui.cn_chip, lv_color_hex(COLOR_BORDER), 0);
-    lv_obj_set_style_radius(ui.cn_chip, 12, 0);
+    lv_obj_set_style_radius(ui.cn_chip, 0, 0);
     lv_obj_set_style_pad_hor(ui.cn_chip, 14, 0);
     lv_obj_set_style_pad_ver(ui.cn_chip, 7, 0);
     lv_obj_align(ui.cn_chip, LV_ALIGN_BOTTOM_MID, 0, -46);
@@ -1641,7 +1999,7 @@ static void style_connect(connect_mode_t mode)
     ui.cn_mode = mode;
     uint32_t color = MODES[mode].color;
     face_set(ui.cn_face, MODES[mode].mood, color);
-    set_text(ui.cn_title, MODES[mode].title);
+    set_upper(ui.cn_title, MODES[mode].title);
     set_text(ui.cn_body, MODES[mode].body);
     lv_obj_set_style_line_color(ui.cn_rune, lv_color_hex(color), 0);
     lv_obj_set_style_border_color(ui.cn_ring, lv_color_hex(color), 0);
@@ -1668,7 +2026,7 @@ static void render_connect(void)
         snprintf(chip, sizeof(chip), "%s · NOG %d:%02d", ui.link.name, ui.link.pairing_seconds_left / 60,
                  ui.link.pairing_seconds_left % 60);
     }
-    style_bar(PAD_WIDE, COLOR_LABEL, COLOR_GREEN, "BLUETOOTH");
+    style_bar(PAD_WIDE, COLOR_SKY, COLOR_MAGENTA, "SYS://BLUETOOTH");
     set_text(ui.cn_chip, chip);
     set_hidden(ui.cn_chip, chip[0] == '\0');
 }
@@ -1677,12 +2035,12 @@ static void render_connect(void)
 
 static void build_toast(void)
 {
-    ui.toast = filled(lv_layer_top(), COLOR_BLUE, 16);
+    ui.toast = filled(lv_layer_top(), COLOR_BLUE, 0);
     lv_obj_set_size(ui.toast, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_hor(ui.toast, 16, 0);
     lv_obj_set_style_pad_ver(ui.toast, 9, 0);
     lv_obj_align(ui.toast, LV_ALIGN_TOP_MID, 0, 14);
-    ui.toast_text = label(ui.toast, &rajb_16, COLOR_TOAST_INK);
+    ui.toast_text = label(ui.toast, &mono_14, COLOR_TOAST_INK);
     lv_obj_set_style_max_width(ui.toast_text, SCREEN_SIZE - 100, 0);
     lv_label_set_long_mode(ui.toast_text, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_hidden(ui.toast, true);
@@ -1699,7 +2057,7 @@ static void render_toast(void)
     bool fresh = id[0] != '\0' && strcmp(id, ui.toast_id) != 0;
     if (fresh) {
         strlcpy(ui.toast_id, id, sizeof(ui.toast_id));
-        set_text(ui.toast_text, ui.frame.toast.text);
+        set_upper(ui.toast_text, ui.frame.toast.text);
         set_hidden(ui.toast, false);
         ui.toast_until = now_ms() + TOAST_MS;
         lv_anim_t anim;
@@ -1726,10 +2084,10 @@ static lv_obj_t *overlay_card(lv_obj_t **scrim, uint32_t border)
     lv_obj_t *card = tile(*scrim, 0, 0, 360, 236);
     lv_obj_set_style_border_width(card, 2, 0);
     lv_obj_set_style_border_color(card, lv_color_hex(border), 0);
-    lv_obj_set_style_radius(card, 26, 0);
+    lv_obj_set_style_radius(card, TILE_RADIUS, 0);
     lv_obj_center(card);
-    lv_obj_t *hint = label(card, &raj_15, COLOR_LABEL);
-    lv_label_set_text(hint, "Tik om te sluiten");
+    lv_obj_t *hint = label(card, &mono_13, COLOR_LABEL);
+    lv_label_set_text(hint, "> TIK OM TE SLUITEN_");
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -20);
     lv_obj_set_hidden(*scrim, true);
     return card;
@@ -1747,7 +2105,7 @@ static void build_limit_overlay(void)
     lv_obj_set_height(ui.limit_fill, 14);
     ui.limit_title = label(ui.limit_card, &orb_24, COLOR_WHITE);
     lv_obj_align(ui.limit_title, LV_ALIGN_TOP_MID, 0, 80);
-    ui.limit_text = label(ui.limit_card, &rajb_18, COLOR_SECONDARY);
+    ui.limit_text = label(ui.limit_card, &mono_16, COLOR_SECONDARY);
     lv_obj_align(ui.limit_text, LV_ALIGN_TOP_MID, 0, 124);
 }
 
@@ -1772,8 +2130,8 @@ static void render_limit_overlay(void)
     lv_obj_set_style_border_color(ui.limit_card, lv_color_hex(color), 0);
     set_bg(ui.limit_fill, color);
     lv_obj_set_width(ui.limit_fill, pct * 2 < 14 ? 14 : pct * 2);
-    set_text(ui.limit_title, ui.frame.limit.title);
-    set_text(ui.limit_text, ui.frame.limit.line);
+    set_upper(ui.limit_title, ui.frame.limit.title);
+    set_upper(ui.limit_text, ui.frame.limit.line);
 }
 
 /* Tapping the limit card away acks it at the bridge: it returns at 95 % or in the next window. */
@@ -1806,9 +2164,9 @@ static void build_battery_overlay(void)
     lv_obj_set_pos(ui.battery_fill, 7, 7);
     lv_obj_set_size(ui.battery_fill, 10, 20);
     lv_obj_t *title = label(card, &orb_24, COLOR_WHITE);
-    lv_label_set_text(title, "Batterij bijna leeg");
+    lv_label_set_text(title, "BATTERIJ BIJNA LEEG");
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 80);
-    ui.battery_text = label(card, &rajb_18, COLOR_SECONDARY);
+    ui.battery_text = label(card, &mono_16, COLOR_SECONDARY);
     lv_obj_align(ui.battery_text, LV_ALIGN_TOP_MID, 0, 124);
 }
 
@@ -1844,7 +2202,7 @@ static void render_battery_overlay(void)
     int pct = real ? bat->percent : 18; /* demo on a full battery: show a typical low value */
     char text[48];
     snprintf(text, sizeof(text), "Nog %d%% · sluit de USB-kabel aan", pct);
-    set_text(ui.battery_text, text);
+    set_upper(ui.battery_text, text);
     lv_obj_set_width(ui.battery_fill, pct * 56 / 100 < 4 ? 4 : pct * 56 / 100);
 }
 
@@ -2041,44 +2399,81 @@ static void slide_in(lv_obj_t *root)
     lv_anim_start(&anim);
 }
 
-/* --- glitch -------------------------------------------------------------------------- */
+/* --- static ------------------------------------------------------------------------- */
 
-static void glitch_shift_cb(void *obj, int32_t step)
+static uint32_t noise(uint32_t *seed)
 {
-    static const int8_t OFFSETS[] = {0, 5, -4, 3, -2, 1, 0};
-    lv_obj_set_style_translate_x((lv_obj_t *)obj, OFFSETS[step], 0);
+    *seed = *seed * 1664525u + 1013904223u;
+    return *seed >> 8;
 }
 
-static void glitch_end(lv_timer_t *timer)
+/* Static over the whole screen: specks, torn neon lines and a rolling band, new every frame of a burst. */
+static void static_draw(lv_event_t *event)
 {
-    lv_timer_delete(timer);
-    for (int i = 0; i < GLITCH_BARS; i++) {
-        lv_obj_delete(ui.glitch_bars[i]);
-        ui.glitch_bars[i] = NULL;
+    static const uint32_t COLORS[] = {COLOR_WHITE, COLOR_SKY, COLOR_MAGENTA};
+    lv_layer_t *layer = lv_event_get_layer(event);
+    uint32_t seed = ui.static_seed;
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    for (int i = 0; i < STATIC_SPECKS * ui.static_strength; i++) {
+        int x = (int)(noise(&seed) % SCREEN_SIZE);
+        int y = (int)(noise(&seed) % SCREEN_SIZE);
+        lv_area_t speck = {x, y, x + 1 + (int)(noise(&seed) % 5), y + (int)(noise(&seed) % 2)};
+        dsc.bg_color = lv_color_hex(COLORS[noise(&seed) % 3]);
+        dsc.bg_opa = (lv_opa_t)(60 + noise(&seed) % 110);
+        lv_draw_rect(layer, &dsc, &speck);
     }
+    for (int i = 0; i < STATIC_BARS * ui.static_strength; i++) {
+        int y = (int)(noise(&seed) % SCREEN_SIZE);
+        int x = (int)(noise(&seed) % (SCREEN_SIZE - 60));
+        lv_area_t bar = {x, y, x + 60 + (int)(noise(&seed) % 260), y + (int)(noise(&seed) % 4)};
+        dsc.bg_color = lv_color_hex(COLORS[1 + noise(&seed) % 2]);
+        dsc.bg_opa = (lv_opa_t)(90 + noise(&seed) % 120);
+        lv_draw_rect(layer, &dsc, &bar);
+    }
+    lv_area_t band = {0, ui.static_roll, SCREEN_SIZE - 1, ui.static_roll + 22};
+    dsc.bg_color = lv_color_hex(COLOR_WHITE);
+    dsc.bg_opa = 22;
+    lv_draw_rect(layer, &dsc, &band);
 }
 
-/* A short cyberpunk glitch: the screen jitters sideways and neon bars flash across it. */
-static void glitch(void)
+static void static_step(lv_timer_t *timer)
 {
-    if (ui.glitch_bars[0] != NULL || ui.updating) {
+    if (passed(ui.static_until)) {
+        lv_timer_delete(timer);
+        ui.static_timer = NULL;
+        set_hidden(ui.static_layer, true);
+        lv_obj_set_style_translate_x(ui.stage, 0, 0);
         return;
     }
-    for (int i = 0; i < GLITCH_BARS; i++) {
-        lv_obj_t *bar = filled(lv_layer_top(), i % 2 ? COLOR_MAGENTA : COLOR_SKY, 0);
-        lv_obj_set_style_bg_opa(bar, 200, 0);
-        lv_obj_set_size(bar, 120 + rand() % 240, 2 + rand() % 4);
-        lv_obj_set_pos(bar, rand() % (SCREEN_SIZE - 120), 40 + rand() % (SCREEN_SIZE - 80));
-        ui.glitch_bars[i] = bar;
+    ui.static_seed = (uint32_t)rand();
+    ui.static_roll = (ui.static_roll + 37) % SCREEN_SIZE;
+    int reach = 3 * ui.static_strength;
+    bool jolt = rand() % 2 == 0;
+    lv_obj_set_style_translate_x(ui.stage, jolt ? rand() % (2 * reach + 1) - reach : 0, 0);
+    lv_obj_invalidate(ui.static_layer);
+}
+
+/* A burst of static: strength 1 on the dashboards, 2 on alerts. The screen jolts sideways meanwhile. */
+static void static_burst(int strength, uint32_t ms)
+{
+    if (ui.updating || ui.static_timer != NULL) {
+        return;
     }
-    lv_anim_t anim;
-    lv_anim_init(&anim);
-    lv_anim_set_var(&anim, ui.stage);
-    lv_anim_set_exec_cb(&anim, glitch_shift_cb);
-    lv_anim_set_values(&anim, 0, 6);
-    lv_anim_set_duration(&anim, GLITCH_MS);
-    lv_anim_start(&anim);
-    lv_timer_create(glitch_end, GLITCH_MS, NULL);
+    ui.static_strength = strength;
+    ui.static_until = now_ms() + ms;
+    ui.static_roll = rand() % SCREEN_SIZE;
+    set_hidden(ui.static_layer, false);
+    ui.static_timer = lv_timer_create(static_step, STATIC_FRAME_MS, NULL);
+    static_step(ui.static_timer);
+}
+
+static void build_static(void)
+{
+    ui.static_layer = box(lv_layer_top());
+    lv_obj_set_size(ui.static_layer, SCREEN_SIZE, SCREEN_SIZE);
+    lv_obj_add_event_cb(ui.static_layer, static_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    lv_obj_set_hidden(ui.static_layer, true);
 }
 
 static bool calm_view(view_t view)
@@ -2110,7 +2505,7 @@ static void switch_view(view_t next)
     }
     ui.view = next;
     if (glitchy) {
-        glitch();
+        static_burst(1, STATIC_SWITCH_MS);
     }
 }
 
@@ -2207,6 +2602,13 @@ static void tick(lv_timer_t *timer)
         shift_stage();
         ui.next_shift_at = now + (resting ? SHIFT_IDLE_S : SHIFT_EVERY_S) * 1000;
     }
+    /* Now and then static over the screen: alive, and every pixel gets a break (burn-in). Alerts more often. */
+    bool lively = ui.view != VIEW_NIGHT && ui.view != VIEW_UPDATE && ui.view != VIEW_CONNECT;
+    if (lively && passed(ui.next_static_at)) {
+        bool alert = ui.view == VIEW_ALERT;
+        static_burst(alert ? 2 : 1, alert ? STATIC_ALERT_MS : STATIC_IDLE_MS);
+        ui.next_static_at = now + (alert ? 5000 + rand() % 6000 : 35000 + rand() % 40000);
+    }
 }
 
 /* --- brightness pulses ------------------------------------------------------------------- */
@@ -2236,7 +2638,7 @@ static void maybe_pulse(const frame_t *frame)
         return;
     }
     strlcpy(ui.alert_ack, frame->ack, sizeof(ui.alert_ack));
-    glitch();
+    static_burst(2, STATIC_ALERT_MS);
     ui.pulse_start = now_ms();
     ui.pulse_length = (uint32_t)(frame->pulses * PULSE_MS - PULSE_MS / 2);
     if (ui.pulse_timer == NULL) {
@@ -2253,10 +2655,11 @@ static void send(const char *json)
     }
 }
 
-/* The id is escaped: a quote in it must not break the JSON, or the bridge drops the ack. */
-static void send_ack(const char *id)
+/* {"t": type, "id": id}. The id is escaped: a quote in it must not break the JSON, or the bridge drops it. */
+static void send_id(const char *type, const char *id)
 {
-    char json[224] = "{\"t\":\"ack\",\"id\":\"";
+    char json[224];
+    snprintf(json, sizeof(json), "{\"t\":\"%s\",\"id\":\"", type);
     size_t len = strlen(json);
     for (const char *c = id; *c != '\0' && len < sizeof(json) - 5; c++) {
         bool special = *c == '"' || *c == '\\';
@@ -2270,6 +2673,11 @@ static void send_ack(const char *id)
     }
     strlcpy(json + len, "\"}", sizeof(json) - len);
     send(json);
+}
+
+static void send_ack(const char *id)
+{
+    send_id("ack", id);
 }
 
 static void wake(void)
@@ -2327,9 +2735,23 @@ static view_t tile_at(const lv_point_t *point)
     return inside ? TARGETS[index] : VIEW_COUNT;
 }
 
+/* The agenda tile in the middle row: a tap opens the Meet on the laptop. */
+static bool agenda_tapped(const lv_point_t *point)
+{
+    int y = point->y - lv_obj_get_y(ui.stage);
+    bool in_row = ui.view == VIEW_OVERVIEW && ui.frame.agenda.valid && y >= TILE_Y && y < TILE_Y + TILE_H;
+    if (!in_row) {
+        return false;
+    }
+    if (ui.frame.agenda.meet) {
+        send_id("open", ui.frame.agenda.id);
+    }
+    return true;
+}
+
 static void on_tap(const lv_point_t *point)
 {
-    if (dismiss_battery() || dismiss_limit()) {
+    if (dismiss_battery() || dismiss_limit() || agenda_tapped(point)) {
         return;
     }
     view_t tile_target = ui.view == VIEW_OVERVIEW ? tile_at(point) : VIEW_COUNT;
@@ -2468,6 +2890,7 @@ void ui_init(const ui_callbacks_t *callbacks)
     build_toast();
     build_limit_overlay();
     build_battery_overlay(); /* above the limit card */
+    build_static();          /* above everything */
     ui.next_shift_at = now_ms() + SHIFT_EVERY_S * 1000;
     render();
     ui.tick_timer = lv_timer_create(tick, TICK_MS, NULL);

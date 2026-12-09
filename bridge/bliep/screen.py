@@ -53,14 +53,14 @@ class AlertStyle:
 
 
 ALERTS = {
-    "pipeline_failed": AlertStyle(RED, "1A0010", "failed", "PIPELINE", "Pipeline\ngefaald", 1, 3, "tape"),
-    "mr_changes_requested": AlertStyle(ORANGE, "1F0E00", "worried", "MIJN MR", "Wijzigingen\ngevraagd", 2, 2),
-    "client_comment": AlertStyle(PURPLE, "14062A", "waiting", "TICKET", "Klant\nreageert", 2, 2),
-    "claude_waiting": AlertStyle(YELLOW, "1A1A00", "waiting", "CLAUDE CODE", "Wacht op\njou", 3, 2),
-    "mr_approved": AlertStyle(GREEN, "00200F", "party", "MIJN MR", "Goed-\ngekeurd!", 4, 1, "confetti"),
-    "claude_done": AlertStyle(SKY, "001A20", "happy", "CLAUDE CODE", "Klaar!", 5, 1),
-    "pipeline_success": AlertStyle(GREEN, "00200F", "happy", "PIPELINE", "Pipeline\ngeslaagd", 5, 1),
-    "meeting": AlertStyle(MAGENTA, "1A0010", "waiting", "AFSPRAAK", "Begint\nzo", 0, 2),
+    "pipeline_failed": AlertStyle(RED, "1A0010", "failed", "PIPELINE//FAILED", "Pipeline\ngefaald", 1, 3, "tape"),
+    "mr_changes_requested": AlertStyle(ORANGE, "1F0E00", "worried", "MR//CHANGES_REQUESTED", "Wijzigingen\ngevraagd", 2, 2),
+    "client_comment": AlertStyle(PURPLE, "14062A", "waiting", "TICKET//CLIENT_REPLY", "Klant\nreageert", 2, 2),
+    "claude_waiting": AlertStyle(YELLOW, "1A1A00", "waiting", "CLAUDE//INPUT_REQUIRED", "Wacht\nop jou", 3, 2),
+    "mr_approved": AlertStyle(GREEN, "00200F", "party", "MR//APPROVED", "Goed-\ngekeurd!", 4, 1, "confetti"),
+    "claude_done": AlertStyle(SKY, "001A20", "happy", "CLAUDE//DONE", "Klaar!", 5, 1),
+    "pipeline_success": AlertStyle(GREEN, "00200F", "happy", "PIPELINE//PASSED", "Pipeline\ngeslaagd", 5, 1),
+    "meeting": AlertStyle(MAGENTA, "1A0010", "waiting", "AGENDA//MEETING", "Begint\nzo", 0, 2),
 }
 AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success"}
 MR_BADGE = {"denied": ("AFGEKEURD", ORANGE), "approved": ("GOEDGEKEURD", GREEN), "open": ("OPEN", LABEL)}

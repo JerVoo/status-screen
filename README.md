@@ -29,5 +29,6 @@ GitLab API  ◄── polling every 45 s ──┘                              
 
 Secrets live only in `~/.config/bliep/.env` (mode 600); nothing secret is stored on the board.
 
-Look: a cyberpunk theme (neon cyan and magenta, HUD tiles, a short glitch on screen changes and new alerts).
-Fonts: Orbitron, Rajdhani and Weather Icons, all SIL OFL 1.1; licences in `tools/fonts/*-OFL.txt`.
+Look: a cyberpunk theme (neon cyan and magenta on a faint grid, HUD tiles, chromatic big text, a pixel-art Bliep with
+a neon glow, and now and then a burst of static, also against burn-in).
+Fonts: Orbitron, Share Tech Mono and Weather Icons, all SIL OFL 1.1; licences in `tools/fonts/*-OFL.txt`.

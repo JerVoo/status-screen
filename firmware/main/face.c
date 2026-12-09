@@ -7,12 +7,15 @@
 #define BLINK_MS 140
 #define MOVE_MS 350
 #define DROP_COLOR 0x7CC4FF
+#define GLOW_OPA 190 /* neon glow behind the face, in the face colour */
 
 struct face {
     lv_obj_t *box;
+    lv_obj_t *glow;
     lv_obj_t *img;
     lv_obj_t *drop;
     const lv_image_dsc_t *const *images;
+    const lv_image_dsc_t *const *glows;
     const lv_image_dsc_t *drop_image;
     lv_timer_t *blink_timer;
     face_id_t mood;
@@ -38,6 +41,8 @@ static void show(face_t *face, face_id_t id)
     face->shown = id;
     lv_image_set_src(face->img, face->images[id]);
     lv_obj_set_style_image_recolor(face->img, lv_color_hex(face->color), 0);
+    lv_image_set_src(face->glow, face->glows[id]);
+    lv_obj_set_style_image_recolor(face->glow, lv_color_hex(face->color), 0);
     if (id == FACE_SWEAT) {
         lv_obj_set_hidden(face->drop, false);
         return;
@@ -59,16 +64,17 @@ static lv_obj_t *make_image(lv_obj_t *parent, int size)
 typedef struct {
     int size;
     const lv_image_dsc_t *const *images;
+    const lv_image_dsc_t *const *glows;
     const lv_image_dsc_t *drop;
 } face_variant_t;
 
 static const face_variant_t VARIANTS[] = {
-    {FACE_SIZE_BORED, face_images_270, &face_drop_270},
-    {FACE_SIZE_REST, face_images_150, &face_drop_150},
-    {FACE_SIZE_ALERT, face_images_116, &face_drop_116},
-    {FACE_SIZE_TILE, face_images_104, &face_drop_104},
-    {FACE_SIZE_USAGE, face_images_60, &face_drop_60},
-    {FACE_SIZE_TINY, face_images_30, &face_drop_30},
+    {FACE_SIZE_BORED, face_images_270, face_glows_270, &face_drop_270},
+    {FACE_SIZE_REST, face_images_150, face_glows_150, &face_drop_150},
+    {FACE_SIZE_ALERT, face_images_116, face_glows_116, &face_drop_116},
+    {FACE_SIZE_TILE, face_images_104, face_glows_104, &face_drop_104},
+    {FACE_SIZE_USAGE, face_images_60, face_glows_60, &face_drop_60},
+    {FACE_SIZE_TINY, face_images_30, face_glows_30, &face_drop_30},
 };
 
 static void face_variant(face_t *face, int size)
@@ -80,6 +86,7 @@ static void face_variant(face_t *face, int size)
         }
     }
     face->images = pick->images;
+    face->glows = pick->glows;
     face->drop_image = pick->drop;
 }
 
@@ -92,6 +99,10 @@ face_t *face_create(lv_obj_t *parent, int size)
     lv_obj_set_size(face->box, size, size);
     lv_obj_set_clickable(face->box, false);
     lv_obj_set_scrollable(face->box, false);
+    /* The glow is stored small: stretched to the face size it is a soft halo behind the pixels. */
+    face->glow = make_image(face->box, size);
+    lv_image_set_inner_align(face->glow, LV_IMAGE_ALIGN_STRETCH);
+    lv_obj_set_style_image_opa(face->glow, GLOW_OPA, 0);
     face->img = make_image(face->box, size);
     face->drop = make_image(face->box, size);
     lv_image_set_src(face->drop, face->drop_image);
