@@ -318,7 +318,8 @@ def _calendar_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
 
 def _agenda_block(state: dict, now: float, tz: ZoneInfo) -> dict:
     """The next appointment within MEETING_SOON, for the middle row of the overview."""
-    upcoming = [e for e in state.get("calendar", {}).get("events", []) if 0 < e["start"] - now <= MEETING_SOON]
+    upcoming = [e for e in state.get("calendar", {}).get("events", [])
+                if 0 < e["start"] - now <= MEETING_SOON and f"agenda-{e['id']}" not in state["acked"]]
     if not upcoming:
         return {}
     event = min(upcoming, key=lambda e: e["start"])

@@ -326,7 +326,7 @@ static struct {
     lv_obj_t *ov_agenda; /* replaces the three tiles when an appointment is near */
     lv_obj_t *ov_ag_title;
     lv_obj_t *ov_ag_line;
-    lv_obj_t *ov_ag_meet;
+    lv_obj_t *ov_ag_meet; /* a tap here opens the Meet, elsewhere on the tile dismisses the appointment */
     face_t *ov_face;
     lv_obj_t *ov_title;
     lv_obj_t *ov_sub;
@@ -2836,9 +2836,20 @@ static bool agenda_tapped(const lv_point_t *point)
     if (!tapped_on(ui.ov_agenda, point)) {
         return false;
     }
-    if (ui.frame.agenda.meet) {
+    lv_area_t meet;
+    lv_obj_get_coords(ui.ov_ag_meet, &meet);
+    bool inside = point->x >= meet.x1 && point->x <= meet.x2 && point->y >= meet.y1 && point->y <= meet.y2;
+    bool on_meet = ui.frame.agenda.meet && inside;
+    if (on_meet) {
         send_id("open", ui.frame.agenda.id);
+        return true;
     }
+    /* Elsewhere on the tile: the appointment goes off the overview (the 5-minute screen still comes). */
+    char id[80];
+    snprintf(id, sizeof(id), "agenda-%s", ui.frame.agenda.id);
+    send_ack(id);
+    ui.frame.agenda.valid = false;
+    render();
     return true;
 }
 

@@ -44,7 +44,8 @@ the board reports is the image's own (`git describe` at build time).
   badge for a moment. Low-battery card below 20 % (again below 10 %).
 - A running deploy to production takes the middle row of the overview (progress, stage, job; tap: open the
   pipeline); an appointment within 30 minutes then moves below it, in place of Bliep's status.
-- An appointment within 30 minutes replaces the three tiles in the middle row of the overview (tap: open its Meet);
+- An appointment within 30 minutes replaces the three tiles in the middle row of the overview (tap on "Meet": open
+  its Meet; tap elsewhere on the tile: take it off the overview);
   from 5 minutes before the start it gets the whole screen with an "Open Meet" button.
 - The screen follows the orientation of the board (IMU), dims when idle/asleep, shifts up to 3 px every 20 s against burn-in,
   and gets a short burst of static now and then (dashboards and rest screen about every minute, alerts every few

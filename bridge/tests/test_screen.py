@@ -297,6 +297,9 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(frame["s"], "overview")
         self.assertEqual(frame["ag"], {"t": "Stand-up", "w": "13:23–13:38", "in": "over 15 min", "m": 1, "id": "e1"})
         self.assertNotIn("ag", screen.build_frame(self.with_meeting(31), CFG, WORKTIME))
+        dismissed = self.with_meeting(14.5)
+        dismissed["acked"]["agenda-e1"] = WORKTIME  # tapped away on the overview
+        self.assertNotIn("ag", screen.build_frame(dismissed, CFG, WORKTIME))
 
     def test_whole_screen_within_five_minutes(self) -> None:
         frame = screen.build_frame(self.with_meeting(3, meet=""), CFG, WORKTIME)
