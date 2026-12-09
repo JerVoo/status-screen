@@ -165,6 +165,7 @@ typedef struct {
         int duration; /* 0: stays until tapped */
         char effect[12];
         char button[20]; /* e.g. "Open Meet"; empty = no button */
+        char question[200]; /* what Claude asks (UTF-8, at most 160 characters); empty = none */
     } alert;
     struct {
         bool valid; /* a deploy of mine to production runs: it takes the middle row of the overview */

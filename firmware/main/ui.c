@@ -368,6 +368,8 @@ static struct {
     lv_obj_t *al_button;
     lv_obj_t *al_button_text;
     lv_obj_t *al_cursor;
+    lv_obj_t *al_question; /* black box under the cards with what Claude asks */
+    lv_obj_t *al_question_text;
     lv_obj_t *al_barcode;
     lv_obj_t *al_tape[TAPE_STRIPES];
     lv_obj_t *al_confetti[CONFETTI_COUNT];
@@ -1603,6 +1605,15 @@ static void build_alert(void)
         lv_obj_align(c->small, LV_ALIGN_RIGHT_MID, 0, 0);
     }
 
+    ui.al_question = filled(cards, 0x000000, 0);
+    lv_obj_set_size(ui.al_question, SCREEN_SIZE - 2 * PAD_WIDE - 8, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(ui.al_question, 14, 0);
+    lv_obj_set_style_pad_ver(ui.al_question, 10, 0);
+    lv_obj_add_event_cb(ui.al_question, card_cut_draw, LV_EVENT_DRAW_POST, NULL);
+    ui.al_question_text = label(ui.al_question, &mono_14, COLOR_WHITE);
+    lv_obj_set_width(ui.al_question_text, SCREEN_SIZE - 2 * PAD_WIDE - 8 - 28);
+    lv_label_set_long_mode(ui.al_question_text, LV_LABEL_LONG_MODE_DOTS);
+
     lv_obj_t *side = filled(root, COLOR_MAGENTA, 0);
     lv_obj_set_size(side, 5, 100);
     lv_obj_set_pos(side, SCREEN_SIZE - 9, 110);
@@ -1628,6 +1639,29 @@ static void build_alert(void)
     ui.al_barcode = barcode;
     ui.al_button = pill(root, 0x000000, COLOR_WHITE, "", &ui.al_button_text);
     lv_obj_align(ui.al_button, LV_ALIGN_BOTTOM_MID, 0, -(PAD_WIDE + 44));
+}
+
+/* Claude's question, at most four lines (two when three sessions wait, so it stays clear of the footer) */
+static void render_question(uint32_t ink)
+{
+    const char *question = ui.frame.alert.question;
+    set_hidden(ui.al_question, question[0] == '\0');
+    if (question[0] == '\0') {
+        return;
+    }
+    char text[208];
+    snprintf(text, sizeof(text), "> %s", question);
+    set_text(ui.al_question_text, text);
+    int lines = ui.frame.alert.card_count >= FRAME_CARDS ? 2 : 4;
+    int line_height = lv_font_get_line_height(&mono_14);
+    lv_label_set_long_mode(ui.al_question_text, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_height(ui.al_question_text, LV_SIZE_CONTENT);
+    lv_obj_update_layout(ui.al_question_text);
+    if (lv_obj_get_height(ui.al_question_text) > lines * line_height) {
+        lv_obj_set_height(ui.al_question_text, lines * line_height);
+        lv_label_set_long_mode(ui.al_question_text, LV_LABEL_LONG_MODE_DOTS);
+    }
+    set_bg(ui.al_question, ink);
 }
 
 static void render_alert(void)
@@ -1659,6 +1693,7 @@ static void render_alert(void)
         set_bg(c->card, ink);
         set_text(c->small, ui.frame.alert.cards[i].small);
     }
+    render_question(ink);
     char foot[64];
     snprintf(foot, sizeof(foot), "> %s", ui.frame.alert.foot_left);
     set_upper(ui.al_foot_left, foot);

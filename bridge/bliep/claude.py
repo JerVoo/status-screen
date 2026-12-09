@@ -47,12 +47,41 @@ def _notification_detail(payload: dict) -> str:
     return "heeft je input nodig"
 
 
+QUESTION_MAX = 160  # characters: about four lines on the board
+
+
+def _short(text: str, limit: int = QUESTION_MAX) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def question_for(tool: str, tool_input: dict) -> str:
+    """What Claude asks, readable on the board: the question itself, or what it wants permission for."""
+    if tool == "AskUserQuestion":
+        questions = tool_input.get("questions") or [{}]
+        first = questions[0].get("question", "") if isinstance(questions[0], dict) else ""
+        more = f" (+{len(questions) - 1})" if len(questions) > 1 else ""
+        return _short(first + more)
+    if tool == "Bash":
+        return _short("$ " + str(tool_input.get("command", "")).split("\n", 1)[0])
+    if tool in EDIT_TOOLS:
+        return _short("bewerk " + PurePosixPath(str(tool_input.get("file_path", ""))).name)
+    if tool in {"WebFetch", "WebSearch"}:
+        target = tool_input.get("url") or tool_input.get("query") or ""
+        return _short(re.sub(r"^https?://([^/]+).*", r"\1", str(target)))
+    if tool.startswith("mcp__"):
+        return _short(tool.removeprefix("mcp__").replace("__", " · "))
+    return _short(tool)
+
+
 def _set_status(session: dict, status: str, detail: str, now: float) -> bool:
     changed = session.get("status") != status or session.get("detail") != detail
     if session.get("status") != status:
         session["since"] = now
     session["status"] = status
     session["detail"] = detail
+    if status != "waiting":
+        session.pop("question", None)
     return changed
 
 
@@ -102,10 +131,13 @@ def _apply(session: dict, event: str, payload: dict, now: float) -> bool:
         if session.get("status") != "working":
             session["activated"] = now
         return _set_status(session, "working", "", now)
-    if event == "PreToolUse" and tool == "AskUserQuestion":
-        return _set_status(session, "waiting", describe_tool(tool), now)
-    if event == "PermissionRequest":
-        return _set_status(session, "waiting", describe_tool(tool), now)
+    asks = event == "PreToolUse" and tool == "AskUserQuestion"
+    if asks or event == "PermissionRequest":
+        changed = _set_status(session, "waiting", describe_tool(tool), now)
+        question = question_for(tool, payload.get("tool_input") or {})
+        changed = changed or session.get("question") != question
+        session["question"] = question
+        return changed
     if event == "PostToolUse":
         return _post_tool(session, tool, payload, now)
     if event == "Notification" and payload.get("notification_type") in WAITING_NOTIFICATIONS:

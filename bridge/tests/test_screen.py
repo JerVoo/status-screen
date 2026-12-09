@@ -68,9 +68,10 @@ class PriorityTest(unittest.TestCase):
         state = state_with(WORKTIME)
         state["gitlab"]["events"] = [gitlab_event("mr_approved", WORKTIME)]
         state["sessions"]["aaaaaaaa-1"] = session("waiting", WORKTIME - 60, name="Prijzen", detail="wil iets")
-        state["sessions"]["bbbbbbbb-2"] = session("waiting", WORKTIME, folder="/ws/globex/api")
+        state["sessions"]["bbbbbbbb-2"] = session("waiting", WORKTIME, folder="/ws/globex/api", question="Welke DB?")
         frame = screen.build_frame(state, CFG, WORKTIME)
         ev = frame["ev"]
+        self.assertEqual(ev["q"], "Welke DB?")  # the question of the most recent waiting session
         self.assertEqual((ev["ti"], ev["ago"], frame["al"]), ("Wacht\nop jou", "2 sessies", 2))
         self.assertEqual(ev["cd"], [["Globex B.V.", "magento2"], ["Acme", "Prijzen · wil iets"]])
         self.assertEqual(frame["ack"], f"cwa-bbbbbbbb-{int(WORKTIME)}|cwa-aaaaaaaa-{int(WORKTIME - 60)}")

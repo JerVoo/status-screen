@@ -76,6 +76,23 @@ class ClaudeEventTest(unittest.TestCase):
         self.assertEqual(usage["five_hour"], {"pct": 86, "resets_at": 5})
         self.assertEqual(usage["seven_day"], {"pct": 41, "resets_at": 9})
 
+    def test_question_is_kept_while_waiting(self) -> None:
+        ask = {"questions": [{"question": "Welke database?"}, {"question": "En de branch?"}]}
+        claude.handle_event(self.store, event("PreToolUse", tool_name="AskUserQuestion", tool_input=ask), now=1)
+        self.assertEqual(self.store.data["sessions"]["s1"]["question"], "Welke database? (+1)")
+        claude.handle_event(self.store, event("PostToolUse", tool_name="AskUserQuestion"), now=2)
+        self.assertNotIn("question", self.store.data["sessions"]["s1"])
+        permission = event("PermissionRequest", tool_name="Bash", tool_input={"command": "bin/magento c:f\nls"})
+        claude.handle_event(self.store, permission, now=3)
+        self.assertEqual(self.store.data["sessions"]["s1"]["question"], "$ bin/magento c:f")
+
+    def test_question_texts(self) -> None:
+        self.assertEqual(claude.question_for("Edit", {"file_path": "/a/b/Plugin.php"}), "bewerk Plugin.php")
+        self.assertEqual(claude.question_for("WebFetch", {"url": "https://docs.hyva.io/x"}), "docs.hyva.io")
+        self.assertEqual(claude.question_for("mcp__gitlab__get_issue", {}), "gitlab · get_issue")
+        long = claude.question_for("AskUserQuestion", {"questions": [{"question": "x " * 200}]})
+        self.assertEqual((len(long), long[-1]), (claude.QUESTION_MAX, "…"))
+
     def test_prune_removes_stale_sessions(self) -> None:
         claude.handle_event(self.store, event("UserPromptSubmit"), now=0)
         claude.prune(self.store, now=claude.STALE_SECONDS + 1)

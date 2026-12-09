@@ -155,6 +155,8 @@ def state_for(name: str, now: float) -> dict:
         state["sessions"]["a"]["status"] = "working"  # no waiting alert on top of these screens
     if name == "claude_waiting":
         state["sessions"]["b"].update(status="waiting", detail="heeft een vraag voor je", since=now - 120)
+        state["sessions"]["a"]["question"] = ("Zal ik de migratie meteen ook op de staging-database draaien, of wil "
+                                              "je eerst de SQL zien?")
     if name == "claude_done":
         state["sessions"] = {"c": {**_sessions(now)["c"], "since": now - 10, "files": ["a", "b", "c", "d"]}}
     if name in {"usage", "limit"}:

@@ -119,6 +119,7 @@ class Alert:
     until: float = 0.0  # auto-dismiss moment, 0 = stays until tapped or resolved
     title: str = ""  # replaces the style's title, e.g. "Begint\nover 3 min"
     button: str = ""  # a button on the board, e.g. "Open Meet"; a tap anywhere does the same
+    question: str = ""  # what Claude asks, shown under the cards
     shown_for: int = 0  # seconds between appearing and 'until'
     footer: list[str] = field(default_factory=lambda: ["Tik om te sluiten", ""])
 
@@ -270,7 +271,8 @@ def _claude_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
                  for s, _ in waiting[:ALERT_CARDS]]
         result.append(Alert("claude_waiting", waiting[0][0]["since"], "|".join(i for _, i in waiting[:ALERT_CARDS]),
                             cards, ago=plural(len(waiting), "sessie", "sessies"),
-                            footer=["Ga naar je terminal", "tot je reageert"]))
+                            footer=["Ga naar je terminal", "tot je reageert"],
+                            question=waiting[0][0].get("question", "")))
     if done:
         done.sort(key=lambda item: -item[0]["since"])
         cards = [_card(session_client(s, cfg), _joined(session_title(s), _files_text(len(s.get("files", [])))))
@@ -373,6 +375,8 @@ def _alert_block(alert: Alert, now: float) -> dict:
     }
     if alert.button:
         block["bt"] = alert.button
+    if alert.question:
+        block["q"] = alert.question
     return block
 
 

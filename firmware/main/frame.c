@@ -200,6 +200,7 @@ static void parse_alert(const cJSON *ev, frame_t *out)
     out->alert.duration = parse_int(get(ev, "du"), 0);
     COPY(out->alert.effect, get(ev, "fx"));
     COPY(out->alert.button, get(ev, "bt"));
+    COPY(out->alert.question, get(ev, "q"));
 }
 
 /* {t: project, r: ref, pct, st: stage, j: job, id} */
