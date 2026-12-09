@@ -202,6 +202,18 @@ static void parse_alert(const cJSON *ev, frame_t *out)
     COPY(out->alert.button, get(ev, "bt"));
 }
 
+/* {t: project, r: ref, pct, st: stage, j: job, id} */
+static void parse_deploy(const cJSON *dp, frame_t *out)
+{
+    out->deploy.valid = cJSON_IsObject(dp);
+    COPY(out->deploy.title, get(dp, "t"));
+    COPY(out->deploy.ref, get(dp, "r"));
+    out->deploy.pct = parse_int(get(dp, "pct"), 0);
+    COPY(out->deploy.stage, get(dp, "st"));
+    COPY(out->deploy.job, get(dp, "j"));
+    COPY(out->deploy.id, get(dp, "id"));
+}
+
 /* {t: title, w: "14:00–14:30", in: "over 12 min", m: has Meet, id} */
 static void parse_agenda(const cJSON *ag, frame_t *out)
 {
@@ -293,6 +305,7 @@ bool frame_parse(const char *json, frame_t *out)
     }
     parse_rest(get(root, "rs"), out);
     parse_agenda(get(root, "ag"), out);
+    parse_deploy(get(root, "dp"), out);
     const cJSON *toast = get(root, "to");
     COPY(out->toast.text, at(toast, 0));
     COPY(out->toast.id, at(toast, 1));

@@ -111,6 +111,7 @@ class Bridge:
         meetings = snapshot.get("calendar", {}).get("events", [])
         pages.update({screen.meeting_id(e): e.get("meet", "") for e in meetings})
         pages.update({e["id"]: e.get("meet", "") for e in meetings})  # the agenda tile names the appointment itself
+        pages.update({d["id"]: d.get("url", "") for d in snapshot["gitlab"].get("deploys") or []})
         pages.update(demo.LINKS)
         links.open_web(pages.get(event_id, ""))
 

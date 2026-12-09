@@ -41,6 +41,9 @@ Tapping a GitLab alert on the board acks it and opens its GitLab page in the def
   project, ticket number, ticket title and who commented.
 - **Pipelines** you started on your MR projects and `extra_projects`: failed and (after the first poll) passed
   ones give an alert; today's pipelines form the list on the board.
+- **Deploys**: a pipeline you start on `master` or `main` is a deploy to production. While it runs, the bridge polls
+  every 15 s and shows its progress (finished jobs, current stage and job) in the middle row of the overview; it
+  ends with its own alert, "Live op productie" or "Deploy mislukt", separate from ordinary pipelines.
 - **Clients**: the client name is the folder under `clients.root` (default `~/workspace/<client>/…`) or the GitLab
   parent group, mapped through `clients.names` (`{"slug": "Name"}`), otherwise capitalised.
 - **Agents**: the main agent and subagents of each session come from the Claude Code transcript files

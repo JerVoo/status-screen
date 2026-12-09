@@ -23,6 +23,7 @@ class FakeClient:
         self.issue_notes = [{"id": 3, "system": False, "author": {"id": 2, "name": "Collega", "username": "col"}}]
         self.levels = {2: 30, 9: 20}
         self.pipelines: list[dict] = []
+        self.jobs = [{"name": "unit-tests", "stage": "test"}]
 
     def get(self, path: str, params=None):
         if path == "/user":
@@ -45,9 +46,10 @@ class FakeClient:
         if path == "/projects/7":
             return {"path_with_namespace": "agency/acme/magento2"}
         if path.endswith("/pipelines"):
-            return self.pipelines
+            status = (params or {}).get("status") if isinstance(params, dict) else None
+            return [p for p in self.pipelines if status is None or p["status"] == status]
         if path.endswith("/jobs"):
-            return [{"name": "unit-tests", "stage": "test"}]
+            return self.jobs
         raise AssertionError(path)
 
 
@@ -124,17 +126,41 @@ class PollerTest(unittest.TestCase):
 
     def test_failed_pipeline_clears_after_newer_success(self) -> None:
         self.poll()
-        self.client.pipelines = [{"id": 10, "status": "failed", "ref": "main", "updated_at": "2026-12-08T12:00:00Z"}]
+        self.client.pipelines = [{"id": 10, "status": "failed", "ref": "feature/x", "updated_at": "2026-12-08T12:00:00Z"}]
         events = self.poll()
-        self.assertEqual(events[0]["body"], "acme/magento2\nmain · job unit-tests faalt in test")
+        self.assertEqual(events[0]["body"], "acme/magento2\nfeature/x · job unit-tests faalt in test")
         self.assertEqual(self.store.data["gitlab"]["summary"]["pipelines_failed"], 1)
-        self.client.pipelines = [{"id": 11, "status": "success", "ref": "main", "updated_at": "2026-12-08T12:10:00Z",
+        self.client.pipelines = [{"id": 11, "status": "success", "ref": "feature/x", "updated_at": "2026-12-08T12:10:00Z",
                                   "web_url": "https://gitlab.example/p/-/pipelines/11"}]
         active = self.poll()
         self.assertEqual([e["kind"] for e in active], ["pipeline_success"])  # the failure is resolved
         self.assertEqual(active[0]["url"], "https://gitlab.example/p/-/pipelines/11")
         self.assertEqual([p["status"] for p in self.store.data["gitlab"]["pipes"]], ["failed", "success"])
         self.assertEqual(self.store.data["gitlab"]["summary"]["pipelines_ok"], 1)
+
+
+    def test_deploy_progress_and_alerts(self) -> None:
+        self.poll()
+        self.client.pipelines = [{"id": 20, "status": "running", "ref": "master", "created_at": "2026-12-08T12:00:00Z",
+                                  "web_url": "https://gitlab.example/p/-/pipelines/20"}]
+        self.client.jobs = [{"name": "build", "stage": "build", "status": "success"},
+                            {"name": "deploy:production", "stage": "deploy", "status": "running"},
+                            {"name": "smoke", "stage": "verify", "status": "created"},
+                            {"name": "rollback", "stage": "deploy", "status": "manual"}]
+        self.poll()
+        deploy = self.store.data["gitlab"]["deploys"][0]
+        self.assertEqual((deploy["pct"], deploy["stage"], deploy["job"], deploy["ref"]), (33, "deploy", "deploy:production", "master"))
+        self.assertTrue(self.poller.deploying)
+        self.client.pipelines = [{**self.client.pipelines[0], "status": "success", "updated_at": "2026-12-08T12:05:00Z"}]
+        events = self.poll()
+        self.assertEqual([e["kind"] for e in events], ["deploy_success"])
+        self.assertEqual((self.store.data["gitlab"]["deploys"], self.poller.deploying), ([], False))
+
+    def test_failed_deploy_is_its_own_kind(self) -> None:
+        self.poll()
+        self.client.pipelines = [{"id": 21, "status": "failed", "ref": "main", "updated_at": "2026-12-08T12:00:00Z"}]
+        self.assertEqual([e["kind"] for e in self.poll()], ["deploy_failed"])
+        self.assertEqual(self.store.data["gitlab"]["summary"]["pipelines_failed"], 1)
 
 
 if __name__ == "__main__":

@@ -26,6 +26,10 @@ LABEL_APPROVED = "Code review::approved"
 LABEL_DENIED = "Code review::denied"
 DEVELOPER_ACCESS = 30
 ROLE_CACHE_SECONDS = 24 * 3600
+DEPLOY_REFS = {"master", "main"}  # a pipeline I start on one of these is a deploy to production
+DEPLOY_POLL = 15  # seconds between polls while a deploy runs, for live progress
+FINISHED_JOB = {"success", "failed", "canceled", "skipped"}
+FAILED_KINDS = {"pipeline_failed", "deploy_failed"}
 TICKET_REF = re.compile(r"(?<![\w!])(?P<path>[\w.-]+(?:/[\w.-]+)+)?#(?P<iid>\d+)\b")
 
 
@@ -51,6 +55,24 @@ class Client:
             raise GitLabError(f"HTTP {exc.code} op {path}", exc.code) from exc
         except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as exc:
             raise GitLabError(f"{type(exc).__name__}: {exc}") from exc
+
+
+def kind_for(pipe: dict, outcome: str) -> str:
+    """A finished pipeline on a production branch is a deploy: its alerts are separate from ordinary pipelines."""
+    deploy = pipe.get("ref") in DEPLOY_REFS
+    if outcome == "success":
+        return "deploy_success" if deploy else "pipeline_success"
+    return "deploy_failed" if deploy else "pipeline_failed"
+
+
+def deploy_progress(jobs: list[dict]) -> tuple[int, str, str]:
+    """(percent done, current stage, current job). Manual jobs that nobody started do not count."""
+    counted = [j for j in jobs if j.get("status") != "manual"]
+    done = sum(1 for j in counted if j.get("status") in FINISHED_JOB)
+    current = next((j for j in counted if j.get("status") == "running"), None)
+    current = current or next((j for j in counted if j.get("status") not in FINISHED_JOB), None)
+    pct = min(99, done * 100 // len(counted)) if counted else 0
+    return pct, (current or {}).get("stage", ""), (current or {}).get("name", "")
 
 
 def parse_time(value: str | None) -> float:
@@ -90,13 +112,14 @@ class Poller:
         self._project_ids: dict[str, int] = {}
         self._roles: dict[tuple[int, int], tuple[int, float]] = {}
         self._project_labels: dict[int, str] = {}
+        self.deploying = False
         self.wakeup = threading.Event()
 
     def run(self, stop: threading.Event) -> None:
         while not stop.is_set():
             self.poll_once()
             interval = max(int(self.get_config()["gitlab"].get("poll_seconds", 45)), 20)
-            self.wakeup.wait(interval)
+            self.wakeup.wait(DEPLOY_POLL if self.deploying else interval)  # live progress while a deploy runs
             self.wakeup.clear()
 
     def poll_once(self) -> None:
@@ -143,9 +166,12 @@ class Poller:
         issue_events = self._check_issues(client, me, seen, first, now)
         projects = {mr["project_id"] for mr in mrs} | self._extra_projects(client, cfg)
         pipe_events, recovered = self._check_pipelines(client, projects, me, seen, first, now)
+        deploys = self._check_deploys(client, projects, me)
+        self.deploying = bool(deploys)
         seen["initialized"] = True
         seen["last_poll"] = now
-        self._commit(new_events + issue_events + pipe_events, active_keys, recovered, summary, listing, seen, now)
+        self._commit(new_events + issue_events + pipe_events, active_keys, recovered, summary, listing, seen, now,
+                     deploys)
 
     def _extra_projects(self, client: Client, cfg: dict) -> set[int]:
         ids = set()
@@ -330,10 +356,26 @@ class Poller:
         day["pipes"][pipe_key] = {"status": pipe["status"], "ref": pipe.get("ref", ""), "path": path,
                                   "at": parse_time(pipe.get("updated_at")) or now, "url": pipe.get("web_url", "")}
 
+    def _check_deploys(self, client: Client, projects: set[int], me: dict) -> list[dict]:
+        """My running pipelines on a production branch, with their progress from the jobs."""
+        deploys = []
+        for pid in projects:
+            for status in ("running", "pending"):
+                params = {"username": me["username"], "status": status, "per_page": 20}
+                for pipe in client.get(f"/projects/{pid}/pipelines", params):
+                    if pipe.get("ref") not in DEPLOY_REFS:
+                        continue
+                    jobs = client.get(f"/projects/{pid}/pipelines/{pipe['id']}/jobs", {"per_page": 100})
+                    pct, stage, job = deploy_progress(jobs)
+                    deploys.append({"id": f"deploy-{pid}-{pipe['id']}", "path": self._project_path(client, pid),
+                                    "ref": pipe["ref"], "pct": pct, "stage": stage, "job": job,
+                                    "url": pipe.get("web_url", ""), "started": parse_time(pipe.get("created_at"))})
+        return sorted(deploys, key=lambda d: d["started"])
+
     def _success_event(self, client: Client, pid: int, pipe: dict) -> dict:
         path = self._project_path(client, pid)
         return {
-            "id": f"pipeok-{pid}-{pipe['id']}", "kind": "pipeline_success", "body": f"{project_name(path)}\n{pipe['ref']}",
+            "id": f"pipeok-{pid}-{pipe['id']}", "kind": kind_for(pipe, "success"), "body": f"{project_name(path)}\n{pipe['ref']}",
             "path": path, "ref": pipe["ref"], "url": pipe.get("web_url", ""),
             "at": parse_time(pipe.get("updated_at")) or time.time(), "active": True,
         }
@@ -349,7 +391,7 @@ class Poller:
         path = self._project_path(client, pid)
         body = f"{project_name(path)}\n{failed}"
         return {
-            "id": f"pipe-{pid}-{pipe['id']}", "kind": "pipeline_failed", "body": body,
+            "id": f"pipe-{pid}-{pipe['id']}", "kind": kind_for(pipe, "failed"), "body": body,
             "project": pid, "ref": pipe["ref"], "pipeline": pipe["id"], "path": path,
             "job": jobs[0]["name"] if jobs else "",
             "url": jobs[0].get("web_url", "") if jobs else pipe.get("web_url", ""),
@@ -357,7 +399,7 @@ class Poller:
         }
 
     def _commit(self, new_events: list[dict], active_changes: set[str], recovered: set, summary: dict, listing: list[dict],
-                seen: dict, now: float) -> None:
+                seen: dict, now: float, deploys: list[dict] | None = None) -> None:
         with self.store.lock:
             gitlab = self.store.data["gitlab"]
             gitlab["seen"] = seen
@@ -368,7 +410,7 @@ class Poller:
             for event in events.values():
                 self._update_active(event, active_changes, recovered)
             gitlab["events"] = [e for e in events.values() if e["active"] or now - e["at"] < EVENT_RETENTION]
-            summary["pipelines_failed"] = sum(1 for e in gitlab["events"] if e["kind"] == "pipeline_failed" and e["active"])
+            summary["pipelines_failed"] = sum(1 for e in gitlab["events"] if e["kind"] in FAILED_KINDS and e["active"])
             day = seen.get("today", {})
             current = day.get("date") == datetime.fromtimestamp(now).date().isoformat()
             today = [p["status"] if isinstance(p, dict) else p for p in day.get("pipes", {}).values()] if current else []
@@ -376,9 +418,11 @@ class Poller:
             summary["pipelines_ok"] = today.count("success")
             pipes = [p for p in day.get("pipes", {}).values() if isinstance(p, dict)] if current else []
             after = {e["id"]: e["active"] for e in gitlab["events"]}
+            deploys = deploys or []
             changed = (before != after or gitlab["summary"] != summary or gitlab.get("mrs") != listing
-                       or gitlab.get("pipes") != pipes or not gitlab["ok"])
-            gitlab.update(summary=summary, mrs=listing, pipes=pipes, configured=True, ok=True, error="", last_poll=now)
+                       or gitlab.get("pipes") != pipes or gitlab.get("deploys", []) != deploys or not gitlab["ok"])
+            gitlab.update(summary=summary, mrs=listing, pipes=pipes, deploys=deploys, configured=True, ok=True, error="",
+                          last_poll=now)
         if changed:
             self.store.changed(significant=before != after)
 
@@ -388,7 +432,7 @@ class Poller:
             return
         if event["kind"] == "mr_changes_requested":
             event["active"] = event["id"] in active_changes
-        if event["kind"] != "pipeline_failed":
+        if event["kind"] not in FAILED_KINDS:
             return
         for pid, ref, pipeline_id in recovered:
             if (pid, ref) == (event["project"], event["ref"]) and pipeline_id > event["pipeline"]:

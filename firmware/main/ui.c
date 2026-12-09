@@ -110,6 +110,7 @@ LV_FONT_DECLARE(wi_52);
 #define HAZARD_H 12
 #define SEGMENTS 20 /* activity bar in the Bliep tile */
 #define UPDATE_SEGMENTS 24
+#define DEPLOY_SEGMENTS 30
 #define GRID_STEP 24
 #define CHROMA 2 /* px offset of the magenta and cyan ghosts behind big text */
 #define RAIN_BAR_W 40
@@ -307,6 +308,12 @@ static struct {
     lv_obj_t *ov_segments[SEGMENTS];
     int ov_lit;
     tile_t ov_tiles[3];
+    lv_obj_t *ov_bliep;
+    lv_obj_t *ov_deploy; /* a running deploy takes the middle row; an appointment then goes where Bliep was */
+    lv_obj_t *ov_dp_title;
+    chroma_t ov_dp_pct;
+    lv_obj_t *ov_dp_segments[DEPLOY_SEGMENTS];
+    lv_obj_t *ov_dp_line;
     lv_obj_t *ov_agenda; /* replaces the three tiles when an appointment is near */
     lv_obj_t *ov_ag_title;
     lv_obj_t *ov_ag_line;
@@ -908,6 +915,33 @@ static void build_agenda_tile(lv_obj_t *root)
     lv_obj_set_hidden(ui.ov_agenda, true);
 }
 
+static void build_deploy_tile(lv_obj_t *root)
+{
+    ui.ov_deploy = tile(root, PAD, TILE_Y, SCREEN_SIZE - 2 * PAD, TILE_H);
+    lv_obj_set_style_pad_hor(ui.ov_deploy, 16, 0);
+    lv_obj_set_style_pad_ver(ui.ov_deploy, 10, 0);
+    lv_obj_set_style_border_color(ui.ov_deploy, lv_color_hex(COLOR_YELLOW), 0);
+    lv_obj_t *name = caps(ui.ov_deploy, "DEPLOY//PRODUCTION");
+    set_color(name, COLOR_YELLOW);
+    lv_label_set_text(name, "DEPLOY//PRODUCTION");
+    ui.ov_dp_title = label(ui.ov_deploy, &orb_22, COLOR_WHITE);
+    one_line(ui.ov_dp_title, 300);
+    lv_obj_set_pos(ui.ov_dp_title, 0, 18);
+    chroma_create(&ui.ov_dp_pct, ui.ov_deploy, &orb_31, COLOR_WHITE);
+    lv_obj_align(ui.ov_dp_pct.box, LV_ALIGN_TOP_RIGHT, 0, 4);
+    lv_obj_t *bar = row(ui.ov_deploy, 2);
+    lv_obj_set_pos(bar, 0, 50);
+    for (int i = 0; i < DEPLOY_SEGMENTS; i++) {
+        ui.ov_dp_segments[i] = filled(bar, COLOR_OFF, 0);
+        lv_obj_set_size(ui.ov_dp_segments[i], 11, 8);
+    }
+    ui.ov_dp_line = label(ui.ov_deploy, &mono_12, COLOR_LABEL);
+    lv_obj_set_style_text_letter_space(ui.ov_dp_line, 1, 0);
+    one_line(ui.ov_dp_line, SCREEN_SIZE - 2 * PAD - 32);
+    lv_obj_align(ui.ov_dp_line, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_set_hidden(ui.ov_deploy, true);
+}
+
 static void build_overview(void)
 {
     lv_obj_t *root = ui.views[VIEW_OVERVIEW] = view(0x000000);
@@ -931,8 +965,9 @@ static void build_overview(void)
     build_tile(root, &ui.ov_tiles[1], PAD + 150, "MR'S");
     build_tile(root, &ui.ov_tiles[2], PAD + 300, "PIPE");
     build_agenda_tile(root);
+    build_deploy_tile(root);
 
-    lv_obj_t *bliep = tile(root, PAD, BLIEP_Y, SCREEN_SIZE - 2 * PAD, BLIEP_H);
+    lv_obj_t *bliep = ui.ov_bliep = tile(root, PAD, BLIEP_Y, SCREEN_SIZE - 2 * PAD, BLIEP_H);
     lv_obj_set_style_border_color(bliep, lv_color_hex(0x1F6F80), 0);
     lv_obj_set_style_pad_all(bliep, 0, 0);
     ui.ov_face = view_face(bliep, FACE_SIZE_TILE);
@@ -1037,13 +1072,38 @@ static void render_segments(bool busy)
     lv_anim_start(&anim);
 }
 
-static void render_agenda_tile(void)
+static void render_deploy_tile(void)
 {
+    char pct[8];
+    char line[80];
+    snprintf(pct, sizeof(pct), "%d%%", ui.frame.deploy.pct);
+    chroma_set(&ui.ov_dp_pct, pct);
+    snprintf(line, sizeof(line), "%s · %s", ui.frame.deploy.title, ui.frame.deploy.ref);
+    set_upper(ui.ov_dp_title, line);
+    snprintf(line, sizeof(line), "STAGE: %s // JOB: %s", ui.frame.deploy.stage, ui.frame.deploy.job);
+    set_upper(ui.ov_dp_line, line);
+    int lit = ui.frame.deploy.pct * DEPLOY_SEGMENTS / 100;
+    for (int i = 0; i < DEPLOY_SEGMENTS; i++) {
+        set_bg(ui.ov_dp_segments[i], i < lit ? COLOR_YELLOW : COLOR_OFF);
+    }
+}
+
+/* Middle row: the three status tiles, or a running deploy, or a near appointment. With both a deploy and an
+ * appointment the appointment goes below the deploy, where Bliep's status was. */
+static void render_middle_row(void)
+{
+    bool deploy = ui.frame.deploy.valid;
     bool near = ui.frame.agenda.valid;
     for (int i = 0; i < 3; i++) {
-        set_hidden(ui.ov_tiles[i].root, near);
+        set_hidden(ui.ov_tiles[i].root, deploy || near);
     }
+    set_hidden(ui.ov_deploy, !deploy);
+    set_hidden(ui.ov_bliep, deploy && near);
     set_hidden(ui.ov_agenda, !near);
+    lv_obj_set_y(ui.ov_agenda, deploy ? BLIEP_Y : TILE_Y);
+    if (deploy) {
+        render_deploy_tile();
+    }
     if (!near) {
         return;
     }
@@ -1065,7 +1125,7 @@ static void render_overview(void)
     render_tile(&ui.ov_tiles[0], &ui.frame.overview.claude);
     render_tile(&ui.ov_tiles[1], &ui.frame.overview.mrs);
     render_tile(&ui.ov_tiles[2], &ui.frame.overview.pipes);
-    render_agenda_tile();
+    render_middle_row();
     face_id_t mood = face_id_from_name(ui.frame.overview.mood);
     face_set(ui.ov_face, mood, ui.frame.overview.color);
     set_upper(ui.ov_title, ui.frame.overview.title);
@@ -2735,12 +2795,24 @@ static view_t tile_at(const lv_point_t *point)
     return inside ? TARGETS[index] : VIEW_COUNT;
 }
 
-/* The agenda tile in the middle row: a tap opens the Meet on the laptop. */
+static bool tapped_on(lv_obj_t *obj, const lv_point_t *point)
+{
+    if (ui.view != VIEW_OVERVIEW) {
+        return false; /* the overview's objects only exist while it is shown */
+    }
+    int y = point->y - lv_obj_get_y(ui.stage);
+    int top = lv_obj_get_y(obj);
+    return !lv_obj_is_hidden(obj) && y >= top && y < top + lv_obj_get_height(obj);
+}
+
+/* The deploy tile opens its pipeline, the agenda tile its Meet, on the laptop. */
 static bool agenda_tapped(const lv_point_t *point)
 {
-    int y = point->y - lv_obj_get_y(ui.stage);
-    bool in_row = ui.view == VIEW_OVERVIEW && ui.frame.agenda.valid && y >= TILE_Y && y < TILE_Y + TILE_H;
-    if (!in_row) {
+    if (tapped_on(ui.ov_deploy, point)) {
+        send_id("open", ui.frame.deploy.id);
+        return true;
+    }
+    if (!tapped_on(ui.ov_agenda, point)) {
         return false;
     }
     if (ui.frame.agenda.meet) {

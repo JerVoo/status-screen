@@ -167,6 +167,15 @@ typedef struct {
         char button[20]; /* e.g. "Open Meet"; empty = no button */
     } alert;
     struct {
+        bool valid; /* a deploy of mine to production runs: it takes the middle row of the overview */
+        char title[40];
+        char ref[24];
+        int pct;
+        char stage[24];
+        char job[40];
+        char id[48];
+    } deploy;
+    struct {
         bool valid; /* an appointment within 30 minutes: it takes the middle row of the overview */
         char title[48];
         char when[24];

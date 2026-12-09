@@ -28,6 +28,10 @@ SCREENS = {
     "toast": "Toast: agent gestart",
     "agenda": "Agenda: afspraak over 14 min",
     "meeting": "Agenda: afspraak over 3 min",
+    "deploy": "Deploy: loopt",
+    "deploy_agenda": "Deploy: loopt, met afspraak",
+    "deploy_success": "Deploy: live op productie",
+    "deploy_failed": "Deploy: mislukt",
     "rest": "Rustscherm",
     "bored": "Verveeld",
     "night": "Nacht",
@@ -39,7 +43,8 @@ SCREENS = {
 # Screens the board draws on its own (no bridge data needed); the frame only asks for them.
 MEET = "https://meet.google.com/"
 # What a tap opens in the demos: the Meet button of the demo appointment, as alert and as agenda tile.
-LINKS = {"demo-meeting": MEET, "demo-standup": MEET}
+DEPLOY_URL = "https://gitlab.com/"
+LINKS = {"demo-meeting": MEET, "demo-standup": MEET, "demo-deploy-run": DEPLOY_URL}
 BOARD_SCREENS = {"connect", "connected", "connect_lost", "battery"}
 WORKSPACE = os.path.expanduser(DEFAULTS["clients"]["root"])
 
@@ -129,6 +134,10 @@ def _gitlab_events(name: str, now: float) -> list[dict]:
                        names=["Sanne de Vries"])]
     if name == "pipeline_success":
         return [_event(name, now - 20, path="acme/zoekdienst", ref="main") | {"at": now - 20}]
+    if name == "deploy_success":
+        return [_event(name, now - 20, path="acme/magento2", ref="master") | {"at": now - 20}]
+    if name == "deploy_failed":
+        return [_event(name, now, path="acme/magento2", ref="master", job="deploy:production")]
     if name == "mr_approved":
         return [_event(name, now - 20, path="acme/magento2", iid=482, title="Caching voor zoekresultaten",
                        ticket=1234, approvals="2/2", mergeable=True) | {"at": now - 20}]
@@ -151,8 +160,14 @@ def state_for(name: str, now: float) -> dict:
     if name in {"usage", "limit"}:
         state["usage"]["five_hour"]["pct"] = 86
     state["weather"]["rain"] = sorted(state["weather"]["rain"] + state["weather"].pop("rain_next"))
-    if name in {"agenda", "meeting"}:
-        start = now + (14 if name == "agenda" else 3) * 60 + 30
+    if name in {"deploy", "deploy_agenda"}:
+        state["gitlab"]["deploys"] = [{"id": "demo-deploy-run", "path": "acme/magento2", "ref": "master", "pct": 62,
+                                       "stage": "deploy", "job": "deploy:production", "url": DEPLOY_URL,
+                                       "started": now - 240}]
+        state["sessions"] = _sessions(now)
+        state["sessions"]["a"]["status"] = "working"
+    if name in {"agenda", "meeting", "deploy_agenda"}:
+        start = now + (3 if name == "meeting" else 14) * 60 + 30
         state["calendar"]["events"] = [{"id": "demo-standup", "title": "Stand-up team Magento", "start": start,
                                         "end": start + 15 * 60, "meet": MEET}]
     if name == "toast":

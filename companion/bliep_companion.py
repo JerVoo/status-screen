@@ -640,6 +640,7 @@ class Window(Adw.ApplicationWindow):
 
 IDLE_TEXT = {1: "rustscherm", 2: "verveeld", 3: "nacht"}
 KIND_TEXT = {"pipeline_failed": "Pipeline gefaald", "pipeline_success": "Pipeline geslaagd",
+             "deploy_failed": "Deploy mislukt", "deploy_success": "Live op productie",
              "mr_changes_requested": "Wijzigingen gevraagd", "mr_approved": "MR goedgekeurd",
              "client_comment": "Klant reageert"}
 

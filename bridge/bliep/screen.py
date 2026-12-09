@@ -61,8 +61,10 @@ ALERTS = {
     "claude_done": AlertStyle(SKY, "001A20", "happy", "CLAUDE//DONE", "Klaar!", 5, 1),
     "pipeline_success": AlertStyle(GREEN, "00200F", "happy", "PIPELINE//PASSED", "Pipeline\ngeslaagd", 5, 1),
     "meeting": AlertStyle(MAGENTA, "1A0010", "waiting", "AGENDA//MEETING", "Begint\nzo", 0, 2),
+    "deploy_failed": AlertStyle(RED, "1A0010", "failed", "DEPLOY//FAILED", "Deploy\nmislukt", 1, 3, "tape"),
+    "deploy_success": AlertStyle(GREEN, "00200F", "party", "DEPLOY//LIVE", "Live op\nproductie", 4, 2, "confetti"),
 }
-AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success"}
+AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success", "deploy_success"}
 MR_BADGE = {"denied": ("AFGEKEURD", ORANGE), "approved": ("GOEDGEKEURD", GREEN), "open": ("OPEN", LABEL)}
 PIPE_BADGE = {"success": ("GESLAAGD", GREEN), "failed": ("GEFAALD", RED), "canceled": ("GESTOPT", LABEL)}
 LIST_MAX = 5
@@ -214,9 +216,9 @@ def _gitlab_cards(event: dict, cfg: dict) -> list[list[str]]:
         return [_card(second or first, first)]
     client = _event_client(event, cfg)
     ticket = f"#{event['ticket']}" if event.get("ticket") else ""
-    if kind == "pipeline_failed":
+    if kind in ("pipeline_failed", "deploy_failed"):
         return [_card(clients.label(client, event["path"]), _joined(event.get("ref"), event.get("job")))]
-    if kind == "pipeline_success":
+    if kind in ("pipeline_success", "deploy_success"):
         return [_card(clients.label(client, event["path"]), event.get("ref", ""))]
     if kind == "client_comment":
         return [_card(f"#{event['iid']} {event['title']}", _joined(client, ", ".join(event.get("names", []))))]
@@ -322,6 +324,20 @@ def _agenda_block(state: dict, now: float, tz: ZoneInfo) -> dict:
     event = min(upcoming, key=lambda e: e["start"])
     return {"ag": {"t": shorten(event["title"], 40), "w": _event_times(event, tz),
                    "in": _minutes_text(event["start"] - now), "m": int(bool(event.get("meet"))), "id": event["id"]}}
+
+
+# --- deploys -----------------------------------------------------------------------------------------------
+
+
+def _deploy_block(state: dict, cfg: dict) -> dict:
+    """A running deploy of mine to production: it takes the middle row of the overview."""
+    deploys = state["gitlab"].get("deploys") or []
+    if not deploys:
+        return {}
+    deploy = deploys[0]
+    client = clients.from_project_path(deploy["path"], cfg)
+    return {"dp": {"t": shorten(clients.label(client, deploy["path"]), 30), "r": deploy["ref"], "pct": deploy["pct"],
+                   "st": shorten(deploy["stage"], 20), "j": shorten(deploy["job"], 30), "id": deploy["id"]}}
 
 
 def pick(state: dict, cfg: dict, now: float) -> Alert | None:
@@ -775,6 +791,7 @@ def build_frame(state: dict, cfg: dict, now: float) -> dict:
         "pl": _pipe_block(state, cfg, tz),
         **_weather_block(state, cfg, now, tz),
         **_agenda_block(state, now, tz),
+        **_deploy_block(state, cfg),
     }
     alert = pick(state, cfg, now)
     limit_id, window = pending_limit(state, now)
