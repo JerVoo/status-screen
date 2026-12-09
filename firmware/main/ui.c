@@ -368,6 +368,10 @@ static struct {
     chroma_t al_chroma;
     lv_obj_t *al_button;
     lv_obj_t *al_button_text;
+    lv_obj_t *al_deny; /* swipe hints on a permission prompt */
+    lv_obj_t *al_deny_text;
+    lv_obj_t *al_allow;
+    lv_obj_t *al_allow_text;
     lv_obj_t *al_cursor;
     lv_obj_t *al_question; /* black box under the cards with what Claude asks */
     lv_obj_t *al_question_text;
@@ -1640,6 +1644,12 @@ static void build_alert(void)
     ui.al_barcode = barcode;
     ui.al_button = pill(root, 0x000000, COLOR_WHITE, "", &ui.al_button_text);
     lv_obj_align(ui.al_button, LV_ALIGN_BOTTOM_MID, 0, -(PAD_WIDE + 44));
+    ui.al_deny = pill(root, 0x000000, COLOR_RED, "<< AFWIJZEN", &ui.al_deny_text);
+    lv_obj_align(ui.al_deny, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -(PAD_WIDE + 44));
+    lv_obj_add_event_cb(ui.al_deny, card_cut_draw, LV_EVENT_DRAW_POST, NULL);
+    ui.al_allow = pill(root, 0x000000, COLOR_GREEN, "TOESTAAN >>", &ui.al_allow_text);
+    lv_obj_align(ui.al_allow, LV_ALIGN_BOTTOM_RIGHT, -(PAD_WIDE + 8), -(PAD_WIDE + 44)); /* in line with the cards */
+    lv_obj_add_event_cb(ui.al_allow, card_cut_draw, LV_EVENT_DRAW_POST, NULL);
 }
 
 /* Claude's question, at most four lines (two when three sessions wait, so it stays clear of the footer) */
@@ -1701,10 +1711,15 @@ static void render_alert(void)
     set_color(ui.al_foot_left, ink);
     set_color(ui.al_cursor, ink);
     set_color(ui.al_barcode, ink);
-    set_hidden(ui.al_button, ui.frame.alert.button[0] == '\0');
+    bool asks = ui.frame.alert.permission[0] != '\0';
+    set_hidden(ui.al_button, ui.frame.alert.button[0] == '\0' || asks);
     set_upper(ui.al_button_text, ui.frame.alert.button);
     set_color(ui.al_button_text, bg);
     set_bg(ui.al_button, ink);
+    set_hidden(ui.al_deny, !asks);
+    set_hidden(ui.al_allow, !asks);
+    set_bg(ui.al_deny, ink);
+    set_bg(ui.al_allow, ink);
 
     bool tape = strcmp(ui.frame.alert.effect, "tape") == 0;
     for (int i = 0; i < TAPE_STRIPES; i++) {
@@ -2889,15 +2904,34 @@ static bool agenda_tapped(const lv_point_t *point)
     return true;
 }
 
-/* Close the alert on the board right away (the next frame confirms it); it moves out the way the finger went. */
-static void dismiss_alert(lv_dir_t from)
+/* Tell the bridge and close the alert on the board right away (the next frame confirms it); it moves out the
+ * way the finger went. */
+static void close_alert(const char *type, const char *id, lv_dir_t from)
 {
-    send_id("dismiss", ui.frame.ack);
+    send_id(type, id);
     ui.frame.screen = SCREEN_OVERVIEW;
     strlcpy(ui.alert_ack, ui.frame.ack, sizeof(ui.alert_ack));
     ui.slide_from = from;
     render();
     ui.slide_from = LV_DIR_NONE;
+}
+
+static void dismiss_alert(lv_dir_t from)
+{
+    close_alert("dismiss", ui.frame.ack, from);
+}
+
+static lv_dir_t opposite(lv_dir_t dir);
+
+/* A permission prompt: a swipe right allows, left denies; the alert leaves the way the finger went. */
+static bool answer_permission(lv_dir_t dir)
+{
+    bool sideways = dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT;
+    if (ui.frame.alert.permission[0] == '\0' || !sideways) {
+        return false;
+    }
+    close_alert(dir == LV_DIR_RIGHT ? "allow" : "deny", ui.frame.alert.permission, opposite(dir));
+    return true;
 }
 
 /* An alert with a button (e.g. "Open Meet"): only the button opens; a tap next to it just closes the alert. */
@@ -3002,6 +3036,9 @@ static void on_gesture(void)
     lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_active());
     if (ui.view == VIEW_OVERVIEW && dir == LV_DIR_TOP) {
         go_to_rest();
+        return;
+    }
+    if (ui.view == VIEW_ALERT && answer_permission(dir)) {
         return;
     }
     if (ui.view == VIEW_ALERT && ui.frame.ack[0] != '\0') {

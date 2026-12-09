@@ -32,7 +32,7 @@ alerts when something needs you, and nothing at all when nothing happens.
 
 | Source | On the board |
 |---|---|
-| **Claude Code** (hooks + statusline) | Running sessions per client with their main agent and subagents (model, context size), "Claude wacht" with the question it asks, "Claude klaar" when a turn ends, a toast when a session or agent starts |
+| **Claude Code** (hooks + statusline) | Running sessions per client with their main agent and subagents (model, context size), "Claude wacht" with the question it asks (a permission prompt is answered with a swipe: right allows, left denies), "Claude klaar" when a turn ends, a toast when a session or agent starts |
 | **Claude usage** (statusline `rate_limits`) | 5-hour and weekly usage bars; a card at 80 % and again at 95 % |
 | **GitLab** (your account) | Your open MRs (approved, denied, open), today's pipelines, alerts for an approved MR, requested changes, a failed or passed pipeline and client comments on your tickets |
 | **Deploys** (pipelines you start on `master`/`main`) | Live progress in the middle row of the overview, then "Live op productie" or "Deploy mislukt" |
@@ -84,6 +84,11 @@ All images below are rendered from the real firmware code with the host simulato
 |---|---|---|
 | <img src="docs/screens/claude_waiting.png" width="240"> | <img src="docs/screens/claude_done.png" width="240"> | <img src="docs/screens/pipeline_failed.png" width="240"> |
 | With the question it asks, or the command it wants to run | Shown for 30 seconds; not while a background agent still runs | Project, branch and the job that failed |
+
+| Claude asks permission | | |
+|---|---|---|
+| <img src="docs/screens/permission.png" width="240"> | | |
+| Swipe right to allow, left to deny, or answer in the terminal: whichever comes first. Not for questions (they need more than yes or no) | | |
 
 | Pipeline passed | MR approved | Changes requested |
 |---|---|---|
@@ -141,6 +146,7 @@ All images below are rendered from the real firmware code with the host simulato
 | MRs, pipelines, weather | tap | back to the overview |
 | Alert | tap | closes it; GitLab alerts open their page; with a button only the button opens |
 | Alert | swipe | closes it without opening anything |
+| Permission prompt ("Claude wacht" with `<< AFWIJZEN` / `TOESTAAN >>`) | swipe right / left | allows / denies what Claude wants to do; up or down closes it without an answer |
 | Usage or battery card | tap | closes it |
 | Rest, bored, night | tap or swipe | wakes Bliep |
 | Anywhere | hold 3 s | opens pairing mode for 2 minutes |

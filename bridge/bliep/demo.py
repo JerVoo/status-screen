@@ -22,6 +22,7 @@ SCREENS = {
     "mr_changes_requested": "Wijzigingen gevraagd",
     "client_comment": "Klant reageert",
     "claude_waiting": "Claude wacht",
+    "permission": "Claude vraagt toestemming",
     "mr_approved": "MR goedgekeurd",
     "claude_done": "Claude klaar",
     "pipeline_success": "Pipeline geslaagd",
@@ -162,6 +163,9 @@ def state_for(name: str, now: float) -> dict:
         state["sessions"]["b"].update(status="waiting", detail="heeft een vraag voor je", since=now - 120)
         state["sessions"]["a"]["question"] = ("Zal ik de migratie meteen ook op de staging-database draaien, of wil "
                                               "je eerst de SQL zien?")
+    if name == "permission":
+        state["sessions"] = {"a": {**_sessions(now)["a"], "permission": "demo-permission",
+                                   "question": "$ bin/magento cache:flush && rm -rf generated/code/Acme"}}
     if name == "claude_done":
         state["sessions"] = {"c": {**_sessions(now)["c"], "since": now - 10, "files": ["a", "b", "c", "d"]}}
     if name in {"usage", "limit"}:
@@ -209,6 +213,8 @@ def frame_for(name: str, cfg: dict, now: float) -> dict:
         frame["al"] = 0
     if name in BOARD_SCREENS:
         frame["dm"] = name
+    if frame.get("ev", {}).get("pm"):  # a swipe answers the demo: it ends it
+        frame["ev"]["pm"] = f"demo-{name}"
     # A stable demo id: the board pulses when the demo is chosen, not on every repeated frame.
     frame["ack"] = f"demo-{name}" if frame.get("al") else ""
     return frame

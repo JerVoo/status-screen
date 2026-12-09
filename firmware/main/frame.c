@@ -201,6 +201,7 @@ static void parse_alert(const cJSON *ev, frame_t *out)
     COPY(out->alert.effect, get(ev, "fx"));
     COPY(out->alert.button, get(ev, "bt"));
     COPY(out->alert.question, get(ev, "q"));
+    COPY(out->alert.permission, get(ev, "pm"));
 }
 
 /* {t: project, r: ref, pct, st: stage, j: job, id} */

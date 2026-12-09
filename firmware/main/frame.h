@@ -166,6 +166,7 @@ typedef struct {
         char effect[12];
         char button[20]; /* e.g. "Open Meet"; empty = no button */
         char question[200]; /* what Claude asks (UTF-8, at most 160 characters); empty = none */
+        char permission[48]; /* id to answer with a swipe: right allows, left denies; empty = no permission prompt */
     } alert;
     struct {
         bool valid; /* a deploy of mine to production runs: it takes the middle row of the overview */

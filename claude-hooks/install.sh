@@ -30,6 +30,8 @@ hook_cmd = f"{target}/bliep-hook.sh"
 status_cmd = f"{target}/bliep-statusline.sh"
 original_file = Path(config_dir) / "statusline-original"
 handler = {"type": "command", "command": hook_cmd, "async": True, "timeout": 5}
+# Waits for a swipe on the board; the terminal prompt works meanwhile. Just above the hook's own limit of 590 s.
+permission = {"type": "command", "command": f"{hook_cmd} permission", "timeout": 600}
 events = {
     "UserPromptSubmit": None,
     "PostToolUse": None,
@@ -39,6 +41,7 @@ events = {
     "PermissionRequest": None,
     "PreToolUse": "AskUserQuestion",
 }
+handlers = {"PermissionRequest": permission}
 
 
 def is_ours(group: dict) -> bool:
@@ -49,7 +52,7 @@ hooks = settings.setdefault("hooks", {})
 for event, matcher in events.items():
     groups = [g for g in hooks.get(event, []) if not is_ours(g)]
     if mode != "--uninstall":
-        group = {"hooks": [dict(handler)]}
+        group = {"hooks": [dict(handlers.get(event, handler))]}
         if matcher:
             group = {"matcher": matcher, **group}
         groups.append(group)

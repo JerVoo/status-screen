@@ -132,6 +132,7 @@ class Alert:
     title: str = ""  # replaces the style's title, e.g. "Begint\nover 3 min"
     button: str = ""  # a button on the board, e.g. "Open Meet"; a tap anywhere does the same
     question: str = ""  # what Claude asks, shown under the cards
+    permission: str = ""  # alert id to answer with a swipe: right allows, left denies
     shown_for: int = 0  # seconds between appearing and 'until'
     footer: list[str] = field(default_factory=lambda: ["Tik om te sluiten", ""])
 
@@ -285,12 +286,14 @@ def _claude_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
     result = []
     if waiting:
         waiting.sort(key=lambda item: -item[0]["since"])
-        cards = [_card(session_client(s, cfg), _joined(session_title(s), s.get("detail")))
-                 for s, _ in waiting[:ALERT_CARDS]]
-        result.append(Alert("claude_waiting", waiting[0][0]["since"], "|".join(i for _, i in waiting[:ALERT_CARDS]),
-                            cards, ago=plural(len(waiting), "sessie", "sessies"),
-                            footer=["Ga naar je terminal", "tot je reageert"],
-                            question=waiting[0][0].get("question", "")))
+        newest = waiting[0][0]
+        # A permission to answer on the board: only its session, so it is clear what a swipe answers (or closes).
+        shown = waiting[:1] if newest.get("permission") else waiting[:ALERT_CARDS]
+        cards = [_card(session_client(s, cfg), _joined(session_title(s), s.get("detail"))) for s, _ in shown]
+        footer = ["Swipe om te kiezen" if newest.get("permission") else "Ga naar je terminal", "tot je reageert"]
+        result.append(Alert("claude_waiting", newest["since"], "|".join(i for _, i in shown),
+                            cards, ago=plural(len(waiting), "sessie", "sessies"), footer=footer,
+                            question=newest.get("question", ""), permission=newest.get("permission", "")))
     if done:
         done.sort(key=lambda item: -item[0]["since"])
         cards = [_card(session_client(s, cfg), _joined(session_title(s), _files_text(len(s.get("files", [])))))
@@ -475,6 +478,8 @@ def _alert_block(alert: Alert, now: float) -> dict:
         block["bt"] = alert.button
     if alert.question:
         block["q"] = alert.question
+    if alert.permission:
+        block["pm"] = alert.permission
     return block
 
 

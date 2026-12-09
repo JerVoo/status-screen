@@ -11,7 +11,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import agenda, claude, config, demo, gitlab, links, ohdear, ota, weather, workday
+from . import agenda, claude, config, demo, gitlab, links, ohdear, ota, permission, weather, workday
 from .agents import Scanner
 from .ble import BleLink
 from . import screen
@@ -46,6 +46,7 @@ class Bridge:
         self.last_save = 0.0
         self.board: dict = {}
         self.idle = workday.IdleMonitor()
+        self.permissions = permission.Permissions(self.store, lambda: self.cfg["work"]["start"])
         self.last_idle_check = 0.0
         self.store.on_change(self.schedule_push)
 
@@ -82,6 +83,8 @@ class Bridge:
             self.handle_ack(str(message.get("id", "")), open_page=True)
         if kind == "dismiss":  # swiped away, or tapped next to its button: close without opening anything
             self.handle_ack(str(message.get("id", "")), open_page=False)
+        if kind in ("allow", "deny"):  # swiped right or left on a permission prompt
+            self.answer_permission(str(message.get("id", "")), kind == "allow")
         if kind == "ota":
             self.updater.on_message(message)
         if kind == "open":  # the Meet button of the appointment in the middle row
@@ -100,14 +103,24 @@ class Bridge:
     def handle_ack(self, event_id: str, open_page: bool) -> None:
         """A tap on the board (opens the GitLab page) or the close button in the companion (does not)."""
         if event_id.startswith("demo-"):
-            self.demo_name = ""  # closing a demo alert ends the demo
-            GLib.idle_add(self.push, True)
+            self.end_demo()  # closing a demo alert ends the demo
             if open_page:
                 self.open_link(event_id)
             return
         if open_page and not self.store.is_acked(event_id):  # a second tap before the next frame: no second tab
             self.open_link(event_id)
         self.store.ack(event_id)
+
+    def end_demo(self) -> None:
+        self.demo_name = ""
+        GLib.idle_add(self.push, True)
+
+    def answer_permission(self, key: str, allow: bool) -> None:
+        if key.startswith("demo-"):
+            self.end_demo()
+            return
+        if not self.permissions.answer(key, allow):
+            log.info("Geen openstaande toestemming meer voor %s", key)
 
     def open_link(self, event_id: str) -> None:
         """Tapping an alert opens its page: MR, ticket comment, failed job or the Meet of an appointment."""
@@ -217,6 +230,7 @@ class Bridge:
         post = {
             "/claude/event": lambda p: claude.handle_event(self.store, p, work_start=self.cfg["work"]["start"]),
             "/claude/usage": lambda p: claude.handle_usage(self.store, p),
+            "/claude/permission": self.permissions.request,
             "/ack": self.ack,
             "/reload": lambda _p: {"ok": bool(GLib.idle_add(self.reload))},
             "/demo": self.set_demo,

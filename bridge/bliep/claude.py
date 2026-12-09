@@ -153,6 +153,14 @@ def _apply(session: dict, event: str, payload: dict, now: float) -> bool:
     return False
 
 
+def answered(store: Store, sid: str, now: float) -> None:
+    """Permission given or refused on the board: Claude carries on."""
+    with store.lock:
+        session = store.data["sessions"].get(sid)
+        changed = bool(session) and _set_status(session, "working", "", now)
+    _finish(store, changed)
+
+
 def _post_tool(session: dict, tool: str, payload: dict, now: float) -> bool:
     path = (payload.get("tool_input") or {}).get("file_path")
     if tool in EDIT_TOOLS and path and path not in session["files"]:
