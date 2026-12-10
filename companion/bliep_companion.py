@@ -18,13 +18,17 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
 
 from bliep import ble, config, demo, gitlab, level, links, ota  # noqa: E402
+from tray import ICONS, Tray  # noqa: E402
 
 APP_ID = "nl.elgentos.Bliep"
+TRAY_ICON = f"{APP_ID}-tray"
+TRAY_WAIT_SECONDS = 15  # at login GNOME Shell may show its tray later than the app starts
+NARROW = "max-width: 620sp"  # below this the tab list folds away behind a back button
 DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"]
 SCAN_SECONDS = 8
 FIRMWARE_FILE = Path(__file__).resolve().parents[1] / "firmware" / "build" / "bliep.bin"
@@ -54,26 +58,58 @@ def hooks_installed() -> bool:
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app: Adw.Application) -> None:
-        super().__init__(application=app, title="Bliep", default_width=560, default_height=720)
+        super().__init__(application=app, title="Bliep", default_width=860, default_height=720, width_request=360,
+                         height_request=400)
         self.cfg = config.load()
         self.toasts = Adw.ToastOverlay()
-        stack = Adw.ViewStack()
-        stack.add_titled_with_icon(self._now_page(), "now", "Nu", "view-list-symbolic")
-        stack.add_titled_with_icon(self._status_page(), "status", "Status", "utilities-system-monitor-symbolic")
-        stack.add_titled_with_icon(self._board_page(), "board", "Bordje", "bluetooth-symbolic")
-        stack.add_titled_with_icon(self._gitlab_page(), "gitlab", "GitLab", "network-server-symbolic")
-        stack.add_titled_with_icon(self._work_page(), "work", "Werktijden", "alarm-symbolic")
-        stack.add_titled_with_icon(self._places_page(), "places", "Klanten & weer", "weather-few-clouds-symbolic")
-        header = Adw.HeaderBar(title_widget=Adw.ViewSwitcher(stack=stack, policy=Adw.ViewSwitcherPolicy.WIDE))
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        tabs = [("now", "Nu", "view-list-symbolic", self._now_page()),
+                ("status", "Status", "utilities-system-monitor-symbolic", self._status_page()),
+                ("board", "Bordje", "bluetooth-symbolic", self._board_page()),
+                ("gitlab", "GitLab", "network-server-symbolic", self._gitlab_page()),
+                ("work", "Werktijden", "alarm-symbolic", self._work_page()),
+                ("places", "Klanten & weer", "weather-few-clouds-symbolic", self._places_page())]
+        self.titles = {name: title for name, title, _icon, _page in tabs}
+        for name, title, _icon, page in tabs:
+            self.stack.add_titled(page, name, title)
+        self.split = Adw.NavigationSplitView(sidebar=self._sidebar(tabs), content=self._content())
+        self.toasts.set_child(self.split)
+        self.set_content(self.toasts)
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(NARROW))
+        narrow.add_setter(self.split, "collapsed", GObject.Value(GObject.TYPE_BOOLEAN, True))
+        self.add_breakpoint(narrow)
+        GLib.timeout_add_seconds(2, self.refresh_status)
+        self.refresh_status()
+
+    # --- tabs on the left ------------------------------------------------------------
+    def _sidebar(self, tabs: list[tuple[str, str, str, Gtk.Widget]]) -> Adw.NavigationPage:
+        self.tab_list = Gtk.ListBox(css_classes=["navigation-sidebar"])
+        for name, title, icon, _page in tabs:
+            line = Gtk.Box(spacing=12, margin_start=6, margin_end=6, margin_top=6, margin_bottom=6)
+            line.append(Gtk.Image(icon_name=icon))
+            line.append(Gtk.Label(label=title, xalign=0))
+            self.tab_list.append(Gtk.ListBoxRow(child=line, name=name))
+        self.tab_list.connect("row-activated", self.on_tab)
+        self.tab_list.select_row(self.tab_list.get_row_at_index(0))
+        view = Adw.ToolbarView(content=Gtk.ScrolledWindow(child=self.tab_list,
+                                                          hscrollbar_policy=Gtk.PolicyType.NEVER))
+        view.add_top_bar(Adw.HeaderBar())
+        return Adw.NavigationPage(title="Bliep", child=view)
+
+    def _content(self) -> Adw.NavigationPage:
+        header = Adw.HeaderBar()
         save = Gtk.Button(label="Opslaan", css_classes=["suggested-action"])
         save.connect("clicked", self.on_save)
         header.pack_end(save)
-        view = Adw.ToolbarView(content=stack)
+        view = Adw.ToolbarView(content=self.stack)
         view.add_top_bar(header)
-        self.toasts.set_child(view)
-        self.set_content(self.toasts)
-        GLib.timeout_add_seconds(2, self.refresh_status)
-        self.refresh_status()
+        self.content_page = Adw.NavigationPage(title=self.titles[self.stack.get_visible_child_name()], child=view)
+        return self.content_page
+
+    def on_tab(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
+        self.stack.set_visible_child_name(row.get_name())
+        self.content_page.set_title(self.titles[row.get_name()])
+        self.split.set_show_content(True)
 
     def toast(self, text: str) -> None:
         self.toasts.add_toast(Adw.Toast(title=text, timeout=4))
@@ -115,7 +151,8 @@ class Window(Adw.ApplicationWindow):
         return page
 
     def refresh_status(self) -> bool:
-        threading.Thread(target=self._fetch_status, daemon=True).start()
+        if self.get_visible():  # hidden in the tray: no need to ask the bridge every 2 s
+            threading.Thread(target=self._fetch_status, daemon=True).start()
         return True
 
     def _fetch_status(self) -> None:
@@ -679,12 +716,61 @@ KIND_TEXT = {"pipeline_failed": "Pipeline gefaald", "pipeline_success": "Pipelin
 
 
 class App(Adw.Application):
+    """Lives in the tray: closing the window hides it, "Afsluiten" in the tray menu quits. --tray starts hidden."""
+
     def __init__(self) -> None:
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
+        self.add_main_option("tray", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
+                             "Start verborgen in de tray (bij het inloggen)", None)
+        self.hidden_start = False
+        self.window: Window | None = None
+        self.tray = Tray("Bliep", TRAY_ICON, self.open_window, self.quit)
+        self.tray.on_change = self.on_tray_change
+
+    def do_handle_local_options(self, options: GLib.VariantDict) -> int:
+        self.hidden_start = options.contains("tray")
+        return -1
+
+    def do_startup(self) -> None:
+        Adw.Application.do_startup(self)
+        Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(str(ICONS))
+        Gtk.Window.set_default_icon_name(APP_ID)
+        self.hold()  # keeps running with the window hidden
+        self.tray.start()
 
     def do_activate(self) -> None:
-        window = self.get_active_window() or Window(self)
-        window.present()
+        if not self.hidden_start:
+            self.open_window()
+            return
+        self.hidden_start = False  # a later launch from the app menu opens the window
+        # No tray after a while (no AppIndicator extension): show the window, or the app could not be reached.
+        GLib.timeout_add_seconds(TRAY_WAIT_SECONDS, self._tray_or_window)
+
+    def _tray_or_window(self) -> bool:
+        if not self.tray.available:
+            self.open_window()
+        return GLib.SOURCE_REMOVE
+
+    def on_tray_change(self, available: bool) -> None:
+        if available:
+            return
+        self.open_window()  # the tray went away (extension off): the window is the only way back in
+
+    def open_window(self, token: str = "") -> None:
+        if self.window is None:
+            self.window = Window(self)
+            self.window.connect("close-request", self.on_close)
+        if token:
+            self.window.set_startup_id(token)  # Wayland: lets the window take focus after a tray click
+        self.window.present()
+        self.window.refresh_status()
+
+    def on_close(self, window: Window) -> bool:
+        if not self.tray.available:
+            self.quit()
+            return False
+        window.set_visible(False)
+        return True
 
 
 if __name__ == "__main__":

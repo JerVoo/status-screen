@@ -4,6 +4,14 @@ GTK 4 / libadwaita app (system Python: `python3-gi`, `gir1.2-adw-1`).
 
 Run: `/usr/bin/python3 companion/bliep_companion.py` or start **Bliep** from the app menu after `../install.sh`.
 
+The app lives in the tray (`tray.py`: a StatusNotifierItem over D-Bus, shown by GNOME's AppIndicator extension).
+`--tray` starts it hidden; `install.sh` puts that in `~/.config/autostart`. A click on the icon shows its menu, a
+double click opens the window. Closing the window hides it, **Afsluiten** in the tray menu quits; if the tray goes
+away, the window opens. Without a tray, `--tray` shows the window after 15 s and closing it quits. Icons: `icons/`
+(`nl.elgentos.Bliep.svg` app icon, installed in `~/.local/share/icons`; `nl.elgentos.Bliep-tray.svg` tray icon).
+
+Tabs (in the sidebar):
+
 - **Status**: bridge, Bluetooth link, board battery, GitLab, weather, current screen; demo screens; Claude hooks state.
 - **Nu**: alerts (with a button to open them in GitLab), the Claude limit card (closing it here closes it on the
   board), sessions with their agents, my MRs and today's pipelines.

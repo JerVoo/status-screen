@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Bliep
+Comment=Bliep in de tray bij het inloggen
+Exec=/usr/bin/python3 @ROOT@/companion/bliep_companion.py --tray
+Icon=nl.elgentos.Bliep
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

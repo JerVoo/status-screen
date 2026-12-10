@@ -233,8 +233,8 @@ sudo apt install python3-gi gir1.2-adw-1 python3-dateutil
    ```
 
    This installs the bridge as a systemd user service (`systemctl --user status bliep-bridge`), puts **Bliep** in your
-   app menu, and merges the hooks and statusline into `~/.claude/settings.json`. It shows a diff and asks first, keeps
-   your own statusline and makes a backup; `claude-hooks/install.sh --uninstall` reverts it.
+   app menu and in the tray at login, and merges the hooks and statusline into `~/.claude/settings.json`. It shows a
+   diff and asks first, keeps your own statusline and makes a backup; `claude-hooks/install.sh --uninstall` reverts it.
 
 3. **Open Bliep from the app menu**, search for the board on the **Bordje** tab and choose it. Hold the board's screen
    for 3 seconds, then click **Koppelen**. Then fill in
@@ -275,6 +275,12 @@ How the sources are read:
   break suggestions.
 
 ## Companion app
+
+Bliep lives in the tray (GNOME needs the AppIndicator extension, on by default on Ubuntu): it starts there at login,
+a click on Bliep's face shows its menu (**Bliep openen**, **Afsluiten**), a double click opens the window right away
+and closing the window puts it back in the tray. Without a tray the window opens and closing it quits. The tabs are
+on the left. Running `install.sh` again turns the tray at login back on; remove
+`~/.config/autostart/bliep-companion.desktop` to stop it.
 
 | Tab | What |
 |---|---|

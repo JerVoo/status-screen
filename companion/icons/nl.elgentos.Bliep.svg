@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 200 200">
+  <!-- App icon: Bliep's idle face (design/faces/idle.svg) in neon cyan on a dark tile, with a magenta ghost -->
+  <rect x="10" y="10" width="180" height="180" rx="44" fill="#0B0716" stroke="#2B1A4D" stroke-width="4"/>
+  <g transform="translate(-3 -5)" opacity="0.75">
+    <rect x="54" y="58" width="30" height="48" rx="15" fill="#FF2A6D"/>
+    <rect x="116" y="58" width="30" height="48" rx="15" fill="#FF2A6D"/>
+    <path d="M80 134 Q100 152 120 134" stroke="#FF2A6D" stroke-width="8" fill="none" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(1 -5)">
+    <rect x="54" y="58" width="30" height="48" rx="15" fill="#00F0FF"/>
+    <rect x="116" y="58" width="30" height="48" rx="15" fill="#00F0FF"/>
+    <circle cx="74.4" cy="70" r="5.5" fill="#0B0716"/>
+    <circle cx="136.4" cy="70" r="5.5" fill="#0B0716"/>
+    <path d="M80 134 Q100 152 120 134" stroke="#00F0FF" stroke-width="8" fill="none" stroke-linecap="round"/>
+    <ellipse cx="44" cy="126" rx="13" ry="7" fill="#FF2A6D" opacity="0.6"/>
+    <ellipse cx="156" cy="126" rx="13" ry="7" fill="#FF2A6D" opacity="0.6"/>
+  </g>
+</svg>
