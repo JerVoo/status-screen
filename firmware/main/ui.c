@@ -515,6 +515,7 @@ static struct {
     int secret_taps;
     uint32_t last_tap_at;
     lv_obj_t *sn_board;
+    int food_glow; /* 0..LV_OPA_COVER: the pulse around the food */
     lv_obj_t *sn_over;
     lv_obj_t *sn_hint;
     bool resting;      /* rest screen chosen by a swipe up: until a tap, a swipe or a new alert */
@@ -2129,14 +2130,69 @@ static void send(const char *json);
 #define SNAKE_HINT_Y 36
 #define SNAKE_BOARD_Y 58
 #define SNAKE_OVER_MS 4000  /* game over, then back to the overview unless tapped */
-#define SNAKE_TAIL_OPA 90   /* the tail fades to this */
+#define SNAKE_TAIL_OPA 40   /* the tail fades to this */
+#define SNAKE_CYCLE_MS 6000 /* once through all colours of the snake */
+#define SNAKE_HEAD_TINT 110 /* of 255: how much white lightens the head */
+#define FOOD_PULSE_MS 700   /* the glow around the food swells and fades in this */
+#define FOOD_GLOW_RINGS 3   /* soft rings around the food */
+#define FOOD_RING_MIN 2     /* px between the rings at the smallest of the pulse */
+#define FOOD_RING_GROW 3    /* px more at its largest */
+#define FOOD_RING_OPA 70    /* of the innermost ring at the largest; outer rings are fainter */
 
-static void draw_cell(lv_layer_t *layer, const lv_area_t *board, snake_cell_t cell, lv_draw_rect_dsc_t *dsc)
+static lv_area_t cell_area(const lv_area_t *board, snake_cell_t cell)
 {
     int x = board->x1 + SNAKE_BORDER + cell.x * SNAKE_CELL + SNAKE_GAP / 2;
     int y = board->y1 + SNAKE_BORDER + cell.y * SNAKE_CELL + SNAKE_GAP / 2;
-    lv_area_t area = {x, y, x + SNAKE_CELL - SNAKE_GAP - 1, y + SNAKE_CELL - SNAKE_GAP - 1};
+    return (lv_area_t){x, y, x + SNAKE_CELL - SNAKE_GAP - 1, y + SNAKE_CELL - SNAKE_GAP - 1};
+}
+
+static void draw_cell(lv_layer_t *layer, const lv_area_t *board, snake_cell_t cell, lv_draw_rect_dsc_t *dsc)
+{
+    lv_area_t area = cell_area(board, cell);
     lv_draw_rect(layer, dsc, &area);
+}
+
+/* Only the food and its glow are drawn again for the pulse, not the whole board. */
+static void food_glow_cb(void *obj, int32_t value)
+{
+    ui.food_glow = value;
+    lv_area_t board;
+    lv_obj_get_coords((lv_obj_t *)obj, &board);
+    lv_area_t area = cell_area(&board, ui.snake.food);
+    int reach = FOOD_GLOW_RINGS * (FOOD_RING_MIN + FOOD_RING_GROW) + 1;
+    lv_area_increase(&area, reach, reach);
+    lv_obj_invalidate_area((lv_obj_t *)obj, &area);
+}
+
+/* The whole snake slowly runs through the palette, blending from one colour into the next (the food keeps magenta). */
+static lv_color_t snake_color(void)
+{
+    static const uint32_t COLORS[] = {COLOR_SKY, COLOR_EVENT, COLOR_GREEN, COLOR_YELLOW, COLOR_ORANGE};
+    const int count = sizeof(COLORS) / sizeof(COLORS[0]);
+    uint32_t at = now_ms() % SNAKE_CYCLE_MS * (uint32_t)count; /* in colours, times SNAKE_CYCLE_MS */
+    int from = (int)(at / SNAKE_CYCLE_MS);
+    lv_opa_t mix = (lv_opa_t)(at % SNAKE_CYCLE_MS * LV_OPA_COVER / SNAKE_CYCLE_MS);
+    return lv_color_mix(lv_color_hex(COLORS[(from + 1) % count]), lv_color_hex(COLORS[from]), mix);
+}
+
+/* The food with a pulsing glow: rings that swell and brighten, fainter further out. */
+static void draw_food(lv_layer_t *layer, const lv_area_t *board)
+{
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_color = lv_color_hex(COLOR_MAGENTA);
+    lv_area_t food = cell_area(board, ui.snake.food);
+    int step = FOOD_RING_MIN + FOOD_RING_GROW * ui.food_glow / LV_OPA_COVER;
+    for (int ring = FOOD_GLOW_RINGS; ring > 0; ring--) {
+        lv_area_t area = food;
+        lv_area_increase(&area, ring * step, ring * step);
+        dsc.radius = SNAKE_FOOD_RADIUS + ring * step;
+        dsc.bg_opa = (lv_opa_t)((LV_OPA_20 + (FOOD_RING_OPA - LV_OPA_20) * ui.food_glow / LV_OPA_COVER) / ring);
+        lv_draw_rect(layer, &dsc, &area);
+    }
+    dsc.radius = SNAKE_FOOD_RADIUS;
+    dsc.bg_opa = LV_OPA_COVER;
+    lv_draw_rect(layer, &dsc, &food);
 }
 
 /* Drawn over the board instead of made of objects: up to 400 cells cost no LVGL memory. */
@@ -2147,17 +2203,16 @@ static void snake_draw(lv_event_t *event)
     lv_obj_get_coords(lv_event_get_target_obj(event), &board);
     lv_draw_rect_dsc_t dsc;
     lv_draw_rect_dsc_init(&dsc);
-    dsc.radius = SNAKE_FOOD_RADIUS;
-    dsc.bg_color = lv_color_hex(COLOR_MAGENTA);
-    draw_cell(layer, &board, ui.snake.food, &dsc);
+    draw_food(layer, &board);
     dsc.radius = SNAKE_BODY_RADIUS;
-    dsc.bg_color = lv_color_hex(ui.snake.alive ? COLOR_SKY : COLOR_RED);
+    lv_color_t color = ui.snake.alive ? snake_color() : lv_color_hex(COLOR_RED);
+    dsc.bg_color = color;
     int length = ui.snake.length;
-    for (int i = length - 1; i > 0; i--) { /* head last: on top */
+    for (int i = length - 1; i > 0; i--) { /* head last: on top; less intense towards the tail */
         dsc.bg_opa = (lv_opa_t)(LV_OPA_COVER - (LV_OPA_COVER - SNAKE_TAIL_OPA) * i / length);
         draw_cell(layer, &board, snake_at(&ui.snake, i), &dsc);
     }
-    dsc.bg_color = lv_color_hex(COLOR_WHITE);
+    dsc.bg_color = lv_color_mix(lv_color_white(), color, SNAKE_HEAD_TINT);
     dsc.bg_opa = LV_OPA_COVER;
     draw_cell(layer, &board, snake_at(&ui.snake, 0), &dsc);
 }
@@ -2168,6 +2223,7 @@ static void build_snake(void)
     int size = SNAKE_COLS * SNAKE_CELL + 2 * SNAKE_BORDER;
     ui.sn_board = tile(root, (SCREEN_SIZE - size) / 2, SNAKE_BOARD_Y, size, size);
     lv_obj_add_event_cb(ui.sn_board, snake_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    loop_anim(ui.sn_board, food_glow_cb, 0, LV_OPA_COVER, FOOD_PULSE_MS, true);
     ui.sn_over = label(root, &orb_29, COLOR_RED);
     lv_label_set_text(ui.sn_over, "GAME OVER");
     lv_obj_align(ui.sn_over, LV_ALIGN_CENTER, 0, SNAKE_OVER_Y);
