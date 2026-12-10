@@ -24,6 +24,8 @@ SCREENS = {
     "claude_waiting": "Claude wacht",
     "permission": "Claude vraagt toestemming",
     "mr_approved": "MR goedgekeurd",
+    "threads_resolved": "Threads opgelost",
+    "senor_resolved": "Threads opgelost door Señor Code",
     "claude_done": "Claude klaar",
     "pipeline_success": "Pipeline geslaagd",
     "toast": "Toast: agent gestart",
@@ -146,6 +148,10 @@ def _gitlab_events(name: str, now: float) -> list[dict]:
         return [_event(name, now - 20, path="acme/magento2", ref="master") | {"at": now - 20}]
     if name == "deploy_failed":
         return [_event(name, now, path="acme/magento2", ref="master", job="deploy:production")]
+    if name in ("threads_resolved", "senor_resolved"):
+        by = "Señor Code" if name == "senor_resolved" else "Sanne de Vries"
+        return [_event(name, now - 60, path="globex/magento2", iid=512, title="Voorraad per filiaal tonen", ticket=903,
+                       threads=3, by=by) | {"at": now - 60}]
     if name == "mr_approved":
         return [_event(name, now - 20, path="acme/magento2", iid=482, title="Caching voor zoekresultaten",
                        ticket=1234, approvals="2/2", mergeable=True) | {"at": now - 20}]

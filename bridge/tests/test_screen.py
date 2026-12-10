@@ -64,6 +64,19 @@ class PriorityTest(unittest.TestCase):
         self.assertEqual((ev["fx"], ev["at"], ev["du"]), ("confetti", int(WORKTIME - 30), 120))
         self.assertEqual(ev["ft"][1], "verdwijnt over 2 min")
 
+    def test_resolved_threads_alert_and_senor_code_wears_his_sombrero(self) -> None:
+        state = state_with(WORKTIME)
+        fields = {"path": "globex/magento2", "iid": 77, "title": "Voorraad", "threads": 2, "url": "https://x/77"}
+        state["gitlab"]["events"] = [gitlab_event("threads_resolved", WORKTIME, by="Sanne", **fields)]
+        ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
+        self.assertEqual(ev["cd"], [["!77 Voorraad", "2 threads · Globex B.V."], ["Sanne", "loste ze op"]])
+        self.assertNotIn("acc", ev)
+        state["gitlab"]["events"] = [gitlab_event("senor_resolved", WORKTIME, by="Señor Code", **fields)]
+        ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
+        self.assertEqual(ev["acc"], [["sombrero", screen.SOMBRERO], ["moustache", screen.MOUSTACHE]])
+        self.assertEqual(ev["fc"], screen.SOMBRERO)
+        self.assertEqual((ev["tag"], ev["ft"][0]), ("SENOR_CODE//RESOLVED", "Tik om te openen"))
+
     def test_waiting_combines_sessions_and_acks_them_together(self) -> None:
         state = state_with(WORKTIME)
         state["gitlab"]["events"] = [gitlab_event("mr_approved", WORKTIME)]

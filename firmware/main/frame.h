@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #define FRAME_CARDS 3
+#define FRAME_ALERT_ACCS 2 /* = FACE_ACC_SLOTS */
 #define FRAME_SESSIONS 3
 #define FRAME_AGENTS 3
 #define FRAME_LIST 5
@@ -44,6 +45,11 @@ typedef struct {
     char text[32];
     uint32_t dot;
 } frame_tile_t;
+
+typedef struct {
+    char name[12]; /* "sombrero", "moustache", ... as in ACC_NAMES */
+    uint32_t color;
+} frame_acc_t;
 
 typedef struct {
     int pct; /* -1: no data */
@@ -159,6 +165,7 @@ typedef struct {
     struct {
         uint32_t bg;
         uint32_t ink;
+        uint32_t face; /* Bliep's colour on this alert: the ink unless the bridge sends another */
         char mood[16];
         char tag[24];
         char title[32];
@@ -173,6 +180,8 @@ typedef struct {
         char button[20]; /* e.g. "Open Meet"; empty = no button */
         char question[200]; /* what Claude asks (UTF-8, at most 160 characters); empty = none */
         char permission[48]; /* id to answer with a swipe: right allows, left denies; empty = no permission prompt */
+        frame_acc_t accs[FRAME_ALERT_ACCS]; /* what Bliep wears on this alert instead of today's accessory */
+        int acc_count;
     } alert;
     struct {
         bool valid; /* a deploy of mine to production runs: it takes the middle row of the overview */

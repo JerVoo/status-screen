@@ -31,6 +31,8 @@ typedef enum {
     ACC_ANTENNA,
     ACC_SCARF,
     ACC_CROWN,
+    ACC_SOMBRERO,
+    ACC_MOUSTACHE,
     ACC_COUNT,
     ACC_NONE = ACC_COUNT,
 } acc_id_t;
@@ -61,4 +63,4 @@ extern const lv_image_dsc_t *const acc_images_30[ACC_COUNT];
 extern const lv_image_dsc_t face_drop_30;
 
 #define FACE_NAMES {"idle", "working", "waiting", "happy", "party", "worried", "failed", "sleep", "look_left", "look_right", "blink", "yawn", "whistle", "sweat", "angry", "wink", "smirk"}
-#define ACC_NAMES {"cap", "shades", "headphones", "antenna", "scarf", "crown"}
+#define ACC_NAMES {"cap", "shades", "headphones", "antenna", "scarf", "crown", "sombrero", "moustache"}

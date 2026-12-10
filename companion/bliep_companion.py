@@ -712,6 +712,7 @@ KIND_TEXT = {"pipeline_failed": "Pipeline gefaald", "pipeline_success": "Pipelin
              "deploy_failed": "Deploy mislukt", "deploy_success": "Live op productie",
              "site_down": "Site plat", "site_up": "Site weer online",
              "mr_changes_requested": "Wijzigingen gevraagd", "mr_approved": "MR goedgekeurd",
+             "threads_resolved": "Threads opgelost", "senor_resolved": "Señor Code loste je threads op",
              "client_comment": "Klant reageert"}
 
 

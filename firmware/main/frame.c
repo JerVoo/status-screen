@@ -192,6 +192,7 @@ static void parse_alert(const cJSON *ev, frame_t *out)
 {
     out->alert.bg = parse_color(get(ev, "bg"));
     out->alert.ink = parse_color(get(ev, "ink"));
+    out->alert.face = cJSON_IsString(get(ev, "fc")) ? parse_color(get(ev, "fc")) : out->alert.ink;
     COPY(out->alert.mood, get(ev, "mood"));
     COPY(out->alert.tag, get(ev, "tag"));
     COPY(out->alert.title, get(ev, "ti"));
@@ -212,6 +213,12 @@ static void parse_alert(const cJSON *ev, frame_t *out)
     COPY(out->alert.button, get(ev, "bt"));
     COPY(out->alert.question, get(ev, "q"));
     COPY(out->alert.permission, get(ev, "pm"));
+    const cJSON *accs = get(ev, "acc");
+    out->alert.acc_count = clamp_count(accs, FRAME_ALERT_ACCS);
+    for (int i = 0; i < out->alert.acc_count; i++) {
+        COPY(out->alert.accs[i].name, at(at(accs, i), 0));
+        out->alert.accs[i].color = parse_color(at(at(accs, i), 1));
+    }
 }
 
 /* {t: project, r: ref, pct, st: stage, j: job, id} */

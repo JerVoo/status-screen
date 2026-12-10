@@ -949,10 +949,22 @@ static lv_obj_t *view(uint32_t bg)
     return obj;
 }
 
-/* Bliep wears today's accessory everywhere; render_alert repaints it in the alert's ink, so it shows on the colour. */
+/* Bliep wears today's accessory everywhere, on an alert in the alert's ink so it shows on the colour. An alert with
+ * accessories of its own (Señor Code's sombrero and moustache) puts those on instead, in their own colours. */
+_Static_assert(FRAME_ALERT_ACCS <= FACE_ACC_SLOTS, "an alert wears at most FACE_ACC_SLOTS accessories");
+
 static void wear(face_t *face)
 {
-    face_wear(face, ui.frame.overview.acc, face == ui.al_face ? ui.frame.alert.ink : ui.frame.overview.acc_color);
+    bool alert = face == ui.al_face;
+    if (alert && ui.frame.alert.acc_count > 0) {
+        for (int slot = 0; slot < FACE_ACC_SLOTS; slot++) {
+            const frame_acc_t *acc = slot < ui.frame.alert.acc_count ? &ui.frame.alert.accs[slot] : NULL;
+            face_wear(face, slot, acc ? acc->name : NULL, acc ? acc->color : 0);
+        }
+        return;
+    }
+    face_wear(face, 0, ui.frame.overview.acc, alert ? ui.frame.alert.ink : ui.frame.overview.acc_color);
+    face_wear(face, 1, NULL, 0);
 }
 
 static face_t *view_face(lv_obj_t *parent, int size)
@@ -1897,8 +1909,8 @@ static void render_alert(void)
     snprintf(head, sizeof(head), "// ALERT %s", clock);
     style_bar(PAD_WIDE, ink, ink, head);
     set_bg(ui.views[VIEW_ALERT], bg);
-    face_set(ui.al_face, face_id_from_name(ui.frame.alert.mood), ink);
-    face_wear(ui.al_face, ui.frame.overview.acc, ink);
+    face_set(ui.al_face, face_id_from_name(ui.frame.alert.mood), ui.frame.alert.face);
+    wear(ui.al_face);
     set_upper(ui.al_tag, ui.frame.alert.tag);
     set_color(ui.al_tag, bg);
     set_bg(ui.al_tag, ink);

@@ -14,11 +14,11 @@ struct face {
     lv_obj_t *glow;
     lv_obj_t *img;
     lv_obj_t *drop;
-    lv_obj_t *acc;
+    lv_obj_t *acc[FACE_ACC_SLOTS];
     const lv_image_dsc_t *const *images;
     const lv_image_dsc_t *const *accs;
-    acc_id_t worn;
-    uint32_t acc_color;
+    acc_id_t worn[FACE_ACC_SLOTS];
+    uint32_t acc_color[FACE_ACC_SLOTS];
     const lv_image_dsc_t *const *glows;
     const lv_image_dsc_t *drop_image;
     lv_timer_t *blink_timer;
@@ -118,34 +118,39 @@ face_t *face_create(lv_obj_t *parent, int size)
     face->drop = make_image(face->box, size);
     lv_image_set_src(face->drop, face->drop_image);
     lv_obj_set_style_image_recolor(face->drop, lv_color_hex(DROP_COLOR), 0);
-    face->acc = make_image(face->box, size);
-    lv_obj_set_hidden(face->acc, true);
-    face->worn = ACC_NONE;
+    for (int slot = 0; slot < FACE_ACC_SLOTS; slot++) {
+        face->acc[slot] = make_image(face->box, size);
+        lv_obj_set_hidden(face->acc[slot], true);
+        face->worn[slot] = ACC_NONE;
+    }
     face->color = 0xE6E6E6;
     face->mood = FACE_IDLE;
     show(face, FACE_IDLE);
     return face;
 }
 
-void face_wear(face_t *face, const char *accessory, uint32_t color)
+void face_wear(face_t *face, int slot, const char *accessory, uint32_t color)
 {
+    if (slot < 0 || slot >= FACE_ACC_SLOTS) {
+        return;
+    }
     acc_id_t id = ACC_NONE;
     for (int i = 0; accessory != NULL && i < ACC_COUNT; i++) {
         if (strcmp(ACCESSORIES[i], accessory) == 0) {
             id = (acc_id_t)i;
         }
     }
-    if (id == face->worn && color == face->acc_color) {
+    if (id == face->worn[slot] && color == face->acc_color[slot]) {
         return;
     }
-    face->worn = id;
-    face->acc_color = color;
-    lv_obj_set_hidden(face->acc, id == ACC_NONE);
+    face->worn[slot] = id;
+    face->acc_color[slot] = color;
+    lv_obj_set_hidden(face->acc[slot], id == ACC_NONE);
     if (id == ACC_NONE) {
         return;
     }
-    lv_image_set_src(face->acc, face->accs[id]);
-    lv_obj_set_style_image_recolor(face->acc, lv_color_hex(color), 0);
+    lv_image_set_src(face->acc[slot], face->accs[id]);
+    lv_obj_set_style_image_recolor(face->acc[slot], lv_color_hex(color), 0);
 }
 
 lv_obj_t *face_obj(face_t *face)
@@ -273,8 +278,10 @@ void face_move(face_t *face, int dx, int dy, int rotation, int scale)
     animate(face->box, translate_y_cb, lv_obj_get_style_translate_y(face->box, 0), dy);
     animate(face->img, rotation_cb, lv_image_get_rotation(face->img), rotation);
     animate(face->img, scale_cb, (int32_t)lv_image_get_scale(face->img), scale);
-    animate(face->acc, rotation_cb, lv_image_get_rotation(face->acc), rotation); /* the accessory stays on */
-    animate(face->acc, scale_cb, (int32_t)lv_image_get_scale(face->acc), scale);
+    for (int slot = 0; slot < FACE_ACC_SLOTS; slot++) { /* the accessories stay on */
+        animate(face->acc[slot], rotation_cb, lv_image_get_rotation(face->acc[slot]), rotation);
+        animate(face->acc[slot], scale_cb, (int32_t)lv_image_get_scale(face->acc[slot]), scale);
+    }
 }
 
 void face_destroy(face_t *face)

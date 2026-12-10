@@ -25,10 +25,28 @@ class FakeClient:
         self.levels = {2: 30, 9: 20}
         self.pipelines: list[dict] = []
         self.jobs = [{"name": "unit-tests", "stage": "test"}]
+        self.comments: list[dict] = []  # my comment events
+        self.reviewed = [{"project_id": 9, "iid": 77, "title": "Voorraad", "updated_at": "r1", "description": "",
+                          "references": {"full": "globex/magento2!77"}, "web_url": "https://x/77"}]
+        self.discussions: list[dict] = []
+        self.discussion_calls = 0
+        self.gone: set[str] = set()  # paths that answer 404
+
+    get_all = gitlab.Client.get_all
 
     def get(self, path: str, params=None):
+        if path in self.gone:
+            raise gitlab.GitLabError("HTTP 404", 404)
         if path == "/user":
             return ME
+        if path == "/events":
+            return self.comments
+        if path == "/projects/9/merge_requests":
+            return self.reviewed
+        if path.endswith("/discussions"):
+            self.discussion_calls += 1
+            page = params["page"]
+            return self.discussions[(page - 1) * gitlab.PAGE_SIZE:page * gitlab.PAGE_SIZE]
         if path == "/merge_requests":
             return self.mrs
         if path == "/issues":
@@ -215,6 +233,89 @@ class PollerTest(unittest.TestCase):
         self.poll()
         self.poller._set_status(configured=True, ok=False, error="HTTP 502")
         self.assertEqual((self.store.data["gitlab"]["deploys"], self.poller.deploying), ([], False))
+
+
+def thread(author: str, resolved_by: str = "", at: str = "") -> dict:
+    note = {"author": {"username": author}, "resolvable": True, "resolved": bool(resolved_by)}
+    if resolved_by:
+        note.update(resolved_by={"username": resolved_by, "name": resolved_by.title()}, resolved_at=at)
+    return {"notes": [note]}
+
+
+class ThreadsTest(unittest.TestCase):
+    """Alerts when the threads I opened in someone else's MR are all resolved."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "state.json")
+        self.poller = gitlab.Poller(self.store, lambda: {"gitlab": {"url": "x", "token": "t", "extra_projects": []}})
+        self.client = FakeClient()
+        self.client.mrs, self.client.issues = [], []
+        self.client.comments = [{"project_id": 9, "note": {"noteable_type": "MergeRequest", "noteable_iid": 77}},
+                                {"project_id": 9, "note": {"noteable_type": "Issue", "noteable_iid": 5}}]
+        plain_comment = {"notes": [{"author": {"username": "me"}}]}
+        self.client.discussions = [thread("me"), thread("me"), thread("col"), plain_comment]
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def poll(self) -> list[dict]:
+        self.poller._poll(self.client, {"url": "x", "token": "t", "extra_projects": []})
+        return [e for e in self.store.data["gitlab"]["events"] if e["active"]]
+
+    def resolve(self, last_by: str, at: str = "2026-12-10T11:00") -> None:
+        self.client.discussions[:2] = [thread("me", "jeroen", "2026-12-10T10:00"), thread("me", last_by, at)]
+
+    def test_senor_code_resolving_my_threads(self) -> None:
+        self.assertEqual(self.poll(), [])
+        self.assertEqual(self.store.data["gitlab"]["seen"]["threads"]["9-77"]["open"], 2)
+        self.resolve("senorcode")
+        events = self.poll()
+        self.assertEqual([e["kind"] for e in events], ["senor_resolved"])
+        self.assertEqual((events[0]["threads"], events[0]["by"], events[0]["iid"]), (2, "Senorcode", 77))
+        self.assertEqual(len(self.poll()), 1)  # stays until tapped
+        self.client.discussions.append(thread("me"))
+        self.assertEqual(self.poll(), [])  # a new open thread of mine: the alert goes
+        self.client.discussions[-1] = thread("me", "senorcode", "2026-12-10T12:00")
+        self.assertEqual(len(self.poll()), 1)  # resolved again: a new alert
+
+    def test_someone_else_resolving_my_threads(self) -> None:
+        self.poll()
+        self.resolve("col")
+        self.assertEqual([e["kind"] for e in self.poll()], ["threads_resolved"])
+
+    def test_resolving_them_myself_is_no_news(self) -> None:
+        self.poll()
+        self.resolve("me")
+        self.assertEqual(self.poll(), [])
+
+    def test_unchanged_mr_without_open_threads_or_alert_is_not_fetched_again(self) -> None:
+        self.poll()
+        self.resolve("me")
+        self.poll()
+        calls = self.client.discussion_calls
+        self.poll()
+        self.assertEqual(self.client.discussion_calls, calls)
+
+    def test_merged_mr_is_no_longer_watched(self) -> None:
+        self.poll()
+        self.client.comments, self.client.reviewed = [], []
+        self.poll()
+        self.assertEqual(self.store.data["gitlab"]["seen"]["threads"], {})
+
+    def test_my_threads_beyond_the_first_page_count(self) -> None:
+        self.client.discussions = [thread("col") for _ in range(gitlab.PAGE_SIZE)] + [thread("me"), thread("me")]
+        self.poll()
+        self.client.discussions[-2] = thread("me", "senorcode", "2026-12-10T11:00")
+        self.assertEqual(self.poll(), [])  # the other one on page 2 is still open
+        self.assertEqual(self.store.data["gitlab"]["seen"]["threads"]["9-77"]["open"], 1)
+
+    def test_project_out_of_reach_is_dropped_without_stopping_the_poll(self) -> None:
+        self.poll()
+        self.client.gone.add("/projects/9/merge_requests")
+        self.poll()
+        self.assertEqual(self.store.data["gitlab"]["seen"]["threads"], {})
+        self.assertTrue(self.store.data["gitlab"]["ok"])
 
 
 if __name__ == "__main__":

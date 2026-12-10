@@ -33,6 +33,13 @@ FINISHED_JOB = {"success", "failed", "canceled", "skipped"}
 ACTIVE_PIPELINE = {"created", "waiting_for_resource", "preparing", "pending", "running"}
 MANUAL_FOR = 2 * 3600
 FAILED_KINDS = {"pipeline_failed", "deploy_failed"}
+THREAD_LOOKBACK_DAYS = 14  # MRs I commented on in this window are watched for my threads being resolved
+THREAD_LOOKBACK = THREAD_LOOKBACK_DAYS * 86400
+PAGE_SIZE = 100
+MAX_PAGES = 10  # at most this many pages of one list (1000 items)
+GONE = {403, 404}  # a project I can no longer see: stop watching its MRs
+SENOR_CODE = "senorcode"  # GitLab user of Señor Code: his own alert when he resolves my threads
+THREAD_KINDS = {"threads_resolved", "senor_resolved"}
 TICKET_REF = re.compile(r"(?<![\w!])(?P<path>[\w.-]+(?:/[\w.-]+)+)?#(?P<iid>\d+)\b")
 
 
@@ -47,6 +54,16 @@ class Client:
         self.base = url.rstrip("/") + "/api/v4"
         self.token = token
         self.timeout = timeout
+
+    def get_all(self, path: str, params: dict) -> list:
+        """Every page of a list, up to MAX_PAGES."""
+        items: list = []
+        for page in range(1, MAX_PAGES + 1):
+            batch = self.get(path, {**params, "per_page": PAGE_SIZE, "page": page})
+            items += batch
+            if len(batch) < PAGE_SIZE:
+                break
+        return items
 
     def get(self, path: str, params: dict | list | None = None) -> object:
         query = f"?{urllib.parse.urlencode(params, doseq=True)}" if params else ""
@@ -109,6 +126,32 @@ def linked_ticket(description: str, project_path: str) -> tuple[str, int]:
     if not match:
         return "", 0
     return match.group("path") or project_path, int(match.group("iid"))
+
+
+def forget(watched: dict, keys: list[str]) -> None:
+    for key in keys:
+        watched.pop(key, None)
+
+
+def forget_quiet(watched: dict, now: float) -> None:
+    """MRs I have not commented on for THREAD_LOOKBACK, with nothing of mine open and no alert up."""
+    quiet = [key for key, entry in watched.items()
+             if entry.get("open") == 0 and not entry.get("alert") and now - entry.get("seen_at", 0) > THREAD_LOOKBACK]
+    forget(watched, quiet)
+
+
+def is_my_thread(discussion: dict, username: str) -> bool:
+    """A resolvable thread I started (not a system note, not a plain comment)."""
+    first = (discussion.get("notes") or [{}])[0]
+    return bool(first.get("resolvable")) and (first.get("author") or {}).get("username") == username
+
+
+def last_resolved(notes: list[dict]) -> dict:
+    """The most recently resolved of these threads with a known resolver ({} when there is none)."""
+    resolved = [n for n in notes if n.get("resolved") and n.get("resolved_by")]
+    if not resolved:
+        return {}
+    return max(resolved, key=lambda n: n.get("resolved_at") or "")
 
 
 def check_connection(url: str, token: str) -> str:
@@ -222,6 +265,7 @@ class Poller:
         mrs = client.get("/merge_requests", {"scope": "created_by_me", "state": "opened", "per_page": 100})
         new_events, active_keys, summary, listing = self._check_mrs(client, mrs, seen, first, now)
         issue_events = self._check_issues(client, me, seen, first, now)
+        thread_events, thread_keys = self._check_threads(client, me, seen, first, now)
         projects = {mr["project_id"] for mr in mrs} | self._extra_projects(client, cfg)
         # Deploys first: one that ends between the two checks is then caught by the pipelines check right after.
         deploys = self._check_deploys(client, projects, me, now)
@@ -230,8 +274,8 @@ class Poller:
         self._was_deploying = bool(deploys)
         seen["initialized"] = True
         seen["last_poll"] = now
-        self._commit(new_events + issue_events + pipe_events, active_keys, recovered, summary, listing, seen, now,
-                     deploys)
+        self._commit(new_events + issue_events + thread_events + pipe_events, active_keys | thread_keys, recovered,
+                     summary, listing, seen, now, deploys)
 
     def _extra_projects(self, client: Client, cfg: dict) -> set[int]:
         ids = set()
@@ -327,6 +371,86 @@ class Poller:
             return ""
         return f"{info['given']}/{info['given'] + info['left']}"
 
+    def _check_threads(self, client: Client, me: dict, seen: dict, first: bool,
+                       now: float) -> tuple[list[dict], set[str]]:
+        """Open MRs where I started threads: an alert once someone else resolves the last of them."""
+        watched = seen.setdefault("threads", {})
+        for pid, iid in self._commented_mrs(client, now):
+            watched.setdefault(f"{pid}-{iid}", {"project": pid, "iid": iid})["seen_at"] = now
+        forget_quiet(watched, now)
+        by_project: dict[int, list[str]] = {}
+        for key, entry in watched.items():
+            by_project.setdefault(entry["project"], []).append(key)
+        events: list[dict] = []
+        for pid, keys in by_project.items():
+            events += self._project_threads(client, me, pid, keys, watched, first, now)
+        return events, {entry["alert"] for entry in watched.values() if entry.get("alert")}
+
+    def _project_threads(self, client: Client, me: dict, pid: int, keys: list[str], watched: dict, first: bool,
+                         now: float) -> list[dict]:
+        try:
+            mrs = {mr["iid"]: mr for mr in self._open_mrs(client, pid, [watched[key]["iid"] for key in keys])}
+            events: list[dict] = []
+            for key in keys:
+                events += self._mr_threads(client, me, mrs.get(watched[key]["iid"]), key, watched, first, now)
+            return events
+        except GitLabError as exc:
+            log.info("Threads in project %s niet op te halen: %s", pid, exc)
+            forget(watched, keys if exc.status in GONE else [])
+            return []
+
+    def _mr_threads(self, client: Client, me: dict, mr: dict | None, key: str, watched: dict, first: bool,
+                    now: float) -> list[dict]:
+        if mr is None:
+            forget(watched, [key])  # merged, closed or gone
+            return []
+        return self._thread_events(client, me, mr, key, watched[key], first, now)
+
+    @staticmethod
+    def _commented_mrs(client: Client, now: float) -> set[tuple[int, int]]:
+        after = datetime.fromtimestamp(now - THREAD_LOOKBACK).date().isoformat()
+        notes = client.get_all("/events", {"action": "commented", "after": after})
+        return {(e["project_id"], e["note"]["noteable_iid"]) for e in notes
+                if (e.get("note") or {}).get("noteable_type") == "MergeRequest" and e["note"].get("noteable_iid")}
+
+    @staticmethod
+    def _open_mrs(client: Client, pid: int, iids: list[int]) -> list[dict]:
+        mrs: list[dict] = []
+        for start in range(0, len(iids), PAGE_SIZE):
+            chunk = [("iids[]", str(iid)) for iid in iids[start:start + PAGE_SIZE]]
+            mrs += client.get(f"/projects/{pid}/merge_requests", [("state", "opened"), ("per_page", PAGE_SIZE)] + chunk)
+        return mrs
+
+    def _thread_events(self, client: Client, me: dict, mr: dict, key: str, entry: dict, first: bool,
+                       now: float) -> list[dict]:
+        """Counts my unresolved threads; an event when that drops to zero and I did not resolve the last one."""
+        quiet = entry.get("open") == 0 and not entry.get("alert")
+        if quiet and entry.get("updated") == mr.get("updated_at"):
+            return []  # nothing open of mine, no alert up and the MR did not change: no need to fetch its threads
+        entry["updated"] = mr.get("updated_at")
+        discussions = client.get_all(f"/projects/{mr['project_id']}/merge_requests/{mr['iid']}/discussions", {})
+        mine = [d["notes"][0] for d in discussions if is_my_thread(d, me["username"])]
+        before = entry.get("open")
+        entry["open"] = sum(1 for note in mine if not note.get("resolved"))
+        if entry["open"]:
+            entry.pop("alert", None)  # one of mine is open again: the alert goes
+        if first or not before or entry["open"] or not mine:
+            return []
+        last = last_resolved(mine)
+        resolver = last.get("resolved_by") or {}
+        if resolver.get("username", "") in ("", me["username"]):
+            return []  # I closed the last one myself: nothing to look at
+        # The id holds the moment, so the same MR resolved again later (or watched again) is a new alert.
+        entry["alert"] = f"threads-{key}-{last.get('resolved_at', '')}"
+        project_path = reference_path(mr, "!")
+        _ticket_path, ticket = linked_ticket(mr.get("description") or "", project_path)
+        senor = resolver.get("username") == SENOR_CODE
+        return [{
+            "id": entry["alert"], "kind": "senor_resolved" if senor else "threads_resolved",
+            "body": f"{project_name(project_path)} · !{mr['iid']}\n{mr['title']}", "at": now, "active": True,
+            "path": project_path, "iid": mr["iid"], "title": mr["title"], "ticket": ticket,
+            "threads": len(mine), "by": resolver.get("name", ""), "url": mr.get("web_url", ""),
+        }]
 
     def _check_issues(self, client: Client, me: dict, seen: dict, first: bool, now: float) -> list[dict]:
         """Comments by clients (role below Developer) on open tickets assigned to me."""
@@ -491,7 +615,7 @@ class Poller:
     def _update_active(event: dict, active_changes: set[str], recovered: set) -> None:
         if not event["active"]:
             return
-        if event["kind"] == "mr_changes_requested":
+        if event["kind"] == "mr_changes_requested" or event["kind"] in THREAD_KINDS:
             event["active"] = event["id"] in active_changes
         if event["kind"] not in FAILED_KINDS:
             return

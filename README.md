@@ -34,7 +34,7 @@ alerts when something needs you, and nothing at all when nothing happens.
 |---|---|
 | **Claude Code** (hooks + statusline) | Running sessions per client with their main agent and subagents (model, context size), "Claude wacht" with the question it asks (a permission prompt is answered with a swipe: right allows, left denies), "Claude klaar" when a turn ends, a toast when a session or agent starts |
 | **Claude usage** (statusline `rate_limits`) | 5-hour and weekly usage bars; a card at 80 % and again at 95 % |
-| **GitLab** (your account) | Your open MRs (approved, denied, open), today's pipelines, alerts for an approved MR, requested changes, a failed or passed pipeline and client comments on your tickets |
+| **GitLab** (your account) | Your open MRs (approved, denied, open), today's pipelines, alerts for an approved MR, requested changes, a failed or passed pipeline, client comments on your tickets and the threads you opened in an MR all being resolved |
 | **Deploys** (pipelines you start on `master`/`main`) | Live progress in the middle row of the overview, then "Live op productie" or "Deploy mislukt" |
 | **Google Calendar** (secret iCal address) | Your next appointment 30 minutes ahead in the overview, the whole screen 5 minutes ahead, with a button that opens its Google Meet on your laptop |
 | **Oh Dear** | A red alert when one of your sites goes down, a green one when it is back |
@@ -95,6 +95,11 @@ All images below are rendered from the real firmware code with the host simulato
 |---|---|---|
 | <img src="docs/screens/pipeline_success.png" width="240"> | <img src="docs/screens/mr_approved.png" width="240"> | <img src="docs/screens/mr_changes_requested.png" width="240"> |
 | For pipelines you started | Approvals complete or `Code review::approved` | `Code review::denied` on the MR or its ticket |
+
+| Threads resolved | Señor Code resolved them | |
+|---|---|---|
+| <img src="docs/screens/threads_resolved.png" width="240"> | <img src="docs/screens/senor_resolved.png" width="240"> | |
+| Someone resolved the last of the threads you opened in an open MR (one you commented on in the last 14 days); not when you resolved it yourself. Stays until tapped (opens the MR), until a thread of yours opens again or the MR is merged or closed | The same, when Señor Code (`senorcode`) resolved them: Bliep wears his sombrero and moustache | |
 
 | Client comment | Site down | Site back up |
 |---|---|---|

@@ -34,6 +34,9 @@ PURPLE = "B36BFF"
 MAGENTA = "FF2A6D"
 EVENT = "4D7CFF"  # appointments: electric blue, not a colour of danger
 VIOLET = "7B5CFF"
+SAND = "F7C873"  # Señor Code's alert: a warm desert yellow, so his orange sombrero and dark moustache show
+SOMBRERO = "E84A0A"
+MOUSTACHE = "54463F"
 MOOD_COLOR = {
     "idle": SKY, "sweat": ORANGE, "blink": SKY, "whistle": SKY, "yawn": SKY,
     "working": BLUE, "waiting": YELLOW, "happy": MAGENTA, "party": GREEN, "worried": ORANGE, "failed": RED,
@@ -53,6 +56,8 @@ class AlertStyle:
     priority: int  # lower wins
     pulses: int  # brightness pulses on the board: more for more urgent alerts
     effect: str = ""
+    wear: tuple[tuple[str, str], ...] = ()  # accessories (name, colour) Bliep wears on this alert instead of today's
+    face: str = ""  # Bliep's colour on this alert; empty = the ink
 
 
 ALERTS = {
@@ -60,6 +65,9 @@ ALERTS = {
     "mr_changes_requested": AlertStyle(ORANGE, "1F0E00", "worried", "MR//CHANGES_REQUESTED", "Wijzigingen\ngevraagd", 2, 2),
     "client_comment": AlertStyle(PURPLE, "14062A", "waiting", "TICKET//CLIENT_REPLY", "Klant\nreageert", 2, 2),
     "claude_waiting": AlertStyle(YELLOW, "1A1A00", "waiting", "CLAUDE//INPUT_REQUIRED", "Wacht\nop jou", 3, 2),
+    "threads_resolved": AlertStyle(BLUE, "001A20", "happy", "MR//THREADS_RESOLVED", "Threads\nopgelost", 3, 2),
+    "senor_resolved": AlertStyle(SAND, "2B1A10", "idle", "SENOR_CODE//RESOLVED", "¡Opgelost,\namigo!", 3, 2, "",
+                                 (("sombrero", SOMBRERO), ("moustache", MOUSTACHE)), SOMBRERO),
     "mr_approved": AlertStyle(GREEN, "00200F", "party", "MR//APPROVED", "Goed-\ngekeurd!", 4, 1, "confetti"),
     "claude_done": AlertStyle(SKY, "001A20", "happy", "CLAUDE//DONE", "Klaar!", 5, 1),
     "pipeline_success": AlertStyle(GREEN, "00200F", "happy", "PIPELINE//PASSED", "Pipeline\ngeslaagd", 5, 1),
@@ -249,6 +257,12 @@ def _gitlab_cards(event: dict, cfg: dict) -> list[list[str]]:
         return [_card(clients.label(client, event["path"]), event.get("ref", ""))]
     if kind == "client_comment":
         return [_card(f"#{event['iid']} {event['title']}", _joined(client, ", ".join(event.get("names", []))))]
+    if kind in ("threads_resolved", "senor_resolved"):
+        threads = plural(event.get("threads", 0), "thread", "threads")
+        mr = _card(f"!{event['iid']} {event['title']}", _joined(threads, client, ticket))
+        if kind == "senor_resolved":
+            return [mr, _card("Jouw beurt", "kijk je weer even?")]
+        return [mr, _card(event.get("by", ""), "loste ze op")]
     merge = "klaar om te mergen" if event.get("mergeable") else ""
     extra = _joined(event.get("approvals"), merge) if kind == "mr_approved" else ""
     return [_card(f"!{event['iid']} {event['title']}", _joined(client, ticket, extra))]
@@ -506,6 +520,10 @@ def _alert_block(alert: Alert, now: float) -> dict:
         block["q"] = alert.question
     if alert.permission:
         block["pm"] = alert.permission
+    if style.wear:
+        block["acc"] = [list(item) for item in style.wear]
+    if style.face:
+        block["fc"] = style.face
     return block
 
 
