@@ -192,7 +192,7 @@ seconds: both keep the AMOLED from burning in.
 <img src="docs/screens/snake.png" width="240" align="right">
 
 Tap five times quickly on the overview, next to the tiles (the clock is easiest): Bliep turns into a game of Snake.
-Swipe to steer; the snake gets faster with every bite. The high score is kept on the board. After a game over a tap
+Swipe to steer; the snake gets faster with every bite. Now and then a yellow bonus shows up for 6 seconds (it blinks before it goes): 3 points and 3 cells longer. The high score is kept on the board. After a game over a tap
 plays another round, otherwise the overview comes back after 4 seconds. A new alert ends the game.
 
 <br clear="right">

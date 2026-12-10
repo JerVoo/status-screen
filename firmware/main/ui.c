@@ -2138,6 +2138,8 @@ static void send(const char *json);
 #define FOOD_RING_MIN 2     /* px between the rings at the smallest of the pulse */
 #define FOOD_RING_GROW 3    /* px more at its largest */
 #define FOOD_RING_OPA 70    /* of the innermost ring at the largest; outer rings are fainter */
+#define BONUS_BLINK_MS 2000 /* a bonus blinks this long before it is gone */
+#define BONUS_BLINK_EVERY 250
 
 static lv_area_t cell_area(const lv_area_t *board, snake_cell_t cell)
 {
@@ -2152,16 +2154,27 @@ static void draw_cell(lv_layer_t *layer, const lv_area_t *board, snake_cell_t ce
     lv_draw_rect(layer, dsc, &area);
 }
 
-/* Only the food and its glow are drawn again for the pulse, not the whole board. */
+static void invalidate_food(lv_obj_t *board_obj, const lv_area_t *board, snake_cell_t cell)
+{
+    if (!snake_on_board(cell)) {
+        return;
+    }
+    lv_area_t area = cell_area(board, cell);
+    int reach = FOOD_GLOW_RINGS * (FOOD_RING_MIN + FOOD_RING_GROW) + 1;
+    lv_area_increase(&area, reach, reach);
+    lv_obj_invalidate_area(board_obj, &area);
+}
+
+/* Only the food, the bonus and their glow are drawn again for the pulse, not the whole board. */
 static void food_glow_cb(void *obj, int32_t value)
 {
     ui.food_glow = value;
     lv_area_t board;
     lv_obj_get_coords((lv_obj_t *)obj, &board);
-    lv_area_t area = cell_area(&board, ui.snake.food);
-    int reach = FOOD_GLOW_RINGS * (FOOD_RING_MIN + FOOD_RING_GROW) + 1;
-    lv_area_increase(&area, reach, reach);
-    lv_obj_invalidate_area((lv_obj_t *)obj, &area);
+    invalidate_food((lv_obj_t *)obj, &board, ui.snake.food);
+    if (ui.snake.bonus_on) {
+        invalidate_food((lv_obj_t *)obj, &board, ui.snake.bonus);
+    }
 }
 
 /* The whole snake slowly runs through the palette, blending from one colour into the next (the food keeps magenta). */
@@ -2175,13 +2188,16 @@ static lv_color_t snake_color(void)
     return lv_color_mix(lv_color_hex(COLORS[(from + 1) % count]), lv_color_hex(COLORS[from]), mix);
 }
 
-/* The food with a pulsing glow: rings that swell and brighten, fainter further out. */
-static void draw_food(lv_layer_t *layer, const lv_area_t *board)
+/* Food with a pulsing glow: rings that swell and brighten, fainter further out. */
+static void draw_food(lv_layer_t *layer, const lv_area_t *board, snake_cell_t cell, uint32_t color)
 {
+    if (!snake_on_board(cell)) {
+        return; /* no room left for it */
+    }
     lv_draw_rect_dsc_t dsc;
     lv_draw_rect_dsc_init(&dsc);
-    dsc.bg_color = lv_color_hex(COLOR_MAGENTA);
-    lv_area_t food = cell_area(board, ui.snake.food);
+    dsc.bg_color = lv_color_hex(color);
+    lv_area_t food = cell_area(board, cell);
     int step = FOOD_RING_MIN + FOOD_RING_GROW * ui.food_glow / LV_OPA_COVER;
     for (int ring = FOOD_GLOW_RINGS; ring > 0; ring--) {
         lv_area_t area = food;
@@ -2195,6 +2211,16 @@ static void draw_food(lv_layer_t *layer, const lv_area_t *board)
     lv_draw_rect(layer, &dsc, &food);
 }
 
+/* The bonus blinks in its last seconds: catch it now. */
+static bool bonus_visible(void)
+{
+    if (!ui.snake.bonus_on) {
+        return false;
+    }
+    int32_t left = (int32_t)(ui.snake.bonus_until - now_ms());
+    return left > BONUS_BLINK_MS || left / BONUS_BLINK_EVERY % 2 == 0;
+}
+
 /* Drawn over the board instead of made of objects: up to 400 cells cost no LVGL memory. */
 static void snake_draw(lv_event_t *event)
 {
@@ -2203,7 +2229,10 @@ static void snake_draw(lv_event_t *event)
     lv_obj_get_coords(lv_event_get_target_obj(event), &board);
     lv_draw_rect_dsc_t dsc;
     lv_draw_rect_dsc_init(&dsc);
-    draw_food(layer, &board);
+    draw_food(layer, &board, ui.snake.food, COLOR_MAGENTA);
+    if (bonus_visible()) {
+        draw_food(layer, &board, ui.snake.bonus, COLOR_YELLOW);
+    }
     dsc.radius = SNAKE_BODY_RADIUS;
     lv_color_t color = ui.snake.alive ? snake_color() : lv_color_hex(COLOR_RED);
     dsc.bg_color = color;
@@ -2271,7 +2300,7 @@ static void snake_step_cb(lv_timer_t *timer)
         render();
         return;
     }
-    if (!snake_step(&ui.snake)) {
+    if (!snake_step(&ui.snake, now_ms())) {
         record_high();
         ui.snake_over_until = now_ms() + SNAKE_OVER_MS;
         lv_timer_pause(timer);
