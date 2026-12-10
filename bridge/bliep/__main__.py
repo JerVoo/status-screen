@@ -11,7 +11,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import agenda, claude, config, demo, gitlab, level, links, ohdear, ota, permission, weather, workday
+from . import agenda, claude, config, demo, desk, gitlab, level, links, ohdear, ota, permission, weather, workday
 from .agents import Scanner
 from .ble import BleLink
 from . import screen
@@ -48,6 +48,7 @@ class Bridge:
         self.idle = workday.IdleMonitor()
         self.permissions = permission.Permissions(self.store, lambda: self.cfg["work"]["start"])
         self.last_idle_check = 0.0
+        self.screen_lock = desk.ScreenLock(lambda locked: self.set_desk("locked", locked))
         self.store.on_change(self.schedule_push)
 
     # --- frame ---------------------------------------------------------
@@ -155,6 +156,7 @@ class Bridge:
             earned = level.from_gitlab(self.store.data, now)
         if earned:
             self.store.changed()
+        self.set_desk("camera", desk.camera_in_use())
         if now - self.last_idle_check >= workday.CHECK_EVERY:
             self.last_idle_check = now
             self.idle.ask(lambda idle: workday.check(self.store, idle, time.time()))
@@ -163,6 +165,20 @@ class Bridge:
             self.store.save()
             self.dirty = False
             self.last_save = time.time()
+
+    def set_desk(self, key: str, value: bool) -> None:
+        """A locked screen or a webcam in use changed (not kept on disk: the store only loads its known keys)."""
+        with self.store.lock:
+            state = self.store.data.setdefault("desk", {})
+            before = state.get(key)
+            if before == value:
+                return
+            state[key] = value
+            if key == "camera" and value:
+                state["camera_since"] = time.time()
+        if before is not None:
+            log.info("Bureau: %s %s", key, "aan" if value else "uit")
+        self.store.changed(significant=desk.is_return(key, before, value))
 
     def reload(self) -> bool:
         self.cfg = config.load()
@@ -257,6 +273,7 @@ class Bridge:
         threading.Thread(target=self.agenda.run, args=(stop,), name="agenda", daemon=True).start()
         threading.Thread(target=self.ohdear.run, args=(stop,), name="ohdear", daemon=True).start()
         self.link.start()
+        self.screen_lock.start()
         GLib.timeout_add_seconds(TICK, self.tick)
         loop = GLib.MainLoop()
         for sig in (signal.SIGINT, signal.SIGTERM):

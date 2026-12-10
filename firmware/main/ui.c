@@ -93,6 +93,7 @@ LV_FONT_DECLARE(wi_52);
 #define TOAST_MS 6000
 #define NIGHT_BRIGHTNESS 3
 #define REST_BRIGHTNESS_PCT 50
+#define CAMERA_AGENDA_H 64 /* the next appointment at the bottom of the camera screen */
 #define ATTENTION_BRIGHTNESS 100
 #define PULSE_MS 600
 #define PULSE_STEP_MS 40
@@ -148,6 +149,7 @@ typedef enum {
     VIEW_PIPES,
     VIEW_WEATHER,
     VIEW_UPDATE,
+    VIEW_CAMERA,
     VIEW_COUNT,
 } view_t;
 
@@ -414,6 +416,13 @@ static struct {
     lv_obj_t *bd_act;
     face_t *bd_face;
     face_t *nt_face;
+    lv_obj_t *cm_rec;
+    lv_obj_t *cm_since;
+    lv_obj_t *cm_hint;
+    lv_obj_t *cm_agenda; /* the next appointment, when it is within 30 minutes */
+    lv_obj_t *cm_ag_title;
+    lv_obj_t *cm_ag_line;
+    face_t *cm_face;
 
     /* connection */
     lv_obj_t *cn_ring;
@@ -955,6 +964,11 @@ _Static_assert(FRAME_ALERT_ACCS <= FACE_ACC_SLOTS, "an alert wears at most FACE_
 
 static void wear(face_t *face)
 {
+    if (face == ui.cm_face) {
+        face_wear(face, 0, "webcam", COLOR_RED);
+        face_wear(face, 1, NULL, 0);
+        return;
+    }
     bool alert = face == ui.al_face;
     if (alert && ui.frame.alert.acc_count > 0) {
         for (int slot = 0; slot < FACE_ACC_SLOTS; slot++) {
@@ -2010,6 +2024,74 @@ static void build_bored(void)
     lv_obj_align(hint, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
 }
 
+/* The webcam is on: Bliep wears one too, with a blinking REC light, until the camera goes off. */
+static void rec_cb(void *obj, int32_t value)
+{
+    lv_opa_t opa = value > 50 ? LV_OPA_COVER : LV_OPA_TRANSP;
+    if (lv_obj_get_style_bg_opa((lv_obj_t *)obj, 0) != opa) {
+        lv_obj_set_style_bg_opa((lv_obj_t *)obj, opa, 0);
+    }
+}
+
+static void build_camera_agenda(lv_obj_t *root)
+{
+    ui.cm_agenda = tile(root, PAD, SCREEN_SIZE - PAD - CAMERA_AGENDA_H, SCREEN_SIZE - 2 * PAD, CAMERA_AGENDA_H);
+    lv_obj_set_style_pad_hor(ui.cm_agenda, 16, 0);
+    lv_obj_set_style_pad_ver(ui.cm_agenda, 10, 0);
+    lv_obj_set_style_border_color(ui.cm_agenda, lv_color_hex(COLOR_EVENT), 0);
+    caps(ui.cm_agenda, "VOLGENDE AFSPRAAK");
+    ui.cm_ag_line = label(ui.cm_agenda, &mono_14, COLOR_EVENT);
+    lv_obj_align(ui.cm_ag_line, LV_ALIGN_TOP_RIGHT, 0, -2);
+    ui.cm_ag_title = label(ui.cm_agenda, &orb_22, COLOR_WHITE);
+    at_most(ui.cm_ag_title, SCREEN_SIZE - 2 * PAD - 32);
+    lv_obj_align(ui.cm_ag_title, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    lv_obj_set_hidden(ui.cm_agenda, true);
+}
+
+static void build_camera(void)
+{
+    lv_obj_t *root = ui.views[VIEW_CAMERA] = view(0x000000);
+    ui.cm_face = view_face(root, FACE_SIZE_BORED);
+    lv_obj_align(face_obj(ui.cm_face), LV_ALIGN_CENTER, 0, 4);
+    ui.cm_rec = dot(root, 12);
+    set_bg(ui.cm_rec, COLOR_RED);
+    loop_anim(ui.cm_rec, rec_cb, 0, 100, 1000, false);
+    ui.cm_since = label(root, &mono_13, COLOR_LABEL);
+    ui.cm_hint = label(root, &mono_13, COLOR_DIM);
+    lv_label_set_text(ui.cm_hint, "tik voor overzicht");
+    lv_obj_align(ui.cm_hint, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
+    build_camera_agenda(root);
+}
+
+/* With an appointment near, it takes the bottom and the REC line moves up above it. */
+static void render_camera_agenda(void)
+{
+    bool near = ui.frame.agenda.valid;
+    int bottom = near ? -PAD - CAMERA_AGENDA_H - 12 : -PAD_WIDE;
+    lv_obj_align(ui.cm_rec, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, bottom - 2);
+    lv_obj_align(ui.cm_since, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE + 20, bottom);
+    set_hidden(ui.cm_hint, near);
+    set_hidden(ui.cm_agenda, !near);
+    if (!near) {
+        return;
+    }
+    char line[64];
+    snprintf(line, sizeof(line), "%s · %s", ui.frame.agenda.when, ui.frame.agenda.in);
+    set_upper(ui.cm_ag_title, ui.frame.agenda.title);
+    set_text(ui.cm_ag_line, line);
+}
+
+static void render_camera(void)
+{
+    char since[40];
+    style_bar(PAD_WIDE, COLOR_RED, COLOR_DIM, "CAMERA//LIVE"); /* a red battery would read as an empty one */
+    snprintf(since, sizeof(since), "REC · CAMERA AAN SINDS %s", ui.frame.camera_since);
+    set_text(ui.cm_since, since);
+    render_camera_agenda();
+    face_set(ui.cm_face, FACE_IDLE, COLOR_IDLE);
+    wear(ui.cm_face); /* view_face put on today's accessory before ui.cm_face pointed at it */
+}
+
 static void build_night(void)
 {
     lv_obj_t *root = ui.views[VIEW_NIGHT] = view(0x000000);
@@ -2665,6 +2747,8 @@ static view_t choose_view(void)
         return VIEW_REST;
     case IDLE_BORED:
         return VIEW_BORED;
+    case IDLE_CAMERA:
+        return VIEW_CAMERA;
     default:
         break;
     }
@@ -2692,7 +2776,7 @@ static void apply_brightness(view_t view)
     if (needs_attention(view)) {
         level = ATTENTION_BRIGHTNESS;
     }
-    if (view == VIEW_REST || view == VIEW_BORED) {
+    if (view == VIEW_REST || view == VIEW_BORED || view == VIEW_CAMERA) {
         level = base * REST_BRIGHTNESS_PCT / 100;
     }
     if (view == VIEW_NIGHT) {
@@ -2710,6 +2794,7 @@ static void (*const BUILDERS[VIEW_COUNT])(void) = {
     [VIEW_USAGE] = build_usage,     [VIEW_ALERT] = build_alert,       [VIEW_REST] = build_rest,
     [VIEW_BORED] = build_bored,     [VIEW_NIGHT] = build_night,       [VIEW_MRS] = build_mrs,
     [VIEW_PIPES] = build_pipes,     [VIEW_WEATHER] = build_weather,   [VIEW_UPDATE] = build_update,
+    [VIEW_CAMERA] = build_camera,
 };
 
 static void slide_x_cb(void *obj, int32_t value)
@@ -2829,7 +2914,8 @@ static void build_static(void)
 
 static bool calm_view(view_t view)
 {
-    return view == VIEW_NIGHT || view == VIEW_REST || view == VIEW_BORED || view == VIEW_UPDATE;
+    bool resting = view == VIEW_REST || view == VIEW_BORED || view == VIEW_CAMERA;
+    return resting || view == VIEW_NIGHT || view == VIEW_UPDATE;
 }
 
 /* Pointers into a view that is deleted: cleared, so nothing can reach freed memory (a new face may well get the
@@ -2842,6 +2928,7 @@ static void forget_view(void)
     ui.rs_face = NULL;
     ui.bd_face = NULL;
     ui.nt_face = NULL;
+    ui.cm_face = NULL;
     ui.cn_face = NULL;
     ui.up_face = NULL;
     ui.al_tape[0] = NULL;
@@ -2903,6 +2990,9 @@ static void render(void)
     case VIEW_NIGHT:
         face_set(ui.nt_face, FACE_SLEEP, COLOR_SLEEP);
         break;
+    case VIEW_CAMERA:
+        render_camera();
+        break;
     case VIEW_MRS:
         render_list(&ui.frame.mrs, "Geen open MR's");
         break;
@@ -2941,6 +3031,8 @@ static face_t *active_face(void)
         return ui.act < 0 ? ui.rs_face : NULL;
     case VIEW_BORED:
         return ui.act < 0 ? ui.bd_face : NULL;
+    case VIEW_CAMERA:
+        return ui.cm_face;
     default:
         return NULL;
     }
@@ -2980,7 +3072,8 @@ static void tick(lv_timer_t *timer)
     }
     if (due(ui.next_shift_at)) {
         shift_stage();
-        ui.next_shift_at = now + (resting ? SHIFT_IDLE_S : SHIFT_EVERY_S) * 1000;
+        bool still = resting || ui.view == VIEW_CAMERA; /* hours of the same picture during a call: burn-in */
+        ui.next_shift_at = now + (still ? SHIFT_IDLE_S : SHIFT_EVERY_S) * 1000;
     }
     /* Now and then static over the screen: alive, and every pixel gets a break (burn-in). Alerts more often. */
     bool lively = ui.view != VIEW_NIGHT && ui.view != VIEW_UPDATE && ui.view != VIEW_CONNECT;
@@ -3215,7 +3308,7 @@ static void on_tap(const lv_point_t *point)
         open_view(VIEW_OVERVIEW, LV_DIR_LEFT);
         return;
     }
-    if (ui.view == VIEW_REST || ui.view == VIEW_BORED || ui.view == VIEW_NIGHT) {
+    if (ui.view == VIEW_REST || ui.view == VIEW_BORED || ui.view == VIEW_NIGHT || ui.view == VIEW_CAMERA) {
         wake();
         return;
     }
@@ -3282,7 +3375,7 @@ static void on_gesture(void)
     if (dismiss_battery() || dismiss_limit()) {
         return; /* a card over the screen goes first, as with a tap: nothing changes underneath */
     }
-    if (ui.view == VIEW_REST || ui.view == VIEW_BORED || ui.view == VIEW_NIGHT) {
+    if (ui.view == VIEW_REST || ui.view == VIEW_BORED || ui.view == VIEW_NIGHT || ui.view == VIEW_CAMERA) {
         wake();
         return;
     }

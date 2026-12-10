@@ -27,6 +27,7 @@ typedef enum {
     IDLE_REST,
     IDLE_BORED,
     IDLE_NIGHT,
+    IDLE_CAMERA, /* my webcam is on: Bliep's camera screen */
 } idle_level_t;
 
 #define FRAME_BRIGHTNESS 60 /* percent, until the bridge sends its own */
@@ -132,6 +133,7 @@ typedef struct {
     char head[32];
     char ack[96];
     int pulses; /* brightness pulses for a new alert: more for more urgent ones */
+    char camera_since[8]; /* "HH:MM" the webcam went on, for the camera screen */
     struct {
         char calm[24];
         frame_tile_t claude;

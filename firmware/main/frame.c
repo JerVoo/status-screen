@@ -304,12 +304,13 @@ bool frame_parse(const char *json, frame_t *out)
     out->time = cJSON_IsNumber(t) ? (int64_t)t->valuedouble : 0;
     COPY(out->tz, get(root, "tz"));
     out->brightness = clamp(parse_int(get(root, "br"), FRAME_BRIGHTNESS), 1, 100);
-    out->idle = (idle_level_t)clamp(parse_int(get(root, "idle"), IDLE_NONE), IDLE_NONE, IDLE_NIGHT);
+    out->idle = (idle_level_t)clamp(parse_int(get(root, "idle"), IDLE_NONE), IDLE_NONE, IDLE_CAMERA);
     out->screen = parse_screen(get(root, "s"));
     out->demo = parse_demo(get(root, "dm"));
     COPY(out->head, get(root, "hd"));
     COPY(out->ack, get(root, "ack"));
     out->pulses = parse_int(get(root, "al"), 0);
+    COPY(out->camera_since, get(root, "cs"));
     parse_overview(get(root, "ov"), out);
     parse_weather(get(root, "wx"), out);
     parse_weather_detail(get(root, "wd"), out);

@@ -7,7 +7,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .config import DEFAULTS
-from .screen import IDLE_BORED, IDLE_NIGHT, IDLE_NONE, IDLE_REST, build_frame
+from .screen import IDLE_BORED, IDLE_CAMERA, IDLE_NIGHT, IDLE_NONE, IDLE_REST, build_frame
 from .store import empty_state
 
 SCREENS = {
@@ -42,6 +42,7 @@ SCREENS = {
     "day_done": "Werkdag: klaar voor vandaag",
     "level": "Level: Bliep met kroon",
     "level_up": "Level: level up",
+    "webcam": "Webcam aan",
     "rest": "Rustscherm",
     "bored": "Verveeld",
     "night": "Nacht",
@@ -190,7 +191,7 @@ def state_for(name: str, now: float) -> dict:
                                        "started": now - 240}]
         state["sessions"] = _sessions(now)
         state["sessions"]["a"]["status"] = "working"
-    if name in {"agenda", "meeting", "deploy_agenda"}:
+    if name in {"agenda", "meeting", "deploy_agenda", "webcam"}:
         start = now + (3 if name == "meeting" else 14) * 60 + 30
         state["calendar"]["events"] = [{"id": "demo-standup", "title": "Stand-up team Magento", "start": start,
                                         "end": start + 15 * 60, "meet": MEET}]
@@ -205,6 +206,8 @@ def state_for(name: str, now: float) -> dict:
             _event("mr_approved", now, path="acme/magento2", iid=482, title="Caching") | {"at": now - 2 * 3600}]
     if name == "level":  # level 8, crown unlocked today; 2840 XP = 2800 for level 8 + 40
         state["level"] = {"xp": 2840, "seen": {}, "up": {"level": 8, "at": now - 3600}}
+    if name == "webcam":
+        state["desk"] = {"camera": True, "camera_since": now - 12 * 60}
     if name == "level_up":  # just reached level 4: headphones
         state["level"] = {"xp": 620, "seen": {}, "up": {"level": 4, "at": now - 20}}
     if name == "toast":
@@ -216,7 +219,7 @@ def state_for(name: str, now: float) -> dict:
 
 def frame_for(name: str, cfg: dict, now: float) -> dict:
     frame = build_frame(state_for(name, now), cfg, now)
-    levels = {"rest": IDLE_REST, "bored": IDLE_BORED, "night": IDLE_NIGHT}
+    levels = {"rest": IDLE_REST, "bored": IDLE_BORED, "night": IDLE_NIGHT, "webcam": IDLE_CAMERA}
     frame["idle"] = levels.get(name, IDLE_NONE)
     if name in {"sessions", "mrs", "pipes", "weather", "usage"}:
         frame["s"] = name

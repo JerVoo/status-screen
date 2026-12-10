@@ -124,7 +124,7 @@ ACCESSORY_COLOR = {"cap": MAGENTA, "shades": YELLOW, "headphones": MAGENTA, "ant
 DAY_LENGTH = 8 * 3600  # "klaar voor vandaag" this long after the first Claude prompt of the day
 DAY_DONE_SHOWN = 60 * 60
 
-IDLE_NONE, IDLE_REST, IDLE_BORED, IDLE_NIGHT = 0, 1, 2, 3
+IDLE_NONE, IDLE_REST, IDLE_BORED, IDLE_NIGHT, IDLE_CAMERA = 0, 1, 2, 3, 4
 
 WEEKDAYS = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"]
 MONTHS = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober",
@@ -850,12 +850,23 @@ def in_work_hours(work: dict, now: float) -> bool:
     return work["start"] <= f"{moment:%H:%M}" < work["end"]
 
 
-def idle_level(state: dict, cfg: dict, now: float, busy: bool) -> int:
-    """Rest screen after 10 quiet minutes, bored after 30, then they swap every 5 minutes."""
+def camera_on(state: dict) -> bool:
+    return bool((state.get("desk") or {}).get("camera"))
+
+
+def idle_level(state: dict, cfg: dict, now: float, busy: bool, alerting: bool = False) -> int:
+    """Rest screen after 10 quiet minutes, bored after 30, then they swap every 5 minutes. A locked screen means I am
+    away: the rest screen straight away; my webcam on: the camera screen. Not over an alert or a card."""
     if now - state.get("last_touch", 0) < TOUCH_AWAKE:
         return IDLE_NONE
     if not in_work_hours(cfg["work"], now):
         return IDLE_NIGHT
+    if alerting:
+        return IDLE_NONE
+    if (state.get("desk") or {}).get("locked"):
+        return IDLE_REST
+    if camera_on(state):
+        return IDLE_CAMERA
     if busy:
         return IDLE_NONE
     quiet = now - state.get("last_change", now)
@@ -959,11 +970,14 @@ def build_frame(state: dict, cfg: dict, now: float) -> dict:
         limit = _limit_block(state, window, now, tz)
         frame.update(ack=limit_id, al=2 if usage_level(limit[0]) == USAGE_URGENT else 1, lm=limit)
     busy = bool(alert or limit_id or counts["working"] or counts["waiting"])
-    frame["idle"] = idle_level(state, cfg, now, busy)
+    frame["idle"] = idle_level(state, cfg, now, busy, alerting=bool(alert or limit_id))
     if alert and alert.kind in AFTER_HOURS_KINDS:
         frame["idle"] = IDLE_NONE  # working late: break and end-of-day alerts are meant for exactly then
     frame["rs"] = rest_block(state, now, tz, frame.get("wx", {}))  # also for the rest screen opened by a swipe up
     toast = _toast(state, cfg, now)
     if toast:
         frame["to"] = toast
+    if camera_on(state):
+        since = (state.get("desk") or {}).get("camera_since", now)
+        frame["cs"] = f"{datetime.fromtimestamp(since, tz):%H:%M}"  # on the camera screen: on since
     return fit_frame(frame)

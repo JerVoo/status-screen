@@ -177,7 +177,7 @@ class Window(Adw.ApplicationWindow):
         self.row_ble.set_subtitle(ble_info["status"] + (f" · {ble_info['error']}" if ble_info["error"] and not ble_info["connected"] else ""))
         self.row_battery.set_subtitle(self._battery_text(status["board"].get("battery")))
         self.row_gitlab.set_subtitle(self._gitlab_text(status["gitlab"]))
-        self.row_screen.set_subtitle(f"{status['screen']}" + (f" · {IDLE_TEXT[status['idle']]}" if status["idle"] else ""))
+        self.row_screen.set_subtitle(f"{status['screen']}" + (f" · {IDLE_TEXT.get(status['idle'], '')}" if status["idle"] else ""))
         self.row_weather.set_subtitle(self._weather_text(status["weather"]))
         self.row_agenda.set_subtitle(GLib.markup_escape_text(self._agenda_text(status.get("agenda") or {})))
         self.row_ohdear_status.set_subtitle(GLib.markup_escape_text(self._ohdear_text(status.get("ohdear") or {})))
@@ -706,7 +706,7 @@ class Window(Adw.ApplicationWindow):
         self.toast("Opgeslagen; de bridge neemt het binnen enkele seconden over")
 
 
-IDLE_TEXT = {1: "rustscherm", 2: "verveeld", 3: "nacht"}
+IDLE_TEXT = {1: "rustscherm", 2: "verveeld", 3: "nacht", 4: "camera"}
 ACCESSORY_TEXT = {name: text for kind, name, text in level.REWARDS.values() if kind == "acc"}
 KIND_TEXT = {"pipeline_failed": "Pipeline gefaald", "pipeline_success": "Pipeline geslaagd",
              "deploy_failed": "Deploy mislukt", "deploy_success": "Live op productie",

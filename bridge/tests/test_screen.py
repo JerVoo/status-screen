@@ -171,6 +171,33 @@ class IdleTest(unittest.TestCase):
         state["sessions"]["a"] = session("working", 0)
         self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["idle"], screen.IDLE_NONE)
 
+    def test_locked_screen_rests_at_once_even_while_claude_works(self) -> None:
+        state = state_with(WORKTIME)
+        state["sessions"]["a"] = session("working", 0)
+        state["desk"] = {"locked": True}
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["idle"], screen.IDLE_REST)
+        state["gitlab"]["events"] = [gitlab_event("pipeline_failed", WORKTIME)]
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["idle"], screen.IDLE_NONE)  # an alert still shows
+
+    def test_locked_screen_at_night_stays_night(self) -> None:
+        state = state_with(EVENING)
+        state["desk"] = {"locked": True}
+        self.assertEqual(screen.build_frame(state, CFG, EVENING)["idle"], screen.IDLE_NIGHT)
+
+    def test_webcam_on_shows_the_camera_screen_but_not_over_an_alert(self) -> None:
+        state = state_with(WORKTIME)
+        state["sessions"]["a"] = session("working", 0)
+        state["desk"] = {"camera": True, "camera_since": WORKTIME - 600}
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        self.assertEqual((frame["idle"], frame["cs"]), (screen.IDLE_CAMERA, "12:59"))
+        state["gitlab"]["events"] = [gitlab_event("pipeline_failed", WORKTIME)]
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["idle"], screen.IDLE_NONE)
+
+    def test_locked_screen_beats_the_camera(self) -> None:
+        state = state_with(WORKTIME)
+        state["desk"] = {"camera": True, "locked": True}
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["idle"], screen.IDLE_REST)
+
     def test_night_outside_work_hours(self) -> None:
         self.assertEqual(screen.build_frame(state_with(EVENING), CFG, EVENING)["idle"], screen.IDLE_NIGHT)
 
