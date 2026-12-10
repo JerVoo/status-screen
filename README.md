@@ -155,7 +155,7 @@ the day it is unlocked and a different one every day after. XP is kept in the br
 | Searching | Connected | Connection lost |
 |---|---|---|
 | <img src="docs/screens/connect.png" width="240"> | <img src="docs/screens/connected.png" width="240"> | <img src="docs/screens/connect_lost.png" width="240"> |
-| The Bluetooth sign and Bliep take turns | A happy Bliep for a moment | Broken sign, angry Bliep |
+| The Bluetooth sign spins away into Bliep with a magnifying glass, and back (also while pairing) | A happy Bliep for a moment | The broken sign spins into an angry Bliep, and back |
 
 | Firmware update | Update done | Update failed |
 |---|---|---|

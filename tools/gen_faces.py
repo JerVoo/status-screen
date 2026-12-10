@@ -34,8 +34,8 @@ SEPARATE_COLOUR = "#7CC4FF"
 CUTOUT_COLOUR = "#000000"
 ORDER = ["idle", "working", "waiting", "happy", "party", "worried", "failed", "sleep",
          "look_left", "look_right", "blink", "yawn", "whistle", "sweat", "angry", "wink", "smirk"]
-# Worn over the face in their own colour, unlocked by Bliep's level (bridge/bliep/level.py)
-ACCESSORY_ORDER = ["cap", "shades", "headphones", "antenna", "scarf", "crown", "sombrero", "moustache", "webcam"]
+# Worn over the face in their own colour: unlocked by Bliep's level (bridge/bliep/level.py), or worn on one screen
+ACCESSORY_ORDER = ["cap", "shades", "headphones", "antenna", "scarf", "crown", "sombrero", "moustache", "webcam", "magnifier"]
 NS = "{http://www.w3.org/2000/svg}"
 
 

@@ -432,6 +432,8 @@ static struct {
     lv_obj_t *cn_chip;
     lv_obj_t *cn_rune_box;
     lv_obj_t *cn_ghosts[2]; /* magenta and cyan copies of the rune: the chromatic look */
+    lv_point_precise_t cn_rune_pts[6]; /* the rune and its crack as the morph turns and shrinks them */
+    lv_point_precise_t cn_crack_pts[5];
     lv_obj_t *cn_face_box;
     lv_obj_t *cn_crack;
     lv_obj_t *cn_badge;
@@ -962,10 +964,17 @@ static lv_obj_t *view(uint32_t bg)
  * accessories of its own (Señor Code's sombrero and moustache) puts those on instead, in their own colours. */
 _Static_assert(FRAME_ALERT_ACCS <= FACE_ACC_SLOTS, "an alert wears at most FACE_ACC_SLOTS accessories");
 
+static bool searching(void);
+
 static void wear(face_t *face)
 {
     if (face == ui.cm_face) {
         face_wear(face, 0, "webcam", COLOR_RED);
+        face_wear(face, 1, NULL, 0);
+        return;
+    }
+    if (face == ui.cn_face && searching()) {
+        face_wear(face, 0, "magnifier", COLOR_MAGENTA);
         face_wear(face, 1, NULL, 0);
         return;
     }
@@ -2150,8 +2159,23 @@ typedef enum {
     CONNECT_OK,
 } connect_mode_t;
 
-#define CONNECT_SWAP_MS 350
+/* Still looking for the laptop: Bliep holds a magnifying glass. */
+static bool searching(void)
+{
+    return ui.cn_mode == CONNECT_SEARCH || ui.cn_mode == CONNECT_UNPAIRED || ui.cn_mode == CONNECT_PAIR;
+}
+
+#define CONNECT_MORPH_MS 800 /* Bluetooth sign to Bliep, and back */
 #define CONNECT_HOLD_MS 1400
+#define MORPH_STEPS 1000
+#define MORPH_RUNE_END 600   /* of MORPH_STEPS: the sign is gone */
+#define MORPH_FACE_START 400 /* Bliep starts to grow while the sign still spins away */
+#define MORPH_SPIN 180       /* degrees the sign turns as it goes */
+#define MORPH_BUMP 32        /* overshoot as Bliep pops up, of 256 */
+#define MORPH_PEAK 750       /* of the face's stage: largest here, then it settles */
+#define RUNE_BOX 98          /* room for the sign to turn in */
+#define RUNE_CX 27           /* centre of BT_BIG */
+#define RUNE_CY 39
 #define CELEBRATE_MS 2500
 
 #define RUNE_GHOST 3   /* px the magenta and cyan runes sit beside the main one */
@@ -2303,26 +2327,28 @@ static void build_connect(void)
     lv_obj_t *disc = tile(root, 0, 0, 150, 150);
     lv_obj_align(disc, LV_ALIGN_TOP_MID, 0, 70);
     ui.cn_rune_box = box(disc);
-    lv_obj_set_size(ui.cn_rune_box, 54 + 2 * RUNE_GHOST, 78);
+    lv_obj_set_size(ui.cn_rune_box, RUNE_BOX, RUNE_BOX);
     lv_obj_center(ui.cn_rune_box);
+    /* The lines share the points the morph moves; RUNE_GHOST to the side for the magenta and cyan copies. */
     static const uint32_t GHOSTS[] = {COLOR_MAGENTA, COLOR_SKY};
     for (int i = 0; i < 2; i++) {
-        ui.cn_ghosts[i] = line(ui.cn_rune_box, BT_BIG, 6, 7, GHOSTS[i]);
+        ui.cn_ghosts[i] = line(ui.cn_rune_box, ui.cn_rune_pts, 6, 7, GHOSTS[i]);
         lv_obj_set_style_line_rounded(ui.cn_ghosts[i], false, 0);
         lv_obj_set_style_line_opa(ui.cn_ghosts[i], 170, 0);
-        lv_obj_set_pos(ui.cn_ghosts[i], i * 2 * RUNE_GHOST, 0);
+        lv_obj_set_pos(ui.cn_ghosts[i], (i * 2 - 1) * RUNE_GHOST, 0);
     }
-    ui.cn_rune = line(ui.cn_rune_box, BT_BIG, 6, 7, COLOR_BLUE);
+    ui.cn_rune = line(ui.cn_rune_box, ui.cn_rune_pts, 6, 7, COLOR_BLUE);
     lv_obj_set_style_line_rounded(ui.cn_rune, false, 0);
-    lv_obj_set_pos(ui.cn_rune, RUNE_GHOST, 0);
-    ui.cn_crack = line(ui.cn_rune_box, CRACK, 5, 8, COLOR_TILE);
+    ui.cn_crack = line(ui.cn_rune_box, ui.cn_crack_pts, 5, 8, COLOR_TILE);
     lv_obj_set_style_line_rounded(ui.cn_crack, false, 0);
-    lv_obj_set_pos(ui.cn_crack, RUNE_GHOST, 0);
-    /* The face gets its own box: the face animates its own opacity, the swap fades this box. */
+    /* The face gets its own box: the face animates its own opacity, the morph fades this box. */
     ui.cn_face_box = box(disc);
     lv_obj_set_size(ui.cn_face_box, FACE_SIZE_ALERT, FACE_SIZE_ALERT);
     lv_obj_center(ui.cn_face_box);
     ui.cn_face = view_face(ui.cn_face_box, FACE_SIZE_ALERT);
+    /* The pop-up overshoots its size: let it, and its glow, past the boxes. */
+    lv_obj_add_flag(ui.cn_face_box, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    lv_obj_add_flag(face_obj(ui.cn_face), LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     /* Bluetooth badge on the happy face once connected */
     ui.cn_badge = filled(root, COLOR_GREEN, 0);
     lv_obj_set_size(ui.cn_badge, 40, 40);
@@ -2375,22 +2401,74 @@ static connect_mode_t connect_mode(void)
     return ui.link.ever_connected ? CONNECT_LOST : CONNECT_SEARCH;
 }
 
-/* Bluetooth sign and Bliep take turns in the disc: the rune fades out while the face fades in. */
-static void swap_cb(void *obj, int32_t value)
+/* The sign turned by `degrees` and scaled (256 = 100 %) around its centre, in the middle of its box. */
+static void turn_points(lv_point_precise_t *out, const lv_point_precise_t *in, int count, int32_t degrees, int32_t scale)
 {
-    lv_obj_set_style_opa(ui.cn_rune_box, (lv_opa_t)(LV_OPA_COVER - value), 0);
-    lv_obj_set_style_opa(ui.cn_face_box, (lv_opa_t)value, 0);
+    int32_t sin = lv_trigo_sin((int16_t)degrees);
+    int32_t cos = lv_trigo_cos((int16_t)degrees);
+    for (int i = 0; i < count; i++) {
+        int32_t dx = (int32_t)in[i].x - RUNE_CX;
+        int32_t dy = (int32_t)in[i].y - RUNE_CY;
+        int32_t x = ((dx * cos - dy * sin) >> LV_TRIGO_SHIFT) * scale / 256;
+        int32_t y = ((dx * sin + dy * cos) >> LV_TRIGO_SHIFT) * scale / 256;
+        out[i].x = RUNE_BOX / 2 + x;
+        out[i].y = RUNE_BOX / 2 + y;
+    }
 }
 
-static void start_swapping(void)
+/* Where a stage of the morph is, 0..MORPH_STEPS, from where the whole morph is. */
+static int32_t stage(int32_t value, int32_t from, int32_t to)
+{
+    int32_t at = (value - from) * MORPH_STEPS / (to - from);
+    return at < 0 ? 0 : at > MORPH_STEPS ? MORPH_STEPS : at;
+}
+
+static void morph_rune(int32_t gone)
+{
+    gone = gone * gone / MORPH_STEPS; /* slow at first, then away */
+    int32_t degrees = gone * MORPH_SPIN / MORPH_STEPS;
+    int32_t scale = 256 - 256 * gone / MORPH_STEPS;
+    turn_points(ui.cn_rune_pts, BT_BIG, 6, degrees, scale);
+    turn_points(ui.cn_crack_pts, CRACK, 5, degrees, scale);
+    for (int i = 0; i < 2; i++) {
+        lv_line_set_points_mutable(ui.cn_ghosts[i], ui.cn_rune_pts, 6);
+    }
+    lv_line_set_points_mutable(ui.cn_rune, ui.cn_rune_pts, 6);
+    lv_line_set_points_mutable(ui.cn_crack, ui.cn_crack_pts, 5);
+    lv_obj_set_style_opa(ui.cn_rune_box, (lv_opa_t)(LV_OPA_COVER - LV_OPA_COVER * gone / MORPH_STEPS), 0);
+}
+
+/* Grows past its size up to MORPH_PEAK, then settles: Bliep pops up. */
+static void morph_face(int32_t grown)
+{
+    int32_t top = 256 + MORPH_BUMP;
+    int32_t zoom = top * grown / MORPH_PEAK;
+    if (grown > MORPH_PEAK) {
+        zoom = 256 + MORPH_BUMP * (MORPH_STEPS - grown) / (MORPH_STEPS - MORPH_PEAK);
+    }
+    face_zoom(ui.cn_face, zoom);
+    int32_t shown = grown * 3 > MORPH_STEPS ? MORPH_STEPS : grown * 3; /* fully there within its first third */
+    lv_obj_set_style_opa(ui.cn_face_box, (lv_opa_t)(LV_OPA_COVER * shown / MORPH_STEPS), 0);
+}
+
+/* Bluetooth sign and Bliep take turns in the disc: the sign spins and shrinks away while Bliep pops up from the
+ * middle, overshooting a little. Played backwards Bliep shrinks and the sign spins back. */
+static void morph_cb(void *obj, int32_t value)
+{
+    LV_UNUSED(obj);
+    morph_rune(stage(value, 0, MORPH_RUNE_END));
+    morph_face(stage(value, MORPH_FACE_START, MORPH_STEPS));
+}
+
+static void start_morphing(void)
 {
     lv_anim_t anim;
     lv_anim_init(&anim);
     lv_anim_set_var(&anim, ui.cn_rune_box);
-    lv_anim_set_exec_cb(&anim, swap_cb);
-    lv_anim_set_values(&anim, LV_OPA_TRANSP, LV_OPA_COVER);
-    lv_anim_set_duration(&anim, CONNECT_SWAP_MS);
-    lv_anim_set_reverse_duration(&anim, CONNECT_SWAP_MS);
+    lv_anim_set_exec_cb(&anim, morph_cb);
+    lv_anim_set_values(&anim, 0, MORPH_STEPS);
+    lv_anim_set_duration(&anim, CONNECT_MORPH_MS);
+    lv_anim_set_reverse_duration(&anim, CONNECT_MORPH_MS);
     lv_anim_set_reverse_delay(&anim, CONNECT_HOLD_MS);
     lv_anim_set_repeat_delay(&anim, CONNECT_HOLD_MS);
     lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
@@ -2423,13 +2501,14 @@ static void style_connect(connect_mode_t mode)
     lv_obj_invalidate(ui.cn_ring); /* the brackets take the new colour */
     set_hidden(ui.cn_crack, mode != CONNECT_LOST);
     set_hidden(ui.cn_badge, mode != CONNECT_OK);
-    lv_anim_delete(ui.cn_rune_box, swap_cb);
+    wear(ui.cn_face); /* searching: with a magnifying glass */
+    lv_anim_delete(ui.cn_rune_box, morph_cb);
     if (mode == CONNECT_OK) { /* connected: only the happy face, with the badge */
-        swap_cb(NULL, LV_OPA_COVER);
+        morph_cb(NULL, MORPH_STEPS);
         return;
     }
-    swap_cb(NULL, LV_OPA_TRANSP);
-    start_swapping();
+    morph_cb(NULL, 0);
+    start_morphing();
 }
 
 static void render_connect(void)

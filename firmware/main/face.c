@@ -11,6 +11,7 @@
 
 struct face {
     lv_obj_t *box;
+    int size;
     lv_obj_t *glow;
     lv_obj_t *img;
     lv_obj_t *drop;
@@ -118,6 +119,7 @@ face_t *face_create(lv_obj_t *parent, int size)
         abort(); /* a few hundred bytes while a view is built: out of heap is a bug, not a state to draw */
     }
     face_variant(face, size);
+    face->size = size;
     face->box = lv_obj_create(parent);
     lv_obj_remove_style_all(face->box);
     lv_obj_set_size(face->box, size, size);
@@ -298,6 +300,25 @@ void face_move(face_t *face, int dx, int dy, int rotation, int scale)
     for (int slot = 0; slot < FACE_ACC_SLOTS; slot++) { /* the accessories stay on */
         animate(face->acc[slot], rotation_cb, lv_image_get_rotation(face->acc[slot]), rotation);
         animate(face->acc[slot], scale_cb, (int32_t)lv_image_get_scale(face->acc[slot]), scale);
+    }
+}
+
+static void zoom_glow(lv_obj_t *glow, int size)
+{
+    lv_obj_set_size(glow, size, size); /* stretched to its size: a scale would be undone */
+    lv_obj_center(glow);
+}
+
+void face_zoom(face_t *face, int scale)
+{
+    scale = scale < 1 ? 1 : scale;
+    int size = face->size * scale / 256;
+    lv_image_set_scale(face->img, (uint32_t)scale);
+    lv_image_set_scale(face->drop, (uint32_t)scale);
+    zoom_glow(face->glow, size);
+    for (int slot = 0; slot < FACE_ACC_SLOTS; slot++) {
+        lv_image_set_scale(face->acc[slot], (uint32_t)scale);
+        zoom_glow(face->acc_glow[slot], size);
     }
 }
 
