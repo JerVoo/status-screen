@@ -22,7 +22,7 @@ from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
 
-from bliep import ble, config, demo, gitlab, links, ota  # noqa: E402
+from bliep import ble, config, demo, gitlab, level, links, ota  # noqa: E402
 
 APP_ID = "nl.elgentos.Bliep"
 DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"]
@@ -93,8 +93,9 @@ class Window(Adw.ApplicationWindow):
         self.row_weather = Adw.ActionRow(title="Weer", subtitle="…")
         self.row_agenda = Adw.ActionRow(title="Agenda", subtitle="…")
         self.row_ohdear_status = Adw.ActionRow(title="Oh Dear", subtitle="…")
+        self.row_level = Adw.ActionRow(title="Bliep", subtitle="…")
         for row in (self.row_bridge, self.row_ble, self.row_battery, self.row_gitlab, self.row_screen, self.row_weather,
-                    self.row_agenda, self.row_ohdear_status):
+                    self.row_agenda, self.row_ohdear_status, self.row_level):
             bridge.add(row)
         page.add(bridge)
 
@@ -130,7 +131,7 @@ class Window(Adw.ApplicationWindow):
         if status is None:
             self.row_bridge.set_subtitle(f"niet bereikbaar op poort {self.cfg['port']}")
             for row in (self.row_ble, self.row_battery, self.row_gitlab, self.row_screen, self.row_weather, self.row_agenda,
-                        self.row_ohdear_status):
+                        self.row_ohdear_status, self.row_level):
                 row.set_subtitle("—")
             self._show_now(None)
             return False
@@ -143,9 +144,18 @@ class Window(Adw.ApplicationWindow):
         self.row_weather.set_subtitle(self._weather_text(status["weather"]))
         self.row_agenda.set_subtitle(GLib.markup_escape_text(self._agenda_text(status.get("agenda") or {})))
         self.row_ohdear_status.set_subtitle(GLib.markup_escape_text(self._ohdear_text(status.get("ohdear") or {})))
+        self.row_level.set_subtitle(self._level_text(status.get("level") or {}, (status["frame"].get("ov") or {})))
         self._show_update(status["board"], status.get("update") or UPDATE_IDLE)
         self._show_now(status)
         return False
+
+    @staticmethod
+    def _level_text(info: dict, overview: dict) -> str:
+        if not info:
+            return "—"
+        text = f"level {info['level']} · {info['xp']}/{info['need']} XP naar level {info['level'] + 1}"
+        worn = (overview.get("acc") or [""])[0]
+        return text + (f" · draagt vandaag: {ACCESSORY_TEXT.get(worn, worn)}" if worn else "")
 
     @staticmethod
     def _ohdear_text(info: dict) -> str:
@@ -659,6 +669,7 @@ class Window(Adw.ApplicationWindow):
 
 
 IDLE_TEXT = {1: "rustscherm", 2: "verveeld", 3: "nacht"}
+ACCESSORY_TEXT = {name: text for kind, name, text in level.REWARDS.values() if kind == "acc"}
 KIND_TEXT = {"pipeline_failed": "Pipeline gefaald", "pipeline_success": "Pipeline geslaagd",
              "deploy_failed": "Deploy mislukt", "deploy_success": "Live op productie",
              "site_down": "Site plat", "site_up": "Site weer online",

@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
-from . import workday
+from . import level, workday
 from .agents import Scanner
 from .store import Store
 
@@ -125,6 +125,8 @@ def handle_event(store: Store, payload: dict, now: float | None = None, work_sta
             workday.note_prompt(store.data, sid, now, work_start)
         if len(session["files"]) > files:
             workday.note_file(store.data, session["files"][-1], now)
+        if event == "Stop":
+            changed = level.award(store.data, None, "claude_done", now) or changed
         if started:
             add_toast(store, {"kind": "session", "sid": sid}, now)
     _finish(store, changed)

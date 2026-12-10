@@ -11,7 +11,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import agenda, claude, config, demo, gitlab, links, ohdear, ota, permission, weather, workday
+from . import agenda, claude, config, demo, gitlab, level, links, ohdear, ota, permission, weather, workday
 from .agents import Scanner
 from .ble import BleLink
 from . import screen
@@ -151,6 +151,10 @@ class Bridge:
         claude.prune(self.store)
         claude.refresh_agents(self.store, self.scanner)
         now = time.time()
+        with self.store.lock:
+            earned = level.from_gitlab(self.store.data, now)
+        if earned:
+            self.store.changed()
         if now - self.last_idle_check >= workday.CHECK_EVERY:
             self.last_idle_check = now
             self.idle.ask(lambda idle: workday.check(self.store, idle, time.time()))
@@ -192,6 +196,7 @@ class Bridge:
             "agenda": {k: snapshot.get("calendar", {}).get(k) for k in ("ok", "error", "configured", "events")},
             "ohdear": {k: snapshot.get("ohdear", {}).get(k) for k in ("ok", "error", "configured", "sites", "down")},
             "day": snapshot.get("day", {}) | {"worked": round(workday.work_streak(snapshot, time.time()))},
+            "level": dict(zip(("level", "xp", "need"), level.current(snapshot))),
             "frame": {k: frame.get(k) for k in ("ack", "ov", "ss", "us", "ev", "to", "mr", "pl", "wx", "wd", "lm")},
         }
 

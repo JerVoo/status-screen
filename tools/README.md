@@ -2,7 +2,8 @@
 
 - `gen_faces.py` (system Python with Pillow): rasterises `design/faces/*.svg` into white A8 images
   (270/150/116/104/60/30 px) in `firmware/main/assets/faces_*.c`, blocky pixel art, plus a small blurred glow per face.
-  The board recolours them per mood.
+  The board recolours them per mood. Accessories (`design/accessories/*.svg`) go the same way, without glow, into
+  `acc_images_*`; the board draws them over the face in their own colour.
 - `sim/` (needs gcc, a firmware build for `firmware/managed_components` and ESP-IDF for cJSON): host simulator of the
   board UI. `make -C tools/sim` builds `ui.c`, `frame.c` and `face.c` with LVGL for the computer;
   `/usr/bin/python3 tools/sim/render.py` renders every demo screen of the bridge to `docs/screens/*.png` (used in the

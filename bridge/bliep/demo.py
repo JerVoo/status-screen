@@ -38,6 +38,8 @@ SCREENS = {
     "tired": "Werkdag: Bliep wordt moe",
     "break": "Werkdag: tijd voor pauze",
     "day_done": "Werkdag: klaar voor vandaag",
+    "level": "Level: Bliep met kroon",
+    "level_up": "Level: level up",
     "rest": "Rustscherm",
     "bored": "Verveeld",
     "night": "Nacht",
@@ -195,6 +197,10 @@ def state_for(name: str, now: float) -> dict:
         state["gitlab"]["events"] = [  # earlier today: their own alerts are long gone
             _event("deploy_success", now, path="acme/magento2", ref="master") | {"at": now - 3 * 3600},
             _event("mr_approved", now, path="acme/magento2", iid=482, title="Caching") | {"at": now - 2 * 3600}]
+    if name == "level":  # level 8, crown unlocked today; 2840 XP = 2800 for level 8 + 40
+        state["level"] = {"xp": 2840, "seen": {}, "up": {"level": 8, "at": now - 3600}}
+    if name == "level_up":  # just reached level 4: headphones
+        state["level"] = {"xp": 620, "seen": {}, "up": {"level": 4, "at": now - 20}}
     if name == "toast":
         state["toasts"] = [{"kind": "agent", "sid": "b", "name": "general-purpose", "at": now - 1}]
     if name in {"rest", "bored"}:

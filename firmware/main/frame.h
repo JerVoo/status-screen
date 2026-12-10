@@ -133,6 +133,10 @@ typedef struct {
         uint32_t color;
         char title[32];
         char sub[48];
+        int level;       /* Bliep's level; 0 = not sent */
+        int xp_pct;      /* progress to the next level, 0..100 */
+        char acc[12];    /* accessory Bliep wears today ("cap", "crown", ...); empty = none */
+        uint32_t acc_color;
     } overview;
     frame_weather_t weather;
     struct {

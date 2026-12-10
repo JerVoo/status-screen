@@ -66,6 +66,11 @@ static void parse_overview(const cJSON *ov, frame_t *out)
     out->overview.color = parse_color(get(ov, "col"));
     COPY(out->overview.title, get(ov, "ti"));
     COPY(out->overview.sub, get(ov, "su"));
+    out->overview.level = parse_int(get(ov, "lv"), 0);
+    out->overview.xp_pct = parse_int(get(ov, "xp"), 0);
+    const cJSON *acc = get(ov, "acc");
+    COPY(out->overview.acc, at(acc, 0));
+    out->overview.acc_color = parse_color(at(acc, 1));
 }
 
 static void parse_weather(const cJSON *wx, frame_t *out)

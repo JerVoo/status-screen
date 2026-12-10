@@ -39,6 +39,7 @@ alerts when something needs you, and nothing at all when nothing happens.
 | **Google Calendar** (secret iCal address) | Your next appointment 30 minutes ahead in the overview, the whole screen 5 minutes ahead, with a button that opens its Google Meet on your laptop |
 | **Oh Dear** | A red alert when one of your sites goes down, a green one when it is back |
 | **Your working day** (GNOME idle time + Claude Code) | Bliep yawns after 90 minutes without a break and suggests one after two hours; 8 hours after your first Claude prompt of the day (from `work.start` on) it says "Klaar voor vandaag" with what the day held |
+| **Bliep's level** (all of the above) | XP for deploys, approved MRs, passed pipelines, breaks and finished Claude turns; every level unlocks an accessory or an expression |
 | **Open-Meteo** | Weather now, the next six hours, rain for the next two hours in 15-minute steps, and a warning when it rains during lunch |
 | **The board itself** | Battery level, Bluetooth link state, firmware update progress |
 
@@ -118,6 +119,25 @@ All images below are rendered from the real firmware code with the host simulato
 |---|---|---|
 | <img src="docs/screens/tired.png" width="240"> | <img src="docs/screens/break.png" width="240"> | <img src="docs/screens/day_done.png" width="240"> |
 | 90 minutes without a break | After every two hours without a break, for 15 minutes | 8 hours after the first Claude prompt from `work.start` on, for an hour |
+
+### Bliep levels up
+
+| Level on the overview | Level up |
+|---|---|
+| <img src="docs/screens/level.png" width="240"> | <img src="docs/screens/level_up.png" width="240"> |
+| Level next to Bliep's name, a thin XP bar, today's accessory; unlocked expressions take turns with the calm face | For 10 minutes, with what the new level unlocked |
+
+| Earns | XP |
+|---|---|
+| Deploy live on production | 50 |
+| MR approved | 30 |
+| Break after 90 minutes or more of work | 10 |
+| Your pipeline passed | 5 |
+| Claude finished a turn | 1 |
+
+Every level costs 100 XP more than the one before (level 2 at 100 XP, level 3 at 300, level 4 at 600 …). Unlocks:
+2 cap, 3 sunglasses, 4 headphones, 5 antenna, 6 scarf, 7 wink, 8 crown, 9 smirk. Bliep wears the newest accessory on
+the day it is unlocked and a different one every day after. XP is kept in the bridge's `state.json`.
 
 ### Connection and updates
 
@@ -290,7 +310,8 @@ make -C tools/sim
 
 - **Local API** (127.0.0.1 only): `GET /status`, `/state`, `/frame`; `POST /demo {"screen": "…"}`, `/ack`, `/pair`,
   `/reload`, `/gitlab/poll`, `/firmware {"path": "…"}`, `/firmware/abort`. See [bridge/README.md](bridge/README.md).
-- **Faces**: `design/faces/*.svg`, rendered by `tools/gen_faces.py` into blocky pixel art with a soft glow.
+- **Faces**: `design/faces/*.svg` and `design/accessories/*.svg`, rendered by `tools/gen_faces.py` into blocky pixel
+  art with a soft glow.
 - **Fonts**: `tools/gen_fonts.sh` converts Orbitron, Share Tech Mono and Weather Icons with `lv_font_conv`.
 - **Simulator**: `tools/sim` builds the real `ui.c`, `frame.c` and `face.c` with LVGL for the host and renders frames
   from `bridge/bliep/demo.py` to images.

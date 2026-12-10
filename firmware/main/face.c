@@ -14,7 +14,11 @@ struct face {
     lv_obj_t *glow;
     lv_obj_t *img;
     lv_obj_t *drop;
+    lv_obj_t *acc;
     const lv_image_dsc_t *const *images;
+    const lv_image_dsc_t *const *accs;
+    acc_id_t worn;
+    uint32_t acc_color;
     const lv_image_dsc_t *const *glows;
     const lv_image_dsc_t *drop_image;
     lv_timer_t *blink_timer;
@@ -25,6 +29,7 @@ struct face {
 };
 
 static const char *const NAMES[FACE_COUNT] = FACE_NAMES;
+static const char *const ACCESSORIES[ACC_COUNT] = ACC_NAMES;
 
 face_id_t face_id_from_name(const char *name)
 {
@@ -66,15 +71,16 @@ typedef struct {
     const lv_image_dsc_t *const *images;
     const lv_image_dsc_t *const *glows;
     const lv_image_dsc_t *drop;
+    const lv_image_dsc_t *const *accs;
 } face_variant_t;
 
 static const face_variant_t VARIANTS[] = {
-    {FACE_SIZE_BORED, face_images_270, face_glows_270, &face_drop_270},
-    {FACE_SIZE_REST, face_images_150, face_glows_150, &face_drop_150},
-    {FACE_SIZE_ALERT, face_images_116, face_glows_116, &face_drop_116},
-    {FACE_SIZE_TILE, face_images_104, face_glows_104, &face_drop_104},
-    {FACE_SIZE_USAGE, face_images_60, face_glows_60, &face_drop_60},
-    {FACE_SIZE_TINY, face_images_30, face_glows_30, &face_drop_30},
+    {FACE_SIZE_BORED, face_images_270, face_glows_270, &face_drop_270, acc_images_270},
+    {FACE_SIZE_REST, face_images_150, face_glows_150, &face_drop_150, acc_images_150},
+    {FACE_SIZE_ALERT, face_images_116, face_glows_116, &face_drop_116, acc_images_116},
+    {FACE_SIZE_TILE, face_images_104, face_glows_104, &face_drop_104, acc_images_104},
+    {FACE_SIZE_USAGE, face_images_60, face_glows_60, &face_drop_60, acc_images_60},
+    {FACE_SIZE_TINY, face_images_30, face_glows_30, &face_drop_30, acc_images_30},
 };
 
 static void face_variant(face_t *face, int size)
@@ -88,6 +94,7 @@ static void face_variant(face_t *face, int size)
     face->images = pick->images;
     face->glows = pick->glows;
     face->drop_image = pick->drop;
+    face->accs = pick->accs;
 }
 
 face_t *face_create(lv_obj_t *parent, int size)
@@ -107,10 +114,34 @@ face_t *face_create(lv_obj_t *parent, int size)
     face->drop = make_image(face->box, size);
     lv_image_set_src(face->drop, face->drop_image);
     lv_obj_set_style_image_recolor(face->drop, lv_color_hex(DROP_COLOR), 0);
+    face->acc = make_image(face->box, size);
+    lv_obj_set_hidden(face->acc, true);
+    face->worn = ACC_NONE;
     face->color = 0xE6E6E6;
     face->mood = FACE_IDLE;
     show(face, FACE_IDLE);
     return face;
+}
+
+void face_wear(face_t *face, const char *accessory, uint32_t color)
+{
+    acc_id_t id = ACC_NONE;
+    for (int i = 0; accessory != NULL && i < ACC_COUNT; i++) {
+        if (strcmp(ACCESSORIES[i], accessory) == 0) {
+            id = (acc_id_t)i;
+        }
+    }
+    if (id == face->worn && color == face->acc_color) {
+        return;
+    }
+    face->worn = id;
+    face->acc_color = color;
+    lv_obj_set_hidden(face->acc, id == ACC_NONE);
+    if (id == ACC_NONE) {
+        return;
+    }
+    lv_image_set_src(face->acc, face->accs[id]);
+    lv_obj_set_style_image_recolor(face->acc, lv_color_hex(color), 0);
 }
 
 lv_obj_t *face_obj(face_t *face)
@@ -172,7 +203,7 @@ void face_set(face_t *face, face_id_t mood, uint32_t color)
 static bool eyes_open(face_id_t id)
 {
     return id != FACE_HAPPY && id != FACE_PARTY && id != FACE_FAILED && id != FACE_SLEEP && id != FACE_BLINK
-        && id != FACE_YAWN;
+        && id != FACE_YAWN && id != FACE_WINK;
 }
 
 static void unblink(lv_timer_t *timer)
@@ -238,6 +269,8 @@ void face_move(face_t *face, int dx, int dy, int rotation, int scale)
     animate(face->box, translate_y_cb, lv_obj_get_style_translate_y(face->box, 0), dy);
     animate(face->img, rotation_cb, lv_image_get_rotation(face->img), rotation);
     animate(face->img, scale_cb, (int32_t)lv_image_get_scale(face->img), scale);
+    animate(face->acc, rotation_cb, lv_image_get_rotation(face->acc), rotation); /* the accessory stays on */
+    animate(face->acc, scale_cb, (int32_t)lv_image_get_scale(face->acc), scale);
 }
 
 void face_destroy(face_t *face)

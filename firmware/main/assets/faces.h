@@ -19,26 +19,46 @@ typedef enum {
     FACE_WHISTLE,
     FACE_SWEAT,
     FACE_ANGRY,
+    FACE_WINK,
+    FACE_SMIRK,
     FACE_COUNT,
 } face_id_t;
 
+typedef enum {
+    ACC_CAP,
+    ACC_SHADES,
+    ACC_HEADPHONES,
+    ACC_ANTENNA,
+    ACC_SCARF,
+    ACC_CROWN,
+    ACC_COUNT,
+    ACC_NONE = ACC_COUNT,
+} acc_id_t;
+
 extern const lv_image_dsc_t *const face_images_270[FACE_COUNT];
 extern const lv_image_dsc_t *const face_glows_270[FACE_COUNT];
+extern const lv_image_dsc_t *const acc_images_270[ACC_COUNT];
 extern const lv_image_dsc_t face_drop_270;
 extern const lv_image_dsc_t *const face_images_150[FACE_COUNT];
 extern const lv_image_dsc_t *const face_glows_150[FACE_COUNT];
+extern const lv_image_dsc_t *const acc_images_150[ACC_COUNT];
 extern const lv_image_dsc_t face_drop_150;
 extern const lv_image_dsc_t *const face_images_116[FACE_COUNT];
 extern const lv_image_dsc_t *const face_glows_116[FACE_COUNT];
+extern const lv_image_dsc_t *const acc_images_116[ACC_COUNT];
 extern const lv_image_dsc_t face_drop_116;
 extern const lv_image_dsc_t *const face_images_104[FACE_COUNT];
 extern const lv_image_dsc_t *const face_glows_104[FACE_COUNT];
+extern const lv_image_dsc_t *const acc_images_104[ACC_COUNT];
 extern const lv_image_dsc_t face_drop_104;
 extern const lv_image_dsc_t *const face_images_60[FACE_COUNT];
 extern const lv_image_dsc_t *const face_glows_60[FACE_COUNT];
+extern const lv_image_dsc_t *const acc_images_60[ACC_COUNT];
 extern const lv_image_dsc_t face_drop_60;
 extern const lv_image_dsc_t *const face_images_30[FACE_COUNT];
 extern const lv_image_dsc_t *const face_glows_30[FACE_COUNT];
+extern const lv_image_dsc_t *const acc_images_30[ACC_COUNT];
 extern const lv_image_dsc_t face_drop_30;
 
-#define FACE_NAMES {"idle", "working", "waiting", "happy", "party", "worried", "failed", "sleep", "look_left", "look_right", "blink", "yawn", "whistle", "sweat", "angry"}
+#define FACE_NAMES {"idle", "working", "waiting", "happy", "party", "worried", "failed", "sleep", "look_left", "look_right", "blink", "yawn", "whistle", "sweat", "angry", "wink", "smirk"}
+#define ACC_NAMES {"cap", "shades", "headphones", "antenna", "scarf", "crown"}

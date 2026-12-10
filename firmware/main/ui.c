@@ -110,6 +110,7 @@ LV_FONT_DECLARE(wi_52);
 #define HAZARD_Y 414
 #define HAZARD_H 12
 #define SEGMENTS 20 /* activity bar in the Bliep tile */
+#define XP_W (SCREEN_SIZE - 2 * PAD - FACE_SIZE_TILE - 32) /* XP bar in the Bliep tile, under the text */
 #define UPDATE_SEGMENTS 24
 #define DEPLOY_SEGMENTS 30
 #define GRID_STEP 24
@@ -330,6 +331,8 @@ static struct {
     lv_obj_t *ov_ag_meet; /* a tap here opens the Meet, elsewhere on the tile dismisses the appointment */
     face_t *ov_face;
     lv_obj_t *ov_title;
+    lv_obj_t *ov_name; /* "BLIEP.EXE // LVL 03" */
+    lv_obj_t *ov_xp;   /* thin XP bar along the bottom of the Bliep tile */
     lv_obj_t *ov_sub;
 
     /* sessions */
@@ -820,9 +823,16 @@ static lv_obj_t *view(uint32_t bg)
     return obj;
 }
 
+/* Bliep wears today's accessory everywhere; render_alert repaints it in the alert's ink, so it shows on the colour. */
+static void wear(face_t *face)
+{
+    face_wear(face, ui.frame.overview.acc, face == ui.al_face ? ui.frame.alert.ink : ui.frame.overview.acc_color);
+}
+
 static face_t *view_face(lv_obj_t *parent, int size)
 {
     face_t *face = face_create(parent, size);
+    wear(face);
     if (ui.face_count < (int)(sizeof(ui.faces) / sizeof(ui.faces[0]))) {
         ui.faces[ui.face_count++] = face;
     }
@@ -1023,9 +1033,14 @@ static void build_overview(void)
     lv_obj_align(face_obj(ui.ov_face), LV_ALIGN_LEFT_MID, 6, 0);
     lv_obj_t *text = column(bliep, 5);
     lv_obj_align(text, LV_ALIGN_LEFT_MID, FACE_SIZE_TILE + 16, 0);
-    lv_obj_t *name = label(text, &mono_12, COLOR_MAGENTA);
+    lv_obj_t *name = ui.ov_name = label(text, &mono_12, COLOR_MAGENTA);
     lv_obj_set_style_text_letter_space(name, 1, 0);
     lv_label_set_text(name, "BLIEP.EXE // STATUS");
+    lv_obj_t *xp_track = filled(bliep, COLOR_BORDER, 0);
+    lv_obj_set_size(xp_track, XP_W, 3);
+    lv_obj_align(xp_track, LV_ALIGN_BOTTOM_LEFT, FACE_SIZE_TILE + 16, -8);
+    ui.ov_xp = filled(xp_track, COLOR_MAGENTA, 0);
+    lv_obj_set_size(ui.ov_xp, 0, 3);
     ui.ov_title = label(text, &orb_22, COLOR_WHITE);
     one_line(ui.ov_title, 300);
     segbar_create(&ui.ov_activity, text, SEGMENTS, 11, 6, 3);
@@ -1148,6 +1163,18 @@ static void render_middle_row(void)
     set_hidden(ui.ov_ag_meet, !ui.frame.agenda.meet);
 }
 
+/* Level next to Bliep's name, and the XP towards the next level as a thin bar. */
+static void render_level(void)
+{
+    int level = ui.frame.overview.level;
+    char name[32];
+    snprintf(name, sizeof(name), level > 0 ? "BLIEP.EXE // LVL %02d" : "BLIEP.EXE // STATUS", level);
+    set_text(ui.ov_name, name);
+    int pct = ui.frame.overview.xp_pct < 0 ? 0 : ui.frame.overview.xp_pct > 100 ? 100 : ui.frame.overview.xp_pct;
+    lv_obj_set_width(ui.ov_xp, level > 0 ? XP_W * pct / 100 : 0);
+    set_hidden(lv_obj_get_parent(ui.ov_xp), level <= 0);
+}
+
 static void render_overview(void)
 {
     char clock[8];
@@ -1164,6 +1191,7 @@ static void render_overview(void)
     face_set(ui.ov_face, mood, ui.frame.overview.color);
     set_upper(ui.ov_title, ui.frame.overview.title);
     set_upper(ui.ov_sub, ui.frame.overview.sub);
+    render_level();
     bool busy = mood == FACE_WORKING || mood == FACE_WAITING;
     render_segments(busy);
     if (!busy) {
@@ -1686,6 +1714,7 @@ static void render_alert(void)
     style_bar(PAD_WIDE, ink, ink, head);
     set_bg(ui.views[VIEW_ALERT], bg);
     face_set(ui.al_face, face_id_from_name(ui.frame.alert.mood), ink);
+    face_wear(ui.al_face, ui.frame.overview.acc, ink);
     set_upper(ui.al_tag, ui.frame.alert.tag);
     set_color(ui.al_tag, bg);
     set_bg(ui.al_tag, ink);
@@ -3161,6 +3190,9 @@ void ui_apply_frame(const frame_t *frame)
         ui.resting = false; /* a new alert or limit card ends the rest screen */
     }
     ui.frame = *frame;
+    for (int i = 0; i < ui.face_count; i++) {
+        wear(ui.faces[i]);
+    }
     if (screen_changed) {
         ui.swipe_view = VIEW_COUNT;
     }
