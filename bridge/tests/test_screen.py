@@ -310,12 +310,12 @@ class CalendarTest(unittest.TestCase):
         with_meet = screen.build_frame(self.with_meeting(3), CFG, WORKTIME)["ev"]
         self.assertEqual((with_meet["bt"], with_meet["ft"][0]), ("Open Meet", "Tik om de Meet te openen"))
 
-    def test_meeting_screen_goes_after_tap_or_five_minutes_past_start(self) -> None:
-        state = self.with_meeting(-4)
+    def test_meeting_screen_goes_after_tap_or_two_minutes_past_start(self) -> None:
+        state = self.with_meeting(-1.5)
         self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["ev"]["ti"], "Begint\nnu")
         state["acked"]["meet-e1"] = WORKTIME
         self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["s"], "overview")
-        self.assertEqual(screen.build_frame(self.with_meeting(-6), CFG, WORKTIME)["s"], "overview")
+        self.assertEqual(screen.build_frame(self.with_meeting(-2), CFG, WORKTIME)["s"], "overview")
 
 
 class WeatherTest(unittest.TestCase):

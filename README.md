@@ -77,7 +77,7 @@ All images below are rendered from the real firmware code with the host simulato
 | Appointment starts | Deploy is live | Deploy failed |
 |---|---|---|
 | <img src="docs/screens/meeting.png" width="240"> | <img src="docs/screens/deploy_success.png" width="240"> | <img src="docs/screens/deploy_failed.png" width="240"> |
-| The whole screen from 5 minutes before the start | Disappears by itself after two minutes | Stays until a later deploy on that branch succeeds |
+| The whole screen from 5 minutes before until 2 minutes after the start | Disappears by itself after two minutes | Stays until a later deploy on that branch succeeds |
 
 ### Alerts
 

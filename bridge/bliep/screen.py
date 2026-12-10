@@ -83,7 +83,8 @@ SESSION_ORDER = ("waiting", "working", "done")
 AUTO_DISMISS = 120
 DONE_DISMISS = 30  # "Claude klaar" only needs a glance
 MEETING_SOON = 30 * 60  # in the middle row of the overview from this long before
-MEETING_FULL = 5 * 60  # the whole screen from this long before until this long after the start
+MEETING_FULL = 5 * 60  # the whole screen from this long before the start
+MEETING_AFTER = 2 * 60  # until this long after it
 USAGE_WARN = 80
 USAGE_URGENT = 95  # a limit card tapped away at 80 % comes back here
 LIMIT_NAMES = {"five_hour": "5-uurslimiet", "seven_day": "Weeklimiet"}
@@ -328,17 +329,17 @@ def meeting_id(event: dict) -> str:
 
 
 def _calendar_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
-    """An appointment from MEETING_FULL before its start until MEETING_FULL after it gets the whole screen."""
+    """An appointment from MEETING_FULL before its start until MEETING_AFTER after it gets the whole screen."""
     result = []
     for event in state.get("calendar", {}).get("events", []):
-        near = -MEETING_FULL <= event["start"] - now <= MEETING_FULL
+        near = -MEETING_AFTER < event["start"] - now <= MEETING_FULL
         if not near or meeting_id(event) in state["acked"]:
             continue
         place = "Google Meet" if event.get("meet") else event.get("place", "")
         result.append(Alert(
             "meeting", event["start"] - MEETING_FULL, meeting_id(event),
             [_card(event["title"], place)],
-            ago=_event_times(event, tz), until=event["start"] + MEETING_FULL, shown_for=2 * MEETING_FULL,
+            ago=_event_times(event, tz), until=event["start"] + MEETING_AFTER, shown_for=MEETING_FULL + MEETING_AFTER,
             title=f"Begint\n{_minutes_text(event['start'] - now)}",
             button="Open Meet" if event.get("meet") else "",
             footer=["Tik om de Meet te openen" if event.get("meet") else "Tik om te sluiten", ""]))
