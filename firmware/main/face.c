@@ -15,8 +15,10 @@ struct face {
     lv_obj_t *img;
     lv_obj_t *drop;
     lv_obj_t *acc[FACE_ACC_SLOTS];
+    lv_obj_t *acc_glow[FACE_ACC_SLOTS];
     const lv_image_dsc_t *const *images;
     const lv_image_dsc_t *const *accs;
+    const lv_image_dsc_t *const *acc_glows;
     acc_id_t worn[FACE_ACC_SLOTS];
     uint32_t acc_color[FACE_ACC_SLOTS];
     const lv_image_dsc_t *const *glows;
@@ -66,21 +68,31 @@ static lv_obj_t *make_image(lv_obj_t *parent, int size)
     return img;
 }
 
+/* The glow is stored small: stretched to the face size it is a soft halo behind the pixels. */
+static lv_obj_t *make_glow(lv_obj_t *parent, int size)
+{
+    lv_obj_t *glow = make_image(parent, size);
+    lv_image_set_inner_align(glow, LV_IMAGE_ALIGN_STRETCH);
+    lv_obj_set_style_image_opa(glow, GLOW_OPA, 0);
+    return glow;
+}
+
 typedef struct {
     int size;
     const lv_image_dsc_t *const *images;
     const lv_image_dsc_t *const *glows;
     const lv_image_dsc_t *drop;
     const lv_image_dsc_t *const *accs;
+    const lv_image_dsc_t *const *acc_glows;
 } face_variant_t;
 
 static const face_variant_t VARIANTS[] = {
-    {FACE_SIZE_BORED, face_images_270, face_glows_270, &face_drop_270, acc_images_270},
-    {FACE_SIZE_REST, face_images_150, face_glows_150, &face_drop_150, acc_images_150},
-    {FACE_SIZE_ALERT, face_images_116, face_glows_116, &face_drop_116, acc_images_116},
-    {FACE_SIZE_TILE, face_images_104, face_glows_104, &face_drop_104, acc_images_104},
-    {FACE_SIZE_USAGE, face_images_60, face_glows_60, &face_drop_60, acc_images_60},
-    {FACE_SIZE_TINY, face_images_30, face_glows_30, &face_drop_30, acc_images_30},
+    {FACE_SIZE_BORED, face_images_270, face_glows_270, &face_drop_270, acc_images_270, acc_glows_270},
+    {FACE_SIZE_REST, face_images_150, face_glows_150, &face_drop_150, acc_images_150, acc_glows_150},
+    {FACE_SIZE_ALERT, face_images_116, face_glows_116, &face_drop_116, acc_images_116, acc_glows_116},
+    {FACE_SIZE_TILE, face_images_104, face_glows_104, &face_drop_104, acc_images_104, acc_glows_104},
+    {FACE_SIZE_USAGE, face_images_60, face_glows_60, &face_drop_60, acc_images_60, acc_glows_60},
+    {FACE_SIZE_TINY, face_images_30, face_glows_30, &face_drop_30, acc_images_30, acc_glows_30},
 };
 
 static void face_variant(face_t *face, int size)
@@ -95,6 +107,7 @@ static void face_variant(face_t *face, int size)
     face->glows = pick->glows;
     face->drop_image = pick->drop;
     face->accs = pick->accs;
+    face->acc_glows = pick->acc_glows;
 }
 
 face_t *face_create(lv_obj_t *parent, int size)
@@ -110,10 +123,11 @@ face_t *face_create(lv_obj_t *parent, int size)
     lv_obj_set_size(face->box, size, size);
     lv_obj_set_clickable(face->box, false);
     lv_obj_set_scrollable(face->box, false);
-    /* The glow is stored small: stretched to the face size it is a soft halo behind the pixels. */
-    face->glow = make_image(face->box, size);
-    lv_image_set_inner_align(face->glow, LV_IMAGE_ALIGN_STRETCH);
-    lv_obj_set_style_image_opa(face->glow, GLOW_OPA, 0);
+    face->glow = make_glow(face->box, size);
+    for (int slot = 0; slot < FACE_ACC_SLOTS; slot++) { /* the accessories glow in their own colour, like the face */
+        face->acc_glow[slot] = make_glow(face->box, size);
+        lv_obj_set_hidden(face->acc_glow[slot], true);
+    }
     face->img = make_image(face->box, size);
     face->drop = make_image(face->box, size);
     lv_image_set_src(face->drop, face->drop_image);
@@ -146,11 +160,14 @@ void face_wear(face_t *face, int slot, const char *accessory, uint32_t color)
     face->worn[slot] = id;
     face->acc_color[slot] = color;
     lv_obj_set_hidden(face->acc[slot], id == ACC_NONE);
+    lv_obj_set_hidden(face->acc_glow[slot], id == ACC_NONE);
     if (id == ACC_NONE) {
         return;
     }
     lv_image_set_src(face->acc[slot], face->accs[id]);
     lv_obj_set_style_image_recolor(face->acc[slot], lv_color_hex(color), 0);
+    lv_image_set_src(face->acc_glow[slot], face->acc_glows[id]);
+    lv_obj_set_style_image_recolor(face->acc_glow[slot], lv_color_hex(color), 0);
 }
 
 lv_obj_t *face_obj(face_t *face)

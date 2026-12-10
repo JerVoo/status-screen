@@ -182,18 +182,24 @@ def main() -> None:
                 drop_name = f"face_drop_{size}"
                 source.append(c_array(drop_name, extra))
         accessories = []
+        acc_glows = []
         for name in ACCESSORY_ORDER:
             img, _ = render(ACCESSORIES / f"{name}.svg", size)
             source.append(c_array(f"acc_{name}_{size}", img))
+            source.append(c_array(f"acc_glow_{name}_{size}", glow(img)))
             accessories.append(f"&acc_{name}_{size}")
+            acc_glows.append(f"&acc_glow_{name}_{size}")
         source.append(f"const lv_image_dsc_t *const face_images_{size}[FACE_COUNT] = {{\n    " + ",\n    ".join(table) + "\n};\n")
         source.append(f"const lv_image_dsc_t *const acc_images_{size}[ACC_COUNT] = {{\n    "
                       + ",\n    ".join(accessories) + "\n};\n")
+        source.append(f"const lv_image_dsc_t *const acc_glows_{size}[ACC_COUNT] = {{\n    "
+                      + ",\n    ".join(acc_glows) + "\n};\n")
         source.append(f"const lv_image_dsc_t *const face_glows_{size}[FACE_COUNT] = {{\n    " + ",\n    ".join(glows) + "\n};\n")
         (OUT / f"faces_{size}.c").write_text("\n".join(source))
         header.append(f"extern const lv_image_dsc_t *const face_images_{size}[FACE_COUNT];")
         header.append(f"extern const lv_image_dsc_t *const face_glows_{size}[FACE_COUNT];")
         header.append(f"extern const lv_image_dsc_t *const acc_images_{size}[ACC_COUNT];")
+        header.append(f"extern const lv_image_dsc_t *const acc_glows_{size}[ACC_COUNT];")
         header.append(f"extern const lv_image_dsc_t {drop_name};")
     header.append(f"\n#define FACE_NAMES {{" + ", ".join(f'"{n}"' for n in ORDER) + "}")
     header.append(f"#define ACC_NAMES {{" + ", ".join(f'"{n}"' for n in ACCESSORY_ORDER) + "}")
