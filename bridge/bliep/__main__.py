@@ -95,6 +95,8 @@ class Bridge:
         if kind == "bat":
             self.board["battery"] = {k: message.get(k) for k in ("present", "pct", "chg", "usb")}
             self.board["battery"]["at"] = time.time()
+        if kind in ("hello", "pairing"):  # the board's pairing window: only then may the bridge pair anew
+            self.link.board_pairing = bool(message.get("pairing" if kind == "hello" else "open"))
         if kind == "hello":
             self.board["fw"] = message.get("fw", "")
             self.board["part"] = message.get("part", "")

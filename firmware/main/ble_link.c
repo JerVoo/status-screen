@@ -60,6 +60,7 @@ static volatile int s_bonds;
 static volatile bool s_fast;
 static bool s_asked_fast; /* host task: the interval asked for last */
 static bool s_peer_known;
+static bool s_repaired; /* host task: a known laptop paired anew on this connection */
 static volatile bool s_verified;
 static bool s_rejected;
 static ble_addr_t s_rejected_addr;
@@ -79,6 +80,13 @@ static int64_t pairing_until(void)
     int64_t until = s_pairing_until;
     taskEXIT_CRITICAL(&s_mux);
     return until;
+}
+
+static void close_pairing(void)
+{
+    taskENTER_CRITICAL(&s_mux);
+    s_pairing_until = 0;
+    taskEXIT_CRITICAL(&s_mux);
 }
 
 /* Also the very first computer needs the long press: an unpaired board must not pair with whoever is nearby. */
@@ -269,6 +277,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         s_conn = event->connect.conn_handle;
         s_peer_known = peer_bonded(s_conn);
+        s_repaired = false;
         s_verified = false;
         ESP_LOGI(TAG, "connected (bonds: %d, known peer: %d)", s_bonds, s_peer_known);
         return 0;
@@ -304,6 +313,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         s_verified = true;
         s_bonds = bond_count();
+        if (!s_peer_known || s_repaired) {
+            close_pairing(); /* paired: no reason to keep the window open (a known laptop coming back is no pairing) */
+        }
         request_interval(event->enc_change.conn_handle);
         return 0;
     case BLE_GAP_EVENT_REPEAT_PAIRING: {
@@ -315,6 +327,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) == 0) {
             ble_store_util_delete_peer(&desc.peer_id_addr);
         }
+        s_repaired = true;
         return BLE_GAP_REPEAT_PAIRING_RETRY;
     }
     case BLE_GAP_EVENT_CONN_UPDATE:

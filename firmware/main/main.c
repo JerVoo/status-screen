@@ -117,6 +117,9 @@ static void update_link(ui_link_t *link)
         return;
     }
     s_hello_due = connected && (s_hello_due || !link->connected);
+    if (connected && link->connected && (pairing > 0) != (link->pairing_seconds_left > 0)) {
+        send(pairing > 0 ? "{\"t\":\"pairing\",\"open\":true}" : "{\"t\":\"pairing\",\"open\":false}");
+    }
     link->connected = connected;
     link->bonded = bonded;
     link->ever_connected = link->ever_connected || connected;
@@ -130,9 +133,10 @@ static void update_link(ui_link_t *link)
 /* The version is the image's own (git describe at build time), so the bridge can compare it with a .bin. */
 static void send_hello(const board_battery_t *battery)
 {
-    char json[112];
-    snprintf(json, sizeof(json), "{\"t\":\"hello\",\"fw\":\"%s\",\"part\":\"%s\"}",
-             esp_app_get_description()->version, ota_running_label());
+    char json[128];
+    snprintf(json, sizeof(json), "{\"t\":\"hello\",\"fw\":\"%s\",\"part\":\"%s\",\"pairing\":%s}",
+             esp_app_get_description()->version, ota_running_label(),
+             ble_link_pairing_seconds_left() > 0 ? "true" : "false");
     send(json);
     report_battery(battery);
     s_hello_due = false;

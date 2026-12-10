@@ -79,6 +79,8 @@ class BleLink:
         self.update_char = ""
         self.connecting = False
         self.notifying = False
+        self.repair = False  # the laptop was bonded already: pair again once the board is found anew
+        self.board_pairing = False  # the board says its pairing window is open (long press)
         self.discovering_until = 0.0
         self.pending: bytes | None = None
         self.last_payload: bytes | None = None
@@ -138,6 +140,10 @@ class BleLink:
             self._reset("zoeken…")
             return
         self.device_path = path
+        if self.repair:
+            self.repair = False
+            self.pair()
+            return
         dev = objects[path][DEVICE_IFACE]
         if not dev.get("Connected"):
             self._reset("verbinden…")
@@ -185,12 +191,33 @@ class BleLink:
             log.info("Verbinden mislukt: %s", error.message)
 
     def _after_pair(self, error: GLib.Error | None) -> None:
+        if error and "AlreadyExists" in error.message and self.board_pairing:
+            self._forget_bond()
+            return
         if error:
             self.last_error = error.message
             log.warning("Koppelen mislukt: %s", error.message)
             return
         self._set_trusted()
         self._flush()
+
+    def _forget_bond(self) -> None:
+        """The board is in pairing mode while the laptop is bonded already: drop the old bond, find the board again
+        and pair then. Never without that pairing mode: the board would refuse and the working bond would be gone."""
+        adapter = adapter_path(managed_objects(self.bus))
+        if not adapter:
+            self.last_error = "geen Bluetooth-adapter"
+            log.warning("Opnieuw koppelen kan niet: geen Bluetooth-adapter")
+            return
+        log.info("Al gekoppeld: oude koppeling weg, opnieuw koppelen")
+        self._reset("opnieuw koppelen…")
+        self.repair = True
+        try:
+            self._call(adapter, ADAPTER_IFACE, "RemoveDevice", GLib.Variant("(o)", (self.device_path,)))
+        except GLib.Error as exc:
+            self.repair = False
+            self.last_error = exc.message
+            log.warning("Oude koppeling niet te verwijderen: %s", exc.message)
 
     def _set_trusted(self) -> None:
         args = GLib.Variant("(ssv)", (DEVICE_IFACE, "Trusted", GLib.Variant("b", True)))
