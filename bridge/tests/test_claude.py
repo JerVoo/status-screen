@@ -114,5 +114,30 @@ class ClaudeEventTest(unittest.TestCase):
         self.assertNotIn("s1", self.store.data["sessions"])
 
 
+class UsageFromSeveralSessionsTest(unittest.TestCase):
+    """Every open session reports the use of its own last request: an idle one sends an old, lower number."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.store = Store(Path(tmp.name) / "state.json")
+
+    def send(self, pct: float, resets_at: int) -> int:
+        limits = {"five_hour": {"used_percentage": pct, "resets_at": resets_at}}
+        claude.handle_usage(self.store, {"rate_limits": limits})
+        return self.store.data["usage"]["five_hour"]["pct"]
+
+    def test_a_lower_number_in_the_same_window_is_stale(self) -> None:
+        self.send(4, 1000)
+        self.assertEqual(self.send(0, 1000), 4)
+        self.assertEqual(self.send(3, 1010), 4)  # rounded a little differently: still the same window
+        self.assertEqual(self.send(5, 1000), 5)
+
+    def test_a_new_window_counts_even_when_lower_and_an_old_one_not(self) -> None:
+        self.send(80, 1000)
+        self.assertEqual(self.send(2, 1000 + 5 * 3600), 2)
+        self.assertEqual(self.send(80, 1000), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -190,15 +190,29 @@ def handle_usage(store: Store, payload: dict, now: float | None = None) -> None:
     with store.lock:
         usage = store.data["usage"]
         for window in ("five_hour", "seven_day"):
-            entry = limits.get(window)
-            if not isinstance(entry, dict) or entry.get("used_percentage") is None:
-                continue
-            new = {"pct": round(float(entry["used_percentage"])), "resets_at": int(entry.get("resets_at") or 0)}
+            new = newest_usage(usage.get(window), limits.get(window))
             changed = changed or usage.get(window) != new
             usage[window] = new
         usage["updated"] = now
     if changed:
         store.changed(significant=False)
+
+
+SAME_WINDOW_SECONDS = 60  # resets this close together are the same window, whatever a session rounded
+
+
+def newest_usage(known: dict | None, entry: object) -> dict | None:
+    """Every open session sends the use of its own last request: an idle one reports an old, lower number. A later
+    reset is a new window and counts even when lower; within the same window use only grows, so the highest counts;
+    an earlier window is stale."""
+    if not isinstance(entry, dict) or entry.get("used_percentage") is None:
+        return known
+    new = {"pct": round(float(entry["used_percentage"])), "resets_at": int(entry.get("resets_at") or 0)}
+    if not known:
+        return new
+    if abs(new["resets_at"] - known["resets_at"]) > SAME_WINDOW_SECONDS:
+        return new if new["resets_at"] > known["resets_at"] else known
+    return new if new["pct"] > known["pct"] else known
 
 
 def _set_session_name(store: Store, payload: dict) -> bool:
