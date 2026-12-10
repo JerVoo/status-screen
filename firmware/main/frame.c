@@ -32,9 +32,14 @@ static int parse_int(const cJSON *item, int fallback)
     return cJSON_IsNumber(item) ? item->valueint : fallback;
 }
 
+static int clamp(int value, int low, int high)
+{
+    return value < low ? low : value > high ? high : value;
+}
+
 static const cJSON *get(const cJSON *object, const char *key)
 {
-    return cJSON_GetObjectItem(object, key);
+    return cJSON_GetObjectItemCaseSensitive(object, key);
 }
 
 static const cJSON *at(const cJSON *array, int index)
@@ -67,7 +72,7 @@ static void parse_overview(const cJSON *ov, frame_t *out)
     COPY(out->overview.title, get(ov, "ti"));
     COPY(out->overview.sub, get(ov, "su"));
     out->overview.level = parse_int(get(ov, "lv"), 0);
-    out->overview.xp_pct = parse_int(get(ov, "xp"), 0);
+    out->overview.xp_pct = clamp(parse_int(get(ov, "xp"), 0), 0, 100);
     const cJSON *acc = get(ov, "acc");
     COPY(out->overview.acc, at(acc, 0));
     out->overview.acc_color = parse_color(at(acc, 1));
@@ -215,7 +220,7 @@ static void parse_deploy(const cJSON *dp, frame_t *out)
     out->deploy.valid = cJSON_IsObject(dp);
     COPY(out->deploy.title, get(dp, "t"));
     COPY(out->deploy.ref, get(dp, "r"));
-    out->deploy.pct = parse_int(get(dp, "pct"), 0);
+    out->deploy.pct = clamp(parse_int(get(dp, "pct"), 0), 0, 100);
     COPY(out->deploy.stage, get(dp, "st"));
     COPY(out->deploy.job, get(dp, "j"));
     COPY(out->deploy.id, get(dp, "id"));
@@ -291,8 +296,8 @@ bool frame_parse(const char *json, frame_t *out)
     const cJSON *t = get(root, "t");
     out->time = cJSON_IsNumber(t) ? (int64_t)t->valuedouble : 0;
     COPY(out->tz, get(root, "tz"));
-    out->brightness = parse_int(get(root, "br"), 60);
-    out->idle = (idle_level_t)parse_int(get(root, "idle"), IDLE_NONE);
+    out->brightness = clamp(parse_int(get(root, "br"), FRAME_BRIGHTNESS), 1, 100);
+    out->idle = (idle_level_t)clamp(parse_int(get(root, "idle"), IDLE_NONE), IDLE_NONE, IDLE_NIGHT);
     out->screen = parse_screen(get(root, "s"));
     out->demo = parse_demo(get(root, "dm"));
     COPY(out->head, get(root, "hd"));

@@ -19,28 +19,34 @@ can go over Bluetooth: companion → Bordje → Firmware → Bijwerken (or `POST
 the bridge). The board writes the image to the inactive partition in 4 KB blocks (`main/ota.c`), checks it and
 restarts into it. While it updates, everything else stops: screens, animations, sensors, battery reads and frames.
 A new image confirms itself once it talks to the bridge again; if it crashes or does not reach the bridge within
-5 minutes, the bootloader goes back to the previous image (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). The version
-the board reports is the image's own (`git describe` at build time).
+5 minutes, the bootloader goes back to the previous image (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). A task that
+hangs (main loop or LVGL) trips the task watchdog after 10 s and resets the board, so a broken image rolls back
+instead of freezing. The update runs on a short Bluetooth connection interval (15–30 ms); otherwise the board asks
+for 50–70 ms to save power (Linux refuses longer intervals by default). The version the board reports is the
+image's own (`git describe` at build time).
 
 ## Behaviour
 
 - BLE peripheral `Bliep-XXXX` with one service (`6b1e0001-…`): the bridge writes frames (chunked JSON) to
   `6b1e0002-…`, the board notifies taps, swipes, `hello` and battery on `6b1e0003-…`, firmware updates go to
   `6b1e0004-…`. All require an encrypted, bonded link.
-- First pairing is accepted while the board has no bond. To pair another computer: long-press the screen for 3 s
-  (pairing mode, 2 minutes).
+- Pairing, also the first time, only in pairing mode: long-press the screen for 3 s (2 minutes). Only LE Secure
+  Connections. An unpaired board says so on its connection screen. A firmware update must be a Bliep image
+  (project name checked in the first block).
 - Swipe on the overview: right to left → sessions, left to right → MRs, top to bottom → usage. Any swipe on those
   screens returns to the overview. The new screen slides in the way the finger moves.
 - Swipe bottom to top on the overview: rest screen (Bliep, clock, date, weather) until a tap, a swipe or a new alert.
 - Tap on the overview: weather tile → weather detail, Claude Code tile → sessions, MR tile → my MRs,
   pipeline tile → today's pipelines, Bliep → the screen behind its text (red pipeline → pipelines, denied MR →
   MRs, high usage → usage, otherwise sessions). Tap or swipe on those screens returns to the overview (also after 60 s).
+- A tap is any press shorter than the 3 s long press that is not a swipe. A swipe while the limit or low-battery
+  card is shown closes the card.
 - Tap on an alert: dismiss it (GitLab alerts open their page on the computer). An alert with a button ("Open Meet"):
   only the button opens, a tap next to it just closes. A swipe in any direction closes any alert without opening.
   Tap on the limit or low-battery card: close it. Tap on a rest screen: wake Bliep.
 - New alerts pulse the brightness (60 → 100 → 60 …, ending at 100); the overview gets a blue toast when a session
   or agent starts.
-- Connection screen while not connected: the Bluetooth sign and Bliep take turns (blue searching, yellow pairing,
+- Connection screen while not connected: the Bluetooth sign and Bliep take turns (blue searching or not paired yet, yellow pairing,
   red with a broken sign and an angry Bliep when the link was lost); once connected a happy Bliep with a Bluetooth
   badge for a moment. Low-battery card below 20 % (again below 10 %).
 - A running deploy to production takes the middle row of the overview (progress, stage, job; tap: open the

@@ -28,6 +28,8 @@ typedef enum {
     IDLE_NIGHT,
 } idle_level_t;
 
+#define FRAME_BRIGHTNESS 60 /* percent, until the bridge sends its own */
+
 /* Screens the board draws itself; the bridge only asks for them in demo mode. */
 typedef enum {
     DEMO_NONE,
@@ -117,7 +119,7 @@ typedef struct {
     bool valid;
     int64_t time;
     char tz[48];
-    int brightness;
+    int brightness; /* 1..100 */
     idle_level_t idle;
     screen_kind_t screen;
     demo_t demo;

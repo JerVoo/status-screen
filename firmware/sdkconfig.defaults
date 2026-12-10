@@ -8,6 +8,11 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_FREERTOS_HZ=1000
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+# A task that hangs resets the board: a broken new image then rolls back instead of freezing
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+# Lower CPU clock while nothing runs (configured in main.c)
+CONFIG_PM_ENABLE=y
 
 # Bluetooth LE peripheral (NimBLE), bonds kept in NVS
 CONFIG_BT_ENABLED=y
@@ -18,6 +23,12 @@ CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
 CONFIG_BT_NIMBLE_MAX_BONDS=3
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
 CONFIG_BT_NIMBLE_SM_SC=y
+# Only LE Secure Connections pairing; legacy pairing can be eavesdropped. Not SC_ONLY: that also demands an
+# authenticated (MITM) link, which a board without buttons or keypad cannot give.
+CONFIG_BT_NIMBLE_SM_LEGACY=n
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
+# A desk, not a hall: +3 dBm is plenty
+CONFIG_BT_LE_DFT_TX_POWER_LEVEL_P3=y
 CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=512
 CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME="Bliep"
 

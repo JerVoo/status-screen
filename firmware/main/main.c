@@ -4,8 +4,10 @@
 
 #include <esp_app_desc.h>
 #include <esp_log.h>
+#include <esp_pm.h>
 #include <esp_random.h>
 #include <esp_system.h>
+#include <esp_task_wdt.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
@@ -18,11 +20,12 @@
 #include "ota.h"
 #include "ui.h"
 
-#define LOOP_MS 100
+#define LOOP_MS 200 /* frames and update work wake the loop at once; this is for sensors and the link */
 #define BATTERY_EVERY_MS 30000
 #define BATTERY_REPORT_EVERY_MS 300000
-#define FRAME_BUFFER 4096
 #define ORIENTATION_EVERY_MS 200
+#define CPU_MAX_MHZ 160
+#define CPU_IDLE_MHZ 80
 #define ORIENTATION_STABLE_READS 4
 #define ORIENTATION_MIN_MG 550
 
@@ -35,19 +38,21 @@
 static const char *TAG = "bliep";
 
 static SemaphoreHandle_t s_frame_lock;
-static char s_pending[FRAME_BUFFER + 1];
+static char s_pending[FRAME_MAX + 1];
 static volatile bool s_has_pending;
+static TaskHandle_t s_main;
 
-/* Runs in the NimBLE host task: only copy, parsing happens in the main loop. */
+/* Runs in the NimBLE host task: only copy and wake the main loop, parsing happens there. */
 static void on_frame(const char *json, size_t len)
 {
-    if (len > FRAME_BUFFER) {
+    if (len > FRAME_MAX) {
         return;
     }
     xSemaphoreTake(s_frame_lock, portMAX_DELAY);
     memcpy(s_pending, json, len + 1);
     s_has_pending = true;
     xSemaphoreGive(s_frame_lock);
+    xTaskNotifyGive(s_main);
 }
 
 static void send(const char *json)
@@ -57,6 +62,7 @@ static void send(const char *json)
     }
 }
 
+/* An NVS erase also drops the Bluetooth bond; pairing again then needs the long press, as always. */
 static void init_nvs(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -67,15 +73,15 @@ static void init_nvs(void)
     ESP_ERROR_CHECK(err);
 }
 
+/* Parsed under the lock, straight from s_pending: a few ms, and no second 4 KB copy of the JSON. */
 static void apply_pending_frame(void)
 {
-    static char json[FRAME_BUFFER + 1];
     static frame_t frame;
     xSemaphoreTake(s_frame_lock, portMAX_DELAY);
-    strlcpy(json, s_pending, sizeof(json));
+    bool parsed = frame_parse(s_pending, &frame);
     s_has_pending = false;
     xSemaphoreGive(s_frame_lock);
-    if (!frame_parse(json, &frame)) {
+    if (!parsed) {
         ESP_LOGW(TAG, "invalid frame");
         return;
     }
@@ -105,12 +111,14 @@ static bool s_hello_due;
 static void update_link(ui_link_t *link)
 {
     bool connected = ble_link_connected();
+    bool bonded = ble_link_bonded();
     int pairing = ble_link_pairing_seconds_left();
-    if (connected == link->connected && pairing == link->pairing_seconds_left) {
+    if (connected == link->connected && bonded == link->bonded && pairing == link->pairing_seconds_left) {
         return;
     }
     s_hello_due = connected && (s_hello_due || !link->connected);
     link->connected = connected;
+    link->bonded = bonded;
     link->ever_connected = link->ever_connected || connected;
     link->pairing_seconds_left = pairing;
     if (board_lock(-1)) {
@@ -137,6 +145,7 @@ static void on_update_status(ota_phase_t phase, int pct)
         [OTA_STARTED] = UI_UPDATE_RUNNING, [OTA_PROGRESS] = UI_UPDATE_RUNNING,
         [OTA_DONE] = UI_UPDATE_DONE,       [OTA_FAILED] = UI_UPDATE_FAILED,
     };
+    ble_link_set_fast(phase == OTA_STARTED || phase == OTA_PROGRESS);
     if (board_lock(-1)) {
         ui_set_update(STATES[phase], pct);
         board_unlock();
@@ -196,9 +205,21 @@ static void update_orientation(int *current, int *candidate, int *stable)
     }
 }
 
+/* Full speed while a task runs, a lower clock while all wait: the drivers hold the clock up when they need it. */
+static void init_power(void)
+{
+    esp_pm_config_t pm = {.max_freq_mhz = CPU_MAX_MHZ, .min_freq_mhz = CPU_IDLE_MHZ, .light_sleep_enable = false};
+    esp_err_t err = esp_pm_configure(&pm);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "power management off: %s", esp_err_to_name(err));
+    }
+}
+
 void app_main(void)
 {
     srand(esp_random());
+    s_main = xTaskGetCurrentTaskHandle();
+    init_power();
     init_nvs();
     s_frame_lock = xSemaphoreCreateMutex();
     board_init();
@@ -232,9 +253,12 @@ void app_main(void)
     int rotation = 0;
     int rotation_candidate = -1;
     int rotation_stable = 0;
+    ESP_ERROR_CHECK(esp_task_wdt_add(NULL)); /* a hanging main loop resets the board */
     for (;;) {
+        esp_task_wdt_reset();
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(LOOP_MS));
         /* During a firmware update only the update runs: no sensors, battery reads or frames. */
-        ota_run(LOOP_MS);
+        ota_run();
         ota_check_unconfirmed();
         if (ota_active()) {
             continue;

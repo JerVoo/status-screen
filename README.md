@@ -202,8 +202,9 @@ seconds: both keep the AMOLED from burning in.
   to the bridge. They never block Claude Code and never fail.
 
 The link is a bonded, encrypted BLE connection: one service (`6b1e0001-…`) with a characteristic for frames
-(`…0002`), one for notifications from the board (`…0003`) and one for firmware updates (`…0004`). A new computer can
-only pair while the board has no bond yet, or in the pairing window after holding the screen for 3 seconds.
+(`…0002`), one for notifications from the board (`…0003`) and one for firmware updates (`…0004`). A computer, also
+the first one, can only pair in the pairing window after holding the screen for 3 seconds (LE Secure Connections
+only). The board accepts only Bliep firmware over Bluetooth.
 
 ## Installation
 
@@ -235,7 +236,8 @@ sudo apt install python3-gi gir1.2-adw-1 python3-dateutil
    app menu, and merges the hooks and statusline into `~/.claude/settings.json`. It shows a diff and asks first, keeps
    your own statusline and makes a backup; `claude-hooks/install.sh --uninstall` reverts it.
 
-3. **Open Bliep from the app menu**, search for the board on the **Bordje** tab, choose it and pair. Then fill in
+3. **Open Bliep from the app menu**, search for the board on the **Bordje** tab and choose it. Hold the board's screen
+   for 3 seconds, then click **Koppelen**. Then fill in
    GitLab, work hours, clients, weather, your agenda and Oh Dear, and save.
 
 ## Configuration

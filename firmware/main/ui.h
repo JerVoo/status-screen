@@ -14,6 +14,7 @@ typedef struct {
 typedef struct {
     bool connected;
     bool ever_connected;
+    bool bonded;                       /* a computer is paired: otherwise the screen explains the long press */
     int pairing_seconds_left;          /* 0 when not in pairing mode */
     char name[24];
 } ui_link_t;

@@ -74,6 +74,19 @@ LV_FONT_DECLARE(wi_52);
 #define SWIPE_HOLD_MS 60000
 #define WAKE_MS 60000
 #define LONG_PRESS_MS 3000
+#define MAX_AHEAD_MS 600000 /* no "next ..." moment is planned further ahead: one that is, is stale (wraparound) */
+#define BLINK_MS 4000       /* Bliep blinks every 4 to 8 s */
+#define ACT_START_MS 3000   /* first idle act this long after the rest or bored screen appears */
+#define ACT_PAUSE_MS 20000  /* then one every 20 to 40 s */
+#define STATIC_ALERT_EVERY_MS 5000 /* static on an alert every 5 to 11 s */
+#define STATIC_ALERT_SPREAD_MS 6000
+#define STATIC_IDLE_EVERY_MS 35000 /* on the dashboards every 35 to 75 s */
+#define STATIC_IDLE_SPREAD_MS 40000
+#define RING_STEP 16 /* breathing corner brackets change opacity in steps, not on every frame */
+#define OVERLAY_W 360
+#define OVERLAY_H 236
+#define LIMIT_TRACK_W 200
+#define BATTERY_FILL_W 56
 #define SHIFT_EVERY_S 20
 #define SHIFT_IDLE_S 5
 #define STEP_MS 900
@@ -102,6 +115,7 @@ LV_FONT_DECLARE(wi_52);
 #define WX_Y CLOCK_Y
 #define WX_W 190
 #define WX_H CLOCK_H
+#define WX_LINE_MAX 200 /* weather or lunch line under the temperature, right of the clock digits */
 #define TILE_Y 182
 #define TILE_W 140
 #define TILE_H 96
@@ -109,6 +123,7 @@ LV_FONT_DECLARE(wi_52);
 #define BLIEP_H 108
 #define HAZARD_Y 414
 #define HAZARD_H 12
+#define HAZARD_STRIPE 12 /* black stripe width; yellow gap of the same width */
 #define SEGMENTS 20 /* activity bar in the Bliep tile */
 #define XP_W (SCREEN_SIZE - 2 * PAD - FACE_SIZE_TILE - 32) /* XP bar in the Bliep tile, under the text */
 #define UPDATE_SEGMENTS 24
@@ -245,6 +260,7 @@ typedef struct {
 
 typedef struct {
     lv_obj_t *root;
+    lv_obj_t *accent;
     lv_obj_t *label;
     chroma_t value;
     lv_obj_t *text;
@@ -378,6 +394,7 @@ static struct {
     lv_obj_t *al_cursor;
     lv_obj_t *al_question; /* black box under the cards with what Claude asks */
     lv_obj_t *al_question_text;
+    int al_question_lines;
     lv_obj_t *al_barcode;
     lv_obj_t *al_tape[TAPE_STRIPES];
     lv_obj_t *al_confetti[CONFETTI_COUNT];
@@ -438,6 +455,7 @@ static struct {
     bool updating;
     ui_update_t update_state;
     int update_pct;
+    lv_timer_t *failed_timer;
     lv_timer_t *tick_timer;
     char limit_dismissed[96]; /* ack id of the limit card that was tapped away */
 
@@ -492,6 +510,28 @@ static bool passed(uint32_t moment)
     return (int32_t)(now_ms() - moment) >= 0;
 }
 
+/* A deadline (wake, swipe, celebration) runs until it passes; 0 = off. tick() turns passed ones off, so a
+ * stale value never comes back after the 32-bit millisecond clock wraps around (49 days). */
+static bool running(uint32_t until)
+{
+    return until != 0 && !passed(until);
+}
+
+static void expire(uint32_t *until)
+{
+    if (*until != 0 && passed(*until)) {
+        *until = 0;
+    }
+}
+
+/* A planned moment (blink, act, shift, static) is due once passed, or when it lies impossibly far ahead: a
+ * moment that was not looked at for weeks reads as the future after the wraparound. */
+static bool due(uint32_t moment)
+{
+    int32_t ahead = (int32_t)(moment - now_ms());
+    return ahead <= 0 || ahead > MAX_AHEAD_MS;
+}
+
 static lv_obj_t *box(lv_obj_t *parent)
 {
     lv_obj_t *obj = lv_obj_create(parent);
@@ -526,21 +566,80 @@ static void one_line(lv_obj_t *obj, int width)
     lv_obj_set_height(obj, lv_font_get_line_height(lv_obj_get_style_text_font(obj, 0)));
 }
 
-static void set_text(lv_obj_t *obj, const char *text)
+/* One line as wide as its text, cut off with dots beyond max_width */
+static void at_most(lv_obj_t *obj, int max_width)
 {
-    if (strcmp(lv_label_get_text(obj), text) != 0) {
-        lv_label_set_text(obj, text);
+    lv_obj_set_style_max_width(obj, max_width, 0);
+    lv_label_set_long_mode(obj, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(obj, lv_font_get_line_height(lv_obj_get_style_text_font(obj, 0)));
+}
+
+/* An animation that runs as long as its object exists */
+static void loop_anim(lv_obj_t *obj, lv_anim_exec_xcb_t exec, int32_t from, int32_t to, uint32_t ms, bool reverse)
+{
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, obj);
+    lv_anim_set_exec_cb(&anim, exec);
+    lv_anim_set_values(&anim, from, to);
+    lv_anim_set_duration(&anim, ms);
+    if (reverse) {
+        lv_anim_set_reverse_duration(&anim, ms);
+    }
+    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&anim);
+}
+
+static uintptr_t text_hash(const char *text)
+{
+    uint32_t hash = 2166136261u; /* FNV-1a */
+    for (const char *c = text; *c != '\0'; c++) {
+        hash = (hash ^ (uint8_t)*c) * 16777619u;
+    }
+    return hash;
+}
+
+/* Sets a label's text only when it changed; returns whether it did. Compared by a hash of the last text set (kept
+ * in the label's user data): a label cut off with dots keeps the dots in its own text, so comparing with that would
+ * set, lay out and redraw every long text on every render. */
+static bool set_text(lv_obj_t *obj, const char *text)
+{
+    uintptr_t hash = text_hash(text);
+    if ((uintptr_t)lv_obj_get_user_data(obj) == hash) {
+        return false;
+    }
+    lv_obj_set_user_data(obj, (void *)hash);
+    lv_label_set_text(obj, text);
+    return true;
+}
+
+/* Setting a style redraws the object even when nothing changes: render() runs every second, so compare first. */
+static void set_style_color(lv_obj_t *obj, lv_style_prop_t prop, uint32_t color)
+{
+    lv_style_value_t value = {.color = lv_color_hex(color)};
+    if (!lv_color_eq(lv_obj_get_style_prop(obj, LV_PART_MAIN, prop).color, value.color)) {
+        lv_obj_set_local_style_prop(obj, prop, value, LV_PART_MAIN);
     }
 }
 
 static void set_color(lv_obj_t *obj, uint32_t color)
 {
-    lv_obj_set_style_text_color(obj, lv_color_hex(color), 0);
+    set_style_color(obj, LV_STYLE_TEXT_COLOR, color);
 }
 
 static void set_bg(lv_obj_t *obj, uint32_t color)
 {
-    lv_obj_set_style_bg_color(obj, lv_color_hex(color), 0);
+    set_style_color(obj, LV_STYLE_BG_COLOR, color);
+}
+
+static void set_border_color(lv_obj_t *obj, uint32_t color)
+{
+    set_style_color(obj, LV_STYLE_BORDER_COLOR, color);
+}
+
+static void set_line_color(lv_obj_t *obj, uint32_t color)
+{
+    set_style_color(obj, LV_STYLE_LINE_COLOR, color);
 }
 
 static void set_hidden(lv_obj_t *obj, bool hidden)
@@ -727,6 +826,27 @@ static void segbar_set(segbar_t *bar, int lit, uint32_t color)
     lv_obj_invalidate(bar->obj);
 }
 
+/* The area being redrawn. _clip_area is LVGL-internal (set per object in lv_refr.c, 9.6), there is no getter:
+ * check it again on an LVGL upgrade. */
+static const lv_area_t *redraw_area(const lv_layer_t *layer)
+{
+    return &layer->_clip_area;
+}
+
+/* Every shape is a draw task: shapes outside the area being redrawn are skipped */
+static bool in_redraw(const lv_layer_t *layer, int32_t x1, int32_t x2, int32_t y1, int32_t y2)
+{
+    const lv_area_t *clip = redraw_area(layer);
+    return x2 >= clip->x1 && x1 <= clip->x2 && y2 >= clip->y1 && y1 <= clip->y2;
+}
+
+static void grid_line(lv_layer_t *layer, const lv_draw_rect_dsc_t *dsc, const lv_area_t *area)
+{
+    if (in_redraw(layer, area->x1, area->x2, area->y1, area->y2)) {
+        lv_draw_rect(layer, dsc, area);
+    }
+}
+
 /* Faint cyan grid behind the dashboards */
 static void grid_draw(lv_event_t *event)
 {
@@ -736,10 +856,8 @@ static void grid_draw(lv_event_t *event)
     dsc.bg_color = lv_color_hex(COLOR_SKY);
     dsc.bg_opa = 14;
     for (int i = GRID_STEP; i < SCREEN_SIZE; i += GRID_STEP) {
-        lv_area_t across = {0, i, SCREEN_SIZE - 1, i};
-        lv_area_t down = {i, 0, i, SCREEN_SIZE - 1};
-        lv_draw_rect(layer, &dsc, &across);
-        lv_draw_rect(layer, &dsc, &down);
+        grid_line(layer, &dsc, &(lv_area_t){0, i, SCREEN_SIZE - 1, i});
+        grid_line(layer, &dsc, &(lv_area_t){i, 0, i, SCREEN_SIZE - 1});
     }
 }
 
@@ -757,6 +875,14 @@ static void parallelogram(lv_layer_t *layer, lv_color_t color, int x, int y1, in
     lv_draw_triangle(layer, &dsc);
 }
 
+static void hazard_stripe(lv_layer_t *layer, int x, const lv_area_t *a)
+{
+    int slant = a->y2 - a->y1;
+    if (in_redraw(layer, x, x + HAZARD_STRIPE + slant, a->y1, a->y2)) {
+        parallelogram(layer, lv_color_black(), x, a->y1, a->y2, HAZARD_STRIPE);
+    }
+}
+
 /* Yellow and black hazard stripes */
 static void hazard_draw(lv_event_t *event)
 {
@@ -764,8 +890,8 @@ static void hazard_draw(lv_event_t *event)
     lv_layer_t *layer = lv_event_get_layer(event);
     lv_area_t a;
     lv_obj_get_coords(obj, &a);
-    for (int x = a.x1 - (a.y2 - a.y1); x < a.x2; x += 24) {
-        parallelogram(layer, lv_color_black(), x, a.y1, a.y2, 12);
+    for (int x = a.x1 - (a.y2 - a.y1); x < a.x2; x += 2 * HAZARD_STRIPE) {
+        hazard_stripe(layer, x, &a);
     }
 }
 
@@ -831,11 +957,13 @@ static void wear(face_t *face)
 
 static face_t *view_face(lv_obj_t *parent, int size)
 {
+    if (ui.face_count >= (int)(sizeof(ui.faces) / sizeof(ui.faces[0]))) {
+        LV_LOG_ERROR("a view has at most two faces");
+        abort(); /* a bug in a builder: a face that is not tracked would never be freed */
+    }
     face_t *face = face_create(parent, size);
     wear(face);
-    if (ui.face_count < (int)(sizeof(ui.faces) / sizeof(ui.faces[0]))) {
-        ui.faces[ui.face_count++] = face;
-    }
+    ui.faces[ui.face_count++] = face;
     return face;
 }
 
@@ -932,9 +1060,8 @@ static void style_bar(int pad, uint32_t color, uint32_t fill, const char *text)
 static void build_tile(lv_obj_t *root, tile_t *t, int x, const char *name)
 {
     t->root = tile(root, x, TILE_Y, TILE_W, TILE_H);
-    lv_obj_t *accent = filled(t->root, COLOR_LABEL, 0);
-    lv_obj_set_size(accent, 3, TILE_H - 2);
-    lv_obj_set_style_pad_left(t->root, 0, 0);
+    t->accent = filled(t->root, COLOR_LABEL, 0);
+    lv_obj_set_size(t->accent, 3, TILE_H - 2);
     lv_obj_t *inner = box(t->root);
     lv_obj_set_size(inner, TILE_W - 18, TILE_H - 22);
     lv_obj_set_pos(inner, 14, 10);
@@ -972,6 +1099,7 @@ static void build_agenda_tile(lv_obj_t *root)
     one_line(ui.ov_ag_title, 310);
     lv_obj_set_pos(ui.ov_ag_title, 0, 26);
     ui.ov_ag_line = label(ui.ov_agenda, &mono_14, COLOR_EVENT);
+    one_line(ui.ov_ag_line, 310); /* clear of the Meet pill */
     lv_obj_align(ui.ov_ag_line, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     ui.ov_ag_meet = pill(ui.ov_agenda, COLOR_GREEN, 0x00200F, "Meet", NULL);
     lv_obj_align(ui.ov_ag_meet, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -1018,6 +1146,7 @@ static void build_overview(void)
     lv_obj_align(ui.ov_wx_temp, LV_ALIGN_RIGHT_MID, 0, 10);
     ui.ov_wx_line = label(clock, &mono_12, COLOR_LABEL);
     lv_obj_set_style_text_letter_space(ui.ov_wx_line, 1, 0);
+    at_most(ui.ov_wx_line, WX_LINE_MAX); /* a long lunch text must not run into the clock */
     lv_obj_align(ui.ov_wx_line, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 
     build_tile(root, &ui.ov_tiles[0], PAD, "CLAUDE");
@@ -1062,7 +1191,7 @@ static void render_tile(tile_t *t, const frame_tile_t *data)
     chroma_set(&t->value, value);
     set_upper(t->text, data->text);
     set_color(t->label, data->dot);
-    set_bg(lv_obj_get_child(t->root, 0), data->dot);
+    set_bg(t->accent, data->dot);
 }
 
 static void render_weather(void)
@@ -1183,20 +1312,18 @@ static void render_overview(void)
     render_date();
     chroma_set(&ui.ov_clock, clock);
     render_weather();
-    render_tile(&ui.ov_tiles[0], &ui.frame.overview.claude);
-    render_tile(&ui.ov_tiles[1], &ui.frame.overview.mrs);
-    render_tile(&ui.ov_tiles[2], &ui.frame.overview.pipes);
     render_middle_row();
+    if (!lv_obj_is_hidden(ui.ov_tiles[0].root)) {
+        render_tile(&ui.ov_tiles[0], &ui.frame.overview.claude);
+        render_tile(&ui.ov_tiles[1], &ui.frame.overview.mrs);
+        render_tile(&ui.ov_tiles[2], &ui.frame.overview.pipes);
+    }
     face_id_t mood = face_id_from_name(ui.frame.overview.mood);
     face_set(ui.ov_face, mood, ui.frame.overview.color);
     set_upper(ui.ov_title, ui.frame.overview.title);
     set_upper(ui.ov_sub, ui.frame.overview.sub);
     render_level();
-    bool busy = mood == FACE_WORKING || mood == FACE_WAITING;
-    render_segments(busy);
-    if (!busy) {
-        segments_cb(NULL, 0);
-    }
+    render_segments(mood == FACE_WORKING || mood == FACE_WAITING);
 }
 
 /* --- sessions ------------------------------------------------------------------------ */
@@ -1219,6 +1346,43 @@ static void build_agent_row(lv_obj_t *parent, agent_row_t *a)
     lv_obj_set_style_text_align(a->tokens, LV_TEXT_ALIGN_RIGHT, 0);
 }
 
+/* Black badge with a coloured background, e.g. "WACHT" or "OPEN" */
+static lv_obj_t *badge(lv_obj_t *parent)
+{
+    lv_obj_t *obj = label(parent, &mono_11, 0x000000);
+    lv_obj_set_style_text_letter_space(obj, 1, 0);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(obj, 0, 0);
+    lv_obj_set_style_pad_hor(obj, 7, 0);
+    lv_obj_set_style_pad_ver(obj, 3, 0);
+    return obj;
+}
+
+/* A card in the session or MR/pipeline list: a column with a head row of big text, grey text and a badge. */
+static lv_obj_t *list_card(lv_obj_t *list, lv_obj_t **head)
+{
+    lv_obj_t *card = tile(list, 0, 0, SCREEN_SIZE - 2 * PAD, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(card, 4, 0);
+    lv_obj_set_style_pad_hor(card, 14, 0);
+    lv_obj_set_style_pad_ver(card, 10, 0);
+    *head = row(card, 8);
+    lv_obj_set_size(*head, lv_pct(100), 24);
+    return card;
+}
+
+/* The grey text next to the big one takes the rest of the row, cut off with dots */
+static lv_obj_t *head_text(lv_obj_t *head)
+{
+    lv_obj_t *obj = label(head, &mono_14, COLOR_LABEL);
+    lv_obj_set_flex_grow(obj, 1);
+    lv_label_set_long_mode(obj, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(obj, lv_font_get_line_height(&mono_14));
+    return obj;
+}
+
+#define HEAD_BIG_MAX 220 /* client or MR title in a card head, so the badge always fits */
+
 static void build_sessions(void)
 {
     lv_obj_t *root = ui.views[VIEW_SESSIONS] = view(0x000000);
@@ -1227,24 +1391,12 @@ static void build_sessions(void)
     lv_obj_set_width(list, SCREEN_SIZE - 2 * PAD);
     for (int i = 0; i < FRAME_SESSIONS; i++) {
         session_card_t *c = &ui.ss_cards[i];
-        c->card = tile(list, 0, 0, SCREEN_SIZE - 2 * PAD, LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(c->card, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(c->card, 4, 0);
-        lv_obj_set_style_pad_hor(c->card, 14, 0);
-        lv_obj_set_style_pad_ver(c->card, 10, 0);
-        lv_obj_t *head = row(c->card, 8);
-        lv_obj_set_size(head, lv_pct(100), 24);
+        lv_obj_t *head;
+        c->card = list_card(list, &head);
         c->client = label(head, &orb_17, COLOR_WHITE);
-        c->title = label(head, &mono_14, COLOR_LABEL);
-        lv_obj_set_flex_grow(c->title, 1);
-        lv_label_set_long_mode(c->title, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_height(c->title, lv_font_get_line_height(&mono_14));
-        c->badge = label(head, &mono_11, 0x000000);
-        lv_obj_set_style_text_letter_space(c->badge, 1, 0);
-        lv_obj_set_style_bg_opa(c->badge, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(c->badge, 0, 0);
-        lv_obj_set_style_pad_hor(c->badge, 7, 0);
-        lv_obj_set_style_pad_ver(c->badge, 3, 0);
+        at_most(c->client, HEAD_BIG_MAX);
+        c->title = head_text(head);
+        c->badge = badge(head);
         for (int j = 0; j < FRAME_AGENTS; j++) {
             build_agent_row(c->card, &c->agents[j]);
         }
@@ -1268,7 +1420,7 @@ static void render_agent(agent_row_t *a, const frame_agent_t *data, uint32_t sta
     set_hidden(a->chip, data->model[0] == '\0');
     set_text(a->chip, data->model);
     set_color(a->chip, chip);
-    lv_obj_set_style_border_color(a->chip, lv_color_hex(chip), 0);
+    set_border_color(a->chip, chip);
     set_text(a->tokens, data->tokens);
     set_color(a->tokens, text);
 }
@@ -1309,22 +1461,12 @@ static void build_list(view_t index)
     lv_obj_set_pos(list, PAD, PAD + BAR_H + 8);
     for (int i = 0; i < FRAME_LIST; i++) {
         list_card_t *c = &ui.ls_cards[i];
-        c->card = tile(list, 0, 0, SCREEN_SIZE - 2 * PAD, LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(c->card, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(c->card, 4, 0);
-        lv_obj_set_style_pad_hor(c->card, 14, 0);
-        lv_obj_set_style_pad_ver(c->card, 10, 0);
-        lv_obj_t *head = row(c->card, 8);
-        lv_obj_set_size(head, lv_pct(100), 24);
+        lv_obj_t *head;
+        c->card = list_card(list, &head);
         c->big = label(head, &orb_17, COLOR_WHITE);
-        c->tag = label(head, &mono_14, COLOR_LABEL);
-        lv_obj_set_flex_grow(c->tag, 1);
-        c->badge = label(head, &mono_11, 0x000000);
-        lv_obj_set_style_text_letter_space(c->badge, 1, 0);
-        lv_obj_set_style_bg_opa(c->badge, LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(c->badge, 0, 0);
-        lv_obj_set_style_pad_hor(c->badge, 7, 0);
-        lv_obj_set_style_pad_ver(c->badge, 3, 0);
+        at_most(c->big, HEAD_BIG_MAX);
+        c->tag = head_text(head);
+        c->badge = badge(head);
         c->line = label(c->card, &mono_14, COLOR_SECONDARY);
         one_line(c->line, SCREEN_SIZE - 2 * PAD - 28);
     }
@@ -1525,7 +1667,7 @@ static void render_usage(void)
     render_bar(&ui.us_bars[1], &ui.frame.usage.week);
     bool sweat = strcmp(ui.frame.usage.mood, "sweat") == 0;
     set_bg(ui.us_box, sweat ? 0x1F0D00 : COLOR_TILE);
-    lv_obj_set_style_border_color(ui.us_box, lv_color_hex(sweat ? COLOR_ORANGE : COLOR_BORDER), 0);
+    set_border_color(ui.us_box, sweat ? COLOR_ORANGE : COLOR_BORDER);
     face_set(ui.us_face, face_id_from_name(ui.frame.usage.mood), sweat ? COLOR_ORANGE : COLOR_IDLE);
     set_text(ui.us_msg, ui.frame.usage.msg);
     set_color(ui.us_msg, sweat ? 0xFFC680 : COLOR_SECONDARY);
@@ -1551,6 +1693,7 @@ static void build_tape(lv_obj_t *root)
         ui.al_tape[i] = line(root, s_tape_points[i], 2, TAPE_W, 0x000000);
         lv_obj_set_style_line_rounded(ui.al_tape[i], false, 0);
         lv_obj_set_style_line_opa(ui.al_tape[i], 217, 0); /* .85 */
+        lv_obj_move_to_index(ui.al_tape[i], 0);          /* behind the alert's content */
     }
 }
 
@@ -1570,6 +1713,7 @@ static void build_confetti(lv_obj_t *root)
         s_confetti_points[i][1] = (lv_point_precise_t){cx + cosf(angle) * half, cy + sinf(angle) * half};
         ui.al_confetti[i] = line(root, s_confetti_points[i], 2, CONFETTI[i].h, COLOR_WHITE);
         lv_obj_set_hidden(ui.al_confetti[i], true);
+        lv_obj_move_to_index(ui.al_confetti[i], 0); /* behind the alert's content */
     }
 }
 
@@ -1594,16 +1738,26 @@ static void start_confetti(bool run)
     }
 }
 
+/* Blinking "_": the animation ticks every frame, the cursor only changes twice a second */
 static void cursor_cb(void *obj, int32_t value)
 {
-    lv_obj_set_style_text_opa((lv_obj_t *)obj, value > 50 ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_opa_t opa = value > 50 ? LV_OPA_COVER : LV_OPA_TRANSP;
+    if (lv_obj_get_style_text_opa((lv_obj_t *)obj, 0) != opa) {
+        lv_obj_set_style_text_opa((lv_obj_t *)obj, opa, 0);
+    }
+}
+
+static lv_obj_t *cursor(lv_obj_t *parent, uint32_t color)
+{
+    lv_obj_t *obj = label(parent, &mono_13, color);
+    lv_label_set_text(obj, "_");
+    loop_anim(obj, cursor_cb, 0, 100, 1000, false);
+    return obj;
 }
 
 static void build_alert(void)
 {
-    lv_obj_t *root = ui.views[VIEW_ALERT] = view(COLOR_RED);
-    build_tape(root);
-    build_confetti(root);
+    lv_obj_t *root = ui.views[VIEW_ALERT] = view(COLOR_RED); /* tape and confetti: built when an alert needs them */
 
     /* Face + tag/title/time, then the cards: one column so long titles push the cards down. */
     lv_obj_t *content = column(root, 12);
@@ -1655,16 +1809,8 @@ static void build_alert(void)
     lv_obj_align(foot, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -(PAD_WIDE + 6));
     ui.al_foot_left = label(foot, &mono_13, 0x000000);
     lv_obj_set_style_text_letter_space(ui.al_foot_left, 1, 0);
-    ui.al_cursor = label(foot, &mono_13, 0x000000);
-    lv_label_set_text(ui.al_cursor, "_");
-    lv_anim_t anim;
-    lv_anim_init(&anim);
-    lv_anim_set_var(&anim, ui.al_cursor);
-    lv_anim_set_exec_cb(&anim, cursor_cb);
-    lv_anim_set_values(&anim, 0, 100);
-    lv_anim_set_duration(&anim, 1000);
-    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_start(&anim);
+    ui.al_cursor = cursor(foot, 0x000000);
+    ui.al_question_lines = -1;
     lv_obj_t *barcode = label(root, &mono_13, 0x000000);
     lv_obj_set_size(barcode, 92, 28);
     lv_obj_align(barcode, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
@@ -1680,18 +1826,27 @@ static void build_alert(void)
     lv_obj_add_event_cb(ui.al_allow, card_cut_draw, LV_EVENT_DRAW_POST, NULL);
 }
 
-/* Claude's question, at most four lines (two when three sessions wait, so it stays clear of the footer) */
+/* Lines of Claude's question that fit under 0..3 cards: above the footer, or above the allow/deny pills. */
+static const int QUESTION_LINES[2][FRAME_CARDS + 1] = {{4, 4, 4, 2}, {4, 4, 3, 0}};
+
+/* Claude's question under the cards; measured only when the text or the room changes (it lays out the screen). */
 static void render_question(uint32_t ink)
 {
     const char *question = ui.frame.alert.question;
-    set_hidden(ui.al_question, question[0] == '\0');
-    if (question[0] == '\0') {
+    bool asks = ui.frame.alert.permission[0] != '\0';
+    int lines = QUESTION_LINES[asks][ui.frame.alert.card_count];
+    set_hidden(ui.al_question, question[0] == '\0' || lines == 0);
+    if (question[0] == '\0' || lines == 0) {
         return;
     }
+    set_bg(ui.al_question, ink);
     char text[208];
     snprintf(text, sizeof(text), "> %s", question);
-    set_text(ui.al_question_text, text);
-    int lines = ui.frame.alert.card_count >= FRAME_CARDS ? 2 : 4;
+    bool changed = set_text(ui.al_question_text, text);
+    if (!changed && lines == ui.al_question_lines) {
+        return;
+    }
+    ui.al_question_lines = lines;
     int line_height = lv_font_get_line_height(&mono_14);
     lv_label_set_long_mode(ui.al_question_text, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(ui.al_question_text, LV_SIZE_CONTENT);
@@ -1700,7 +1855,36 @@ static void render_question(uint32_t ink)
         lv_obj_set_height(ui.al_question_text, lines * line_height);
         lv_label_set_long_mode(ui.al_question_text, LV_LABEL_LONG_MODE_DOTS);
     }
-    set_bg(ui.al_question, ink);
+}
+
+/* Warning tape on a failed pipeline, confetti on good news; made the first time an alert asks for them. */
+static void render_effects(uint32_t ink)
+{
+    lv_obj_t *root = ui.views[VIEW_ALERT];
+    bool tape = strcmp(ui.frame.alert.effect, "tape") == 0;
+    bool confetti = strcmp(ui.frame.alert.effect, "confetti") == 0;
+    if (tape && ui.al_tape[0] == NULL) {
+        build_tape(root);
+    }
+    if (confetti && ui.al_confetti[0] == NULL) {
+        build_confetti(root);
+    }
+    for (int i = 0; ui.al_tape[0] != NULL && i < TAPE_STRIPES; i++) {
+        set_hidden(ui.al_tape[i], !tape);
+        set_line_color(ui.al_tape[i], ink);
+    }
+    if (ui.al_confetti[0] == NULL) {
+        return;
+    }
+    const uint32_t colors[] = {ink, COLOR_WHITE, COLOR_YELLOW, COLOR_SKY};
+    bool falling = lv_anim_get(ui.al_confetti[0], fall_cb) != NULL;
+    for (int i = 0; i < CONFETTI_COUNT; i++) {
+        set_hidden(ui.al_confetti[i], !confetti);
+        set_line_color(ui.al_confetti[i], colors[CONFETTI[i].color]);
+    }
+    if (confetti != falling) {
+        start_confetti(confetti);
+    }
 }
 
 static void render_alert(void)
@@ -1749,22 +1933,7 @@ static void render_alert(void)
     set_hidden(ui.al_allow, !asks);
     set_bg(ui.al_deny, ink);
     set_bg(ui.al_allow, ink);
-
-    bool tape = strcmp(ui.frame.alert.effect, "tape") == 0;
-    for (int i = 0; i < TAPE_STRIPES; i++) {
-        set_hidden(ui.al_tape[i], !tape);
-        lv_obj_set_style_line_color(ui.al_tape[i], lv_color_hex(ink), 0);
-    }
-    bool confetti = strcmp(ui.frame.alert.effect, "confetti") == 0;
-    const uint32_t colors[] = {ink, COLOR_WHITE, COLOR_YELLOW, COLOR_SKY};
-    bool was_hidden = lv_obj_is_hidden(ui.al_confetti[0]);
-    for (int i = 0; i < CONFETTI_COUNT; i++) {
-        set_hidden(ui.al_confetti[i], !confetti);
-        lv_obj_set_style_line_color(ui.al_confetti[i], lv_color_hex(colors[CONFETTI[i].color]), 0);
-    }
-    if (confetti == was_hidden) {
-        start_confetti(confetti);
-    }
+    render_effects(ink);
 }
 
 /* --- rest, bored, night ---------------------------------------------------------------- */
@@ -1781,15 +1950,7 @@ static void build_rest(void)
     lv_obj_set_pos(ui.rs_frame, PAD_WIDE, 58);
     lv_obj_set_style_border_color(ui.rs_frame, lv_color_hex(COLOR_SKY), 0);
     lv_obj_add_event_cb(ui.rs_frame, brackets_draw, LV_EVENT_DRAW_MAIN_END, NULL);
-    lv_anim_t anim;
-    lv_anim_init(&anim);
-    lv_anim_set_var(&anim, ui.rs_frame);
-    lv_anim_set_exec_cb(&anim, ring_cb);
-    lv_anim_set_values(&anim, 60, 200);
-    lv_anim_set_duration(&anim, 2400);
-    lv_anim_set_reverse_duration(&anim, 2400);
-    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_start(&anim);
+    loop_anim(ui.rs_frame, ring_cb, 60, 200, 2400, true);
     lv_obj_t *mode = label(ui.rs_frame, &mono_12, COLOR_MAGENTA);
     lv_obj_set_style_text_letter_space(mode, 2, 0);
     lv_label_set_text(mode, "STANDBY_MODE // IDLE");
@@ -1814,15 +1975,7 @@ static void build_rest(void)
     lv_label_set_text(quiet, "> GEEN SESSIES OF MELDINGEN");
     lv_obj_t *act = row(term, 0);
     ui.rs_act = label(act, &mono_13, COLOR_SKY);
-    ui.rs_cursor = label(act, &mono_13, COLOR_SKY);
-    lv_label_set_text(ui.rs_cursor, "_");
-    lv_anim_init(&anim);
-    lv_anim_set_var(&anim, ui.rs_cursor);
-    lv_anim_set_exec_cb(&anim, cursor_cb);
-    lv_anim_set_values(&anim, 0, 100);
-    lv_anim_set_duration(&anim, 1000);
-    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_start(&anim);
+    ui.rs_cursor = cursor(act, COLOR_SKY);
     for (int i = 0; i < 3; i++) {
         lv_obj_set_style_text_letter_space(lv_obj_get_child(term, i), 1, 0);
     }
@@ -1897,6 +2050,7 @@ static const lv_point_precise_t CRACK[] = {{0, 44}, {14, 34}, {26, 46}, {40, 33}
 
 typedef enum {
     CONNECT_SEARCH,
+    CONNECT_UNPAIRED, /* no computer paired yet: explain the long press */
     CONNECT_PAIR,
     CONNECT_LOST,
     CONNECT_OK,
@@ -1909,12 +2063,34 @@ typedef enum {
 #define RUNE_GHOST 3   /* px the magenta and cyan runes sit beside the main one */
 #define BRACKET_LEN 26 /* corner brackets around the connection tile */
 
-static void ring_cb(void *obj, int32_t value)
+/* The four corners of an object, BRACKET_LEN square: where its brackets are drawn */
+static void bracket_corners(lv_obj_t *obj, lv_area_t corners[4])
 {
-    lv_obj_set_style_border_opa((lv_obj_t *)obj, (lv_opa_t)value, 0);
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    corners[0] = (lv_area_t){a.x1, a.y1, a.x1 + BRACKET_LEN, a.y1 + BRACKET_LEN};
+    corners[1] = (lv_area_t){a.x2 - BRACKET_LEN, a.y1, a.x2, a.y1 + BRACKET_LEN};
+    corners[2] = (lv_area_t){a.x1, a.y2 - BRACKET_LEN, a.x1 + BRACKET_LEN, a.y2};
+    corners[3] = (lv_area_t){a.x2 - BRACKET_LEN, a.y2 - BRACKET_LEN, a.x2, a.y2};
 }
 
-/* Four L-shaped corner brackets in the object's border colour and opacity */
+/* The brackets breathe: their opacity sits in the object's user data, in RING_STEP steps, and only the corners
+ * are redrawn (a style change would redraw everything inside the frame, the big clock included). */
+static void ring_cb(void *obj, int32_t value)
+{
+    intptr_t opa = value - value % RING_STEP;
+    if ((intptr_t)lv_obj_get_user_data(obj) == opa) {
+        return;
+    }
+    lv_obj_set_user_data(obj, (void *)opa);
+    lv_area_t corners[4];
+    bracket_corners(obj, corners);
+    for (int i = 0; i < 4; i++) {
+        lv_obj_invalidate_area(obj, &corners[i]);
+    }
+}
+
+/* Four L-shaped corner brackets in the object's border colour, at the opacity ring_cb keeps */
 static void brackets_draw(lv_event_t *event)
 {
     lv_obj_t *obj = lv_event_get_target_obj(event);
@@ -1924,7 +2100,7 @@ static void brackets_draw(lv_event_t *event)
     lv_draw_rect_dsc_t dsc;
     lv_draw_rect_dsc_init(&dsc);
     dsc.bg_color = lv_obj_get_style_border_color(obj, 0);
-    dsc.bg_opa = lv_obj_get_style_border_opa(obj, 0);
+    dsc.bg_opa = (lv_opa_t)(intptr_t)lv_obj_get_user_data(obj);
     const int t = 3;
     const lv_area_t parts[] = {
         {a.x1, a.y1, a.x1 + BRACKET_LEN, a.y1 + t - 1}, {a.x1, a.y1, a.x1 + t - 1, a.y1 + BRACKET_LEN},
@@ -1962,16 +2138,7 @@ static void build_update(void)
     lv_obj_align(foot, LV_ALIGN_TOP_LEFT, PAD, 420);
     ui.up_note = label(foot, &mono_13, COLOR_SKY);
     lv_obj_set_style_text_letter_space(ui.up_note, 1, 0);
-    lv_obj_t *cursor = label(foot, &mono_13, COLOR_SKY);
-    lv_label_set_text(cursor, "_");
-    lv_anim_t anim;
-    lv_anim_init(&anim);
-    lv_anim_set_var(&anim, cursor);
-    lv_anim_set_exec_cb(&anim, cursor_cb);
-    lv_anim_set_values(&anim, 0, 100);
-    lv_anim_set_duration(&anim, 1000);
-    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_start(&anim);
+    cursor(foot, COLOR_SKY);
     lv_obj_t *hazard = filled(root, COLOR_YELLOW, 0);
     lv_obj_set_size(hazard, SCREEN_SIZE - 2 * PAD, 10);
     lv_obj_set_pos(hazard, PAD, SCREEN_SIZE - PAD - 10);
@@ -2037,15 +2204,7 @@ static void build_connect(void)
     lv_obj_align(ui.cn_ring, LV_ALIGN_TOP_MID, 0, 54);
     lv_obj_set_style_border_color(ui.cn_ring, lv_color_hex(COLOR_BLUE), 0);
     lv_obj_add_event_cb(ui.cn_ring, brackets_draw, LV_EVENT_DRAW_MAIN_END, NULL);
-    lv_anim_t anim;
-    lv_anim_init(&anim);
-    lv_anim_set_var(&anim, ui.cn_ring);
-    lv_anim_set_exec_cb(&anim, ring_cb);
-    lv_anim_set_values(&anim, 30, 200);
-    lv_anim_set_duration(&anim, 1200);
-    lv_anim_set_reverse_duration(&anim, 1200);
-    lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_start(&anim);
+    loop_anim(ui.cn_ring, ring_cb, 30, 200, 1200, true);
 
     lv_obj_t *disc = tile(root, 0, 0, 150, 150);
     lv_obj_align(disc, LV_ALIGN_TOP_MID, 0, 70);
@@ -2116,6 +2275,9 @@ static connect_mode_t connect_mode(void)
     if (ui.link.connected) {
         return CONNECT_OK;
     }
+    if (!ui.link.bonded) {
+        return CONNECT_UNPAIRED;
+    }
     return ui.link.ever_connected ? CONNECT_LOST : CONNECT_SEARCH;
 }
 
@@ -2152,6 +2314,7 @@ static void style_connect(connect_mode_t mode)
         const char *body;
     } MODES[] = {
         [CONNECT_SEARCH] = {COLOR_BLUE, FACE_WAITING, "Verbinden…", "Bliep zoekt via Bluetooth naar de Bliep-app op je laptop"},
+        [CONNECT_UNPAIRED] = {COLOR_BLUE, FACE_WAITING, "Nog niet gekoppeld", "Houd het scherm 3 seconden vast om te koppelen met je laptop"},
         [CONNECT_PAIR] = {COLOR_YELLOW, FACE_WAITING, "Koppelen", "Kies Bliep in de Bliep-app op je laptop en klik op Koppelen"},
         [CONNECT_LOST] = {COLOR_RED, FACE_ANGRY, "Verbinding kwijt", "Bliep probeert opnieuw te verbinden met je laptop"},
         [CONNECT_OK] = {COLOR_GREEN, FACE_HAPPY, "Verbonden!", "Even wachten op de eerste gegevens"},
@@ -2161,8 +2324,9 @@ static void style_connect(connect_mode_t mode)
     face_set(ui.cn_face, MODES[mode].mood, color);
     set_upper(ui.cn_title, MODES[mode].title);
     set_text(ui.cn_body, MODES[mode].body);
-    lv_obj_set_style_line_color(ui.cn_rune, lv_color_hex(color), 0);
-    lv_obj_set_style_border_color(ui.cn_ring, lv_color_hex(color), 0);
+    set_line_color(ui.cn_rune, color);
+    set_border_color(ui.cn_ring, color);
+    lv_obj_invalidate(ui.cn_ring); /* the brackets take the new colour */
     set_hidden(ui.cn_crack, mode != CONNECT_LOST);
     set_hidden(ui.cn_badge, mode != CONNECT_OK);
     lv_anim_delete(ui.cn_rune_box, swap_cb);
@@ -2241,7 +2405,7 @@ static lv_obj_t *overlay_card(lv_obj_t **scrim, uint32_t border)
     *scrim = filled(lv_layer_top(), 0x000000, 0);
     lv_obj_set_style_bg_opa(*scrim, 204, 0);
     lv_obj_set_size(*scrim, SCREEN_SIZE, SCREEN_SIZE);
-    lv_obj_t *card = tile(*scrim, 0, 0, 360, 236);
+    lv_obj_t *card = tile(*scrim, 0, 0, OVERLAY_W, OVERLAY_H);
     lv_obj_set_style_border_width(card, 2, 0);
     lv_obj_set_style_border_color(card, lv_color_hex(border), 0);
     lv_obj_set_style_radius(card, TILE_RADIUS, 0);
@@ -2259,7 +2423,7 @@ static void build_limit_overlay(void)
 {
     ui.limit_card = overlay_card(&ui.limit, COLOR_ORANGE);
     lv_obj_t *track = filled(ui.limit_card, COLOR_BORDER, 7);
-    lv_obj_set_size(track, 200, 14);
+    lv_obj_set_size(track, LIMIT_TRACK_W, 14);
     lv_obj_align(track, LV_ALIGN_TOP_MID, 0, 36);
     ui.limit_fill = filled(track, COLOR_ORANGE, 7);
     lv_obj_set_height(ui.limit_fill, 14);
@@ -2287,9 +2451,10 @@ static void render_limit_overlay(void)
     }
     uint32_t color = ui.frame.limit.pct >= LIMIT_URGENT ? COLOR_RED : COLOR_ORANGE;
     int pct = ui.frame.limit.pct > 100 ? 100 : ui.frame.limit.pct;
-    lv_obj_set_style_border_color(ui.limit_card, lv_color_hex(color), 0);
+    set_border_color(ui.limit_card, color);
     set_bg(ui.limit_fill, color);
-    lv_obj_set_width(ui.limit_fill, pct * 2 < 14 ? 14 : pct * 2);
+    int width = pct * LIMIT_TRACK_W / 100;
+    lv_obj_set_width(ui.limit_fill, width < 14 ? 14 : width);
     set_upper(ui.limit_title, ui.frame.limit.title);
     set_upper(ui.limit_text, ui.frame.limit.line);
 }
@@ -2322,7 +2487,7 @@ static void build_battery_overlay(void)
     lv_obj_set_pos(nub, 71, 11);
     ui.battery_fill = filled(icon, COLOR_RED, 3);
     lv_obj_set_pos(ui.battery_fill, 7, 7);
-    lv_obj_set_size(ui.battery_fill, 10, 20);
+    lv_obj_set_size(ui.battery_fill, 10, 20); /* up to BATTERY_FILL_W wide inside the 70 px body */
     lv_obj_t *title = label(card, &orb_24, COLOR_WHITE);
     lv_label_set_text(title, "BATTERIJ BIJNA LEEG");
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 80);
@@ -2363,7 +2528,8 @@ static void render_battery_overlay(void)
     char text[48];
     snprintf(text, sizeof(text), "Nog %d%% · sluit de USB-kabel aan", pct);
     set_upper(ui.battery_text, text);
-    lv_obj_set_width(ui.battery_fill, pct * 56 / 100 < 4 ? 4 : pct * 56 / 100);
+    int width = pct * BATTERY_FILL_W / 100;
+    lv_obj_set_width(ui.battery_fill, width < 4 ? 4 : width);
 }
 
 static bool dismiss_battery(void)
@@ -2383,18 +2549,24 @@ static bool dismiss_battery(void)
 
 /* --- idle acts ------------------------------------------------------------------------- */
 
-static void stop_act(void)
+/* Ends an idle act without touching the face: for when the face goes away with its view */
+static void cancel_act(void)
 {
     if (ui.act_timer != NULL) {
         lv_timer_delete(ui.act_timer);
         ui.act_timer = NULL;
     }
+    ui.act = -1;
+    ui.act_face = NULL;
+}
+
+static void stop_act(void)
+{
     if (ui.act_face != NULL) {
         face_move(ui.act_face, 0, 0, 0, 256);
         face_set(ui.act_face, FACE_IDLE, ui.act_color);
     }
-    ui.act = -1;
-    ui.act_face = NULL;
+    cancel_act();
 }
 
 static void act_step(lv_timer_t *timer)
@@ -2402,7 +2574,7 @@ static void act_step(lv_timer_t *timer)
     const act_t *act = &ACTS[ui.act];
     if (ui.act_step >= act->count) {
         stop_act();
-        ui.next_act_at = now_ms() + 20000 + (uint32_t)(rand() % 20000);
+        ui.next_act_at = now_ms() + ACT_PAUSE_MS + (uint32_t)(rand() % ACT_PAUSE_MS);
         return;
     }
     const act_step_t *step = &act->steps[ui.act_step++];
@@ -2432,10 +2604,12 @@ static bool link_ok(void)
 
 static idle_level_t effective_idle(void)
 {
-    if (!passed(ui.wake_until)) {
-        return IDLE_NONE;
-    }
-    return ui.frame.idle;
+    return running(ui.wake_until) ? IDLE_NONE : ui.frame.idle;
+}
+
+static int base_brightness(void)
+{
+    return ui.frame.valid ? ui.frame.brightness : FRAME_BRIGHTNESS;
 }
 
 static view_t frame_page(void)
@@ -2465,17 +2639,14 @@ static view_t choose_view(void)
     }
     bool connecting = ui.link.pairing_seconds_left > 0 || !link_ok() || !ui.frame.valid;
     bool demo = ui.frame.demo == DEMO_CONNECT || ui.frame.demo == DEMO_CONNECTED || ui.frame.demo == DEMO_LOST;
-    bool celebrating = ui.celebrate_until != 0 && !passed(ui.celebrate_until);
-    if (!celebrating) {
-        ui.celebrate_until = 0; /* 0 = off; a stale moment would wrap around after weeks of uptime */
-    }
-    if (connecting || demo || celebrating) {
+    if (connecting || demo || running(ui.celebrate_until)) {
         return VIEW_CONNECT;
     }
-    if (ui.resting) {
+    idle_level_t idle = effective_idle();
+    if (ui.resting && idle != IDLE_NIGHT) { /* night mode wins: the rest screen is not meant to burn all night */
         return VIEW_REST;
     }
-    switch (effective_idle()) {
+    switch (idle) {
     case IDLE_NIGHT:
         return VIEW_NIGHT;
     case IDLE_REST:
@@ -2488,7 +2659,7 @@ static view_t choose_view(void)
     if (ui.frame.screen == SCREEN_ALERT) {
         return VIEW_ALERT;
     }
-    if (ui.swipe_view != VIEW_COUNT && !passed(ui.swipe_until)) {
+    if (ui.swipe_view != VIEW_COUNT && running(ui.swipe_until)) {
         return ui.swipe_view;
     }
     return frame_page();
@@ -2504,7 +2675,7 @@ static void apply_brightness(view_t view)
     if (ui.pulse_timer != NULL) {
         return;
     }
-    int base = ui.frame.valid ? ui.frame.brightness : 60;
+    int base = base_brightness();
     int level = base;
     if (needs_attention(view)) {
         level = ATTENTION_BRIGHTNESS;
@@ -2597,20 +2768,28 @@ static void static_draw(lv_event_t *event)
     lv_draw_rect(layer, &dsc, &band);
 }
 
+/* Moving the stage lays out and redraws the whole screen: only when the offset really changes */
+static void jolt_stage(int32_t x)
+{
+    if (lv_obj_get_style_translate_x(ui.stage, 0) != x) {
+        lv_obj_set_style_translate_x(ui.stage, x, 0);
+    }
+}
+
 static void static_step(lv_timer_t *timer)
 {
     if (passed(ui.static_until)) {
         lv_timer_delete(timer);
         ui.static_timer = NULL;
         set_hidden(ui.static_layer, true);
-        lv_obj_set_style_translate_x(ui.stage, 0, 0);
+        jolt_stage(0);
         return;
     }
     ui.static_seed = (uint32_t)rand();
     ui.static_roll = (ui.static_roll + 37) % SCREEN_SIZE;
     int reach = 3 * ui.static_strength;
     bool jolt = rand() % 2 == 0;
-    lv_obj_set_style_translate_x(ui.stage, jolt ? rand() % (2 * reach + 1) - reach : 0, 0);
+    jolt_stage(jolt ? rand() % (2 * reach + 1) - reach : 0);
     lv_obj_invalidate(ui.static_layer);
 }
 
@@ -2641,12 +2820,29 @@ static bool calm_view(view_t view)
     return view == VIEW_NIGHT || view == VIEW_REST || view == VIEW_BORED || view == VIEW_UPDATE;
 }
 
+/* Pointers into a view that is deleted: cleared, so nothing can reach freed memory (a new face may well get the
+ * same address as the one that was freed). */
+static void forget_view(void)
+{
+    ui.ov_face = NULL;
+    ui.us_face = NULL;
+    ui.al_face = NULL;
+    ui.rs_face = NULL;
+    ui.bd_face = NULL;
+    ui.nt_face = NULL;
+    ui.cn_face = NULL;
+    ui.up_face = NULL;
+    ui.al_tape[0] = NULL;
+    ui.al_confetti[0] = NULL;
+    ui.face_count = 0;
+}
+
 static void switch_view(view_t next)
 {
     if (next == ui.view) {
         return;
     }
-    stop_act();
+    cancel_act();
     if (ui.view < VIEW_COUNT) {
         for (int i = 0; i < ui.face_count; i++) {
             face_destroy(ui.faces[i]);
@@ -2654,14 +2850,14 @@ static void switch_view(view_t next)
         lv_obj_delete(ui.views[ui.view]);
         ui.views[ui.view] = NULL;
     }
-    ui.face_count = 0;
+    forget_view();
     bool glitchy = ui.view < VIEW_COUNT && !calm_view(next);
     BUILDERS[next]();
     slide_in(ui.views[next]);
     lv_obj_move_foreground(ui.bar);
     set_hidden(ui.bar, next == VIEW_NIGHT || next == VIEW_UPDATE);
     if (next == VIEW_REST || next == VIEW_BORED) {
-        ui.next_act_at = now_ms() + 3000;
+        ui.next_act_at = now_ms() + ACT_START_MS;
     }
     ui.view = next;
     if (glitchy) {
@@ -2744,30 +2940,43 @@ static void shift_stage(void)
     lv_obj_set_pos(ui.stage, SHIFTS[ui.shift_index][0], SHIFTS[ui.shift_index][1]);
 }
 
+/* Deadlines that passed are switched off here, before they can wrap around */
+static void expire_deadlines(void)
+{
+    expire(&ui.wake_until);
+    expire(&ui.celebrate_until);
+    expire(&ui.swipe_until);
+    if (ui.swipe_until == 0) {
+        ui.swipe_view = VIEW_COUNT;
+    }
+}
+
 static void tick(lv_timer_t *timer)
 {
     uint32_t now = now_ms();
+    expire_deadlines();
     render();
     face_t *face = active_face();
-    if (face != NULL && passed(ui.next_blink_at)) {
+    if (face != NULL && due(ui.next_blink_at)) {
         face_blink(face);
-        ui.next_blink_at = now + 4000 + (uint32_t)(rand() % 4000);
+        ui.next_blink_at = now + BLINK_MS + (uint32_t)(rand() % BLINK_MS);
     }
     bool resting = ui.view == VIEW_REST || ui.view == VIEW_BORED;
-    if (resting && ui.act < 0 && passed(ui.next_act_at)) {
+    if (resting && ui.act < 0 && due(ui.next_act_at)) {
         bool bored = ui.view == VIEW_BORED;
         start_act(bored ? ui.bd_face : ui.rs_face, bored ? COLOR_IDLE : COLOR_REST_FACE);
     }
-    if (passed(ui.next_shift_at)) {
+    if (due(ui.next_shift_at)) {
         shift_stage();
         ui.next_shift_at = now + (resting ? SHIFT_IDLE_S : SHIFT_EVERY_S) * 1000;
     }
     /* Now and then static over the screen: alive, and every pixel gets a break (burn-in). Alerts more often. */
     bool lively = ui.view != VIEW_NIGHT && ui.view != VIEW_UPDATE && ui.view != VIEW_CONNECT;
-    if (lively && passed(ui.next_static_at)) {
+    if (lively && due(ui.next_static_at)) {
         bool alert = ui.view == VIEW_ALERT;
         static_burst(alert ? 2 : 1, alert ? STATIC_ALERT_MS : STATIC_IDLE_MS);
-        ui.next_static_at = now + (alert ? 5000 + rand() % 6000 : 35000 + rand() % 40000);
+        ui.next_static_at = now + (uint32_t)(alert ? STATIC_ALERT_EVERY_MS + rand() % STATIC_ALERT_SPREAD_MS
+                                                   : STATIC_IDLE_EVERY_MS + rand() % STATIC_IDLE_SPREAD_MS);
     }
 }
 
@@ -2777,7 +2986,7 @@ static void tick(lv_timer_t *timer)
 static void pulse_step(lv_timer_t *timer)
 {
     uint32_t t = now_ms() - ui.pulse_start;
-    int base = ui.frame.brightness > 0 ? ui.frame.brightness : 60;
+    int base = base_brightness();
     if (t >= ui.pulse_length) {
         lv_timer_delete(timer);
         ui.pulse_timer = NULL;
@@ -2794,8 +3003,8 @@ static void pulse_step(lv_timer_t *timer)
 static void maybe_pulse(const frame_t *frame)
 {
     bool fresh = frame->ack[0] != '\0' && strcmp(frame->ack, ui.alert_ack) != 0;
-    if (!fresh || frame->pulses <= 0 || frame->idle == IDLE_NIGHT) {
-        return;
+    if (ui.updating || !fresh || frame->pulses <= 0 || frame->idle == IDLE_NIGHT) {
+        return; /* during an update (also the failed screen) the alert keeps its pulse for later */
     }
     strlcpy(ui.alert_ack, frame->ack, sizeof(ui.alert_ack));
     static_burst(2, STATIC_ALERT_MS);
@@ -3056,8 +3265,11 @@ static bool is_detail_view(view_t view)
 
 static void on_gesture(void)
 {
-    /* LVGL still reports a short click on release after a quick swipe: a swipe must never count as a tap. */
+    /* LVGL still reports a click on release after a quick swipe: a swipe must never count as a tap. */
     lv_indev_wait_release(lv_indev_active());
+    if (dismiss_battery() || dismiss_limit()) {
+        return; /* a card over the screen goes first, as with a tap: nothing changes underneath */
+    }
     if (ui.view == VIEW_REST || ui.view == VIEW_BORED || ui.view == VIEW_NIGHT) {
         wake();
         return;
@@ -3085,6 +3297,8 @@ static void on_gesture(void)
     }
 }
 
+/* A tap is any press that ends without a swipe and before the long press: LVGL's own "short click" stops at
+ * 400 ms, which makes slow taps go missing. */
 static void on_touch(lv_event_t *event)
 {
     if (ui.updating) {
@@ -3101,7 +3315,7 @@ static void on_touch(lv_event_t *event)
             ui.cb.start_pairing();
         }
     }
-    if (code == LV_EVENT_SHORT_CLICKED) {
+    if (code == LV_EVENT_CLICKED && !ui.long_press_done) {
         lv_point_t point;
         lv_indev_get_point(lv_indev_active(), &point);
         on_tap(&point);
@@ -3124,7 +3338,11 @@ void ui_init(const ui_callbacks_t *callbacks)
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     lv_obj_set_scrollable(screen, false);
-    lv_obj_add_event_cb(screen, on_touch, LV_EVENT_ALL, NULL);
+    static const lv_event_code_t TOUCH_EVENTS[] = {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_CLICKED,
+                                                   LV_EVENT_GESTURE};
+    for (size_t i = 0; i < sizeof(TOUCH_EVENTS) / sizeof(TOUCH_EVENTS[0]); i++) {
+        lv_obj_add_event_cb(screen, on_touch, TOUCH_EVENTS[i], NULL);
+    }
     ui.stage = box(screen);
     lv_obj_set_size(ui.stage, SCREEN_SIZE, SCREEN_SIZE);
     build_bar();
@@ -3157,6 +3375,7 @@ static void sync_clock(const frame_t *frame)
 static void end_failed_update(lv_timer_t *timer)
 {
     lv_timer_delete(timer);
+    ui.failed_timer = NULL;
     if (ui.update_state != UI_UPDATE_FAILED) {
         return; /* a new attempt started meanwhile */
     }
@@ -3174,8 +3393,11 @@ void ui_set_update(ui_update_t state, int pct)
     if (starting) {
         stop_everything();
     }
-    if (state == UI_UPDATE_FAILED) {
-        lv_timer_create(end_failed_update, UPDATE_FAILED_MS, NULL);
+    if (state == UI_UPDATE_FAILED && ui.failed_timer != NULL) {
+        lv_timer_reset(ui.failed_timer); /* failed again: the full time from now */
+    }
+    if (state == UI_UPDATE_FAILED && ui.failed_timer == NULL) {
+        ui.failed_timer = lv_timer_create(end_failed_update, UPDATE_FAILED_MS, NULL);
     }
     render();
 }
@@ -3186,8 +3408,8 @@ void ui_apply_frame(const frame_t *frame)
     bool screen_changed = frame->screen != ui.frame.screen;
     sync_clock(frame);
     bool new_alert = frame->ack[0] != '\0' && strcmp(frame->ack, ui.rest_ack) != 0;
-    if (ui.resting && new_alert) {
-        ui.resting = false; /* a new alert or limit card ends the rest screen */
+    if (ui.resting && (new_alert || frame->idle == IDLE_NIGHT)) {
+        ui.resting = false; /* a new alert or limit card, or the night, ends the rest screen */
     }
     ui.frame = *frame;
     for (int i = 0; i < ui.face_count; i++) {

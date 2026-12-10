@@ -7,7 +7,7 @@
 #include "power_bsp.h"
 #include "XPowersLib.h"
 
-const char *TAG = "axp2101";
+static const char *TAG = "axp2101";
 
 static XPowersPMU axp2101;
 
@@ -106,40 +106,10 @@ void Axp2101_ReadBattery(bool *present, bool *charging, bool *usb, int *percent,
     *millivolt = *present ? axp2101.getBattVoltage() : 0;
 }
 
-void Axp2101_isChargingTask(void *arg) {
-    for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(20000));
-        ESP_LOGI(TAG, "isCharging: %s", axp2101.isCharging() ? "YES" : "NO");
-        uint8_t charge_status = axp2101.getChargerStatus();
-        if (charge_status == XPOWERS_AXP2101_CHG_TRI_STATE) {
-            ESP_LOGI(TAG, "Charger Status: tri_charge");
-        } else if (charge_status == XPOWERS_AXP2101_CHG_PRE_STATE) {
-            ESP_LOGI(TAG, "Charger Status: pre_charge");
-        } else if (charge_status == XPOWERS_AXP2101_CHG_CC_STATE) {
-            ESP_LOGI(TAG, "Charger Status: constant charge");
-        } else if (charge_status == XPOWERS_AXP2101_CHG_CV_STATE) {
-            ESP_LOGI(TAG, "Charger Status: constant voltage");
-        } else if (charge_status == XPOWERS_AXP2101_CHG_DONE_STATE) {
-            ESP_LOGI(TAG, "Charger Status: charge done");
-        } else if (charge_status == XPOWERS_AXP2101_CHG_STOP_STATE) {
-            ESP_LOGI(TAG, "Charger Status: not charge");
-        }
-        ESP_LOGI(TAG, "getBattVoltage: %d mV", axp2101.getBattVoltage());
-    }
-}
-
 void Axp2101_SetAldo3(uint8_t vol) {
     if(vol) {
         axp2101.enableALDO3();
     } else {
         axp2101.disableALDO3();
-    }
-}
-
-void Axp2101_SetAldo2(uint8_t vol) {
-    if(vol) {
-        axp2101.enableALDO2();
-    } else {
-        axp2101.disableALDO2();
     }
 }

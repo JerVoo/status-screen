@@ -6,6 +6,8 @@
 #include <esp_log.h>
 #include <esp_mac.h>
 #include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 
 #include "host/ble_hs.h"
 #include "host/util/util.h"
@@ -14,11 +16,17 @@
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 
-#define FRAME_MAX 4096
 #define CHUNK_HEADER 3
 #define PAIRING_WINDOW_US (120LL * 1000 * 1000)
 #define ADV_INTERVAL_MIN 320 /* 200 ms in 0.625 ms units */
 #define ADV_INTERVAL_MAX 480 /* 300 ms */
+/* Connection intervals in 1.25 ms units: slower while idle, fast for updates. Linux refuses a peripheral's
+ * request above its own maximum (70 ms by default), so idle stays at or below that. */
+#define CONN_SLOW_MIN 40  /* 50 ms */
+#define CONN_SLOW_MAX 56  /* 70 ms */
+#define CONN_FAST_MIN 12  /* 15 ms */
+#define CONN_FAST_MAX 24  /* 30 ms */
+#define CONN_TIMEOUT 400  /* 4 s supervision timeout, in 10 ms units */
 
 void ble_store_config_init(void);
 
@@ -40,13 +48,17 @@ static size_t s_len;
 static uint8_t s_seq;
 static uint8_t s_next;
 static uint8_t s_count;
+static bool s_broken; /* a chunk went missing: drop the rest of this frame */
 static uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t s_event_handle;
 static volatile bool s_subscribed;
 static uint8_t s_addr_type;
 static char s_name[24];
-static int64_t s_pairing_until;
-static int s_bonds_at_connect;
+static int64_t s_pairing_until; /* set from the LVGL task, read in the host task: only inside s_mux */
+static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+static volatile int s_bonds;
+static volatile bool s_fast;
+static bool s_asked_fast; /* host task: the interval asked for last */
 static bool s_peer_known;
 static volatile bool s_verified;
 static bool s_rejected;
@@ -61,9 +73,33 @@ static int bond_count(void)
     return count;
 }
 
+static int64_t pairing_until(void)
+{
+    taskENTER_CRITICAL(&s_mux);
+    int64_t until = s_pairing_until;
+    taskEXIT_CRITICAL(&s_mux);
+    return until;
+}
+
+/* Also the very first computer needs the long press: an unpaired board must not pair with whoever is nearby. */
 static bool pairing_open(void)
 {
-    return s_bonds_at_connect == 0 || esp_timer_get_time() < s_pairing_until;
+    return esp_timer_get_time() < pairing_until();
+}
+
+static void request_interval(uint16_t conn)
+{
+    s_asked_fast = s_fast;
+    struct ble_gap_upd_params params = {
+        .itvl_min = s_fast ? CONN_FAST_MIN : CONN_SLOW_MIN,
+        .itvl_max = s_fast ? CONN_FAST_MAX : CONN_SLOW_MAX,
+        .latency = 0,
+        .supervision_timeout = CONN_TIMEOUT,
+    };
+    int rc = ble_gap_update_params(conn, &params);
+    if (rc != 0) {
+        ESP_LOGW(TAG, "connection interval not requested: %d", rc);
+    }
 }
 
 static bool peer_bonded(uint16_t conn)
@@ -109,10 +145,11 @@ static int state_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctx
         s_count = count;
         s_next = 0;
         s_len = 0;
+        s_broken = false;
     }
-    bool in_order = seq == s_seq && index == s_next && count == s_count;
+    bool in_order = !s_broken && seq == s_seq && index == s_next && count == s_count;
     if (!in_order || s_len + body > FRAME_MAX) {
-        s_next = 0xFF;
+        s_broken = true;
         return 0;
     }
     memcpy(s_buf + s_len, chunk + CHUNK_HEADER, body);
@@ -184,20 +221,26 @@ static void advertise(void)
     fields.uuids128 = &SERVICE_UUID;
     fields.num_uuids128 = 1;
     fields.uuids128_is_complete = 1;
-    ble_gap_adv_set_fields(&fields);
+    int rc = ble_gap_adv_set_fields(&fields);
+    if (rc != 0) {
+        ESP_LOGW(TAG, "advertising data not set: %d", rc);
+    }
 
     struct ble_hs_adv_fields response = {0};
     response.name = (uint8_t *)s_name;
     response.name_len = strlen(s_name);
     response.name_is_complete = 1;
-    ble_gap_adv_rsp_set_fields(&response);
+    rc = ble_gap_adv_rsp_set_fields(&response);
+    if (rc != 0) {
+        ESP_LOGW(TAG, "scan response not set: %d", rc);
+    }
 
     struct ble_gap_adv_params params = {0};
     params.conn_mode = BLE_GAP_CONN_MODE_UND;
     params.disc_mode = BLE_GAP_DISC_MODE_GEN;
     params.itvl_min = ADV_INTERVAL_MIN;
     params.itvl_max = ADV_INTERVAL_MAX;
-    int rc = ble_gap_adv_start(s_addr_type, NULL, BLE_HS_FOREVER, &params, gap_event, NULL);
+    rc = ble_gap_adv_start(s_addr_type, NULL, BLE_HS_FOREVER, &params, gap_event, NULL);
     if (rc != 0 && rc != BLE_HS_EALREADY) {
         ESP_LOGW(TAG, "advertising failed: %d", rc);
     }
@@ -225,10 +268,9 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             return 0;
         }
         s_conn = event->connect.conn_handle;
-        s_bonds_at_connect = bond_count();
         s_peer_known = peer_bonded(s_conn);
         s_verified = false;
-        ESP_LOGI(TAG, "connected (bonds: %d, known peer: %d)", s_bonds_at_connect, s_peer_known);
+        ESP_LOGI(TAG, "connected (bonds: %d, known peer: %d)", s_bonds, s_peer_known);
         return 0;
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "disconnected (reason 0x%x)", event->disconnect.reason);
@@ -240,6 +282,7 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             ble_store_util_delete_peer(&s_rejected_addr);
             s_rejected = false;
         }
+        s_bonds = bond_count();
         advertise();
         return 0;
     case BLE_GAP_EVENT_ADV_COMPLETE:
@@ -260,6 +303,8 @@ static int gap_event(struct ble_gap_event *event, void *arg)
             return 0;
         }
         s_verified = true;
+        s_bonds = bond_count();
+        request_interval(event->enc_change.conn_handle);
         return 0;
     case BLE_GAP_EVENT_REPEAT_PAIRING: {
         if (!pairing_open()) {
@@ -272,6 +317,12 @@ static int gap_event(struct ble_gap_event *event, void *arg)
         }
         return BLE_GAP_REPEAT_PAIRING_RETRY;
     }
+    case BLE_GAP_EVENT_CONN_UPDATE:
+        /* The wish changed while an earlier request ran (NimBLE refuses a second one meanwhile): ask again. */
+        if (s_verified && s_fast != s_asked_fast) {
+            request_interval(event->conn_update.conn_handle);
+        }
+        return 0;
     case BLE_GAP_EVENT_MTU:
         ESP_LOGI(TAG, "mtu %d", event->mtu.value);
         return 0;
@@ -282,8 +333,15 @@ static int gap_event(struct ble_gap_event *event, void *arg)
 
 static void on_sync(void)
 {
-    ble_hs_util_ensure_addr(0);
-    ble_hs_id_infer_auto(0, &s_addr_type);
+    int rc = ble_hs_util_ensure_addr(0);
+    if (rc == 0) {
+        rc = ble_hs_id_infer_auto(0, &s_addr_type);
+    }
+    if (rc != 0) {
+        ESP_LOGE(TAG, "no Bluetooth address: %d", rc);
+        return;
+    }
+    s_bonds = bond_count();
     advertise();
 }
 
@@ -339,15 +397,34 @@ bool ble_link_send(const char *json)
     return om != NULL && ble_gatts_notify_custom(s_conn, s_event_handle, om) == 0;
 }
 
+bool ble_link_bonded(void)
+{
+    return s_bonds > 0;
+}
+
+void ble_link_set_fast(bool fast)
+{
+    if (fast == s_fast) {
+        return;
+    }
+    s_fast = fast;
+    uint16_t conn = s_conn;
+    if (conn != BLE_HS_CONN_HANDLE_NONE && s_verified) {
+        request_interval(conn);
+    }
+}
+
 void ble_link_start_pairing(void)
 {
+    taskENTER_CRITICAL(&s_mux);
     s_pairing_until = esp_timer_get_time() + PAIRING_WINDOW_US;
+    taskEXIT_CRITICAL(&s_mux);
     ESP_LOGI(TAG, "pairing window open");
 }
 
 int ble_link_pairing_seconds_left(void)
 {
-    int64_t left = s_pairing_until - esp_timer_get_time();
+    int64_t left = pairing_until() - esp_timer_get_time();
     return left > 0 ? (int)(left / 1000000) + 1 : 0;
 }
 

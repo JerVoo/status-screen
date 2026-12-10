@@ -2,6 +2,7 @@
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
+#include <esp_task_wdt.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -78,7 +79,9 @@ static void touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 
 static void lvgl_task(void *arg)
 {
+    ESP_ERROR_CHECK(esp_task_wdt_add(nullptr)); /* rendering that hangs resets the board */
     for (;;) {
+        esp_task_wdt_reset();
         uint32_t wait = MAX_DELAY_MS;
         if (lvgl_port_lock(-1)) {
             wait = lv_timer_handler();

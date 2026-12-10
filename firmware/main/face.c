@@ -100,6 +100,10 @@ static void face_variant(face_t *face, int size)
 face_t *face_create(lv_obj_t *parent, int size)
 {
     face_t *face = calloc(1, sizeof(face_t));
+    if (face == NULL) {
+        LV_LOG_ERROR("no memory for a face");
+        abort(); /* a few hundred bytes while a view is built: out of heap is a bug, not a state to draw */
+    }
     face_variant(face, size);
     face->box = lv_obj_create(parent);
     lv_obj_remove_style_all(face->box);

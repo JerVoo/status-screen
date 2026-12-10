@@ -53,7 +53,9 @@ extern "C" void board_unlock(void)
 
 extern "C" void board_set_brightness(uint8_t percent)
 {
-    if (display != nullptr) {
+    static int current = -1;
+    if (display != nullptr && percent != current) { /* a pulse repeats levels: skip the panel command then */
+        current = percent;
         display->Set_Backlight(percent);
     }
 }

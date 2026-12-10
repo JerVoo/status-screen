@@ -315,7 +315,8 @@ class Window(Adw.ApplicationWindow):
     def _board_page(self) -> Adw.PreferencesPage:
         page = Adw.PreferencesPage()
         group = Adw.PreferencesGroup(title="Bordje",
-                                     description="Zet het bordje aan, zoek en kies het. Koppelen gebeurt de eerste keer automatisch.")
+                                     description="Zet het bordje aan, zoek en kies het. Houd het scherm van het bordje 3 seconden vast "
+                                                 "en klik dan op Koppelen.")
         self.row_device = Adw.ActionRow(title="Gekozen bordje", subtitle=self._device_text())
         pair = Gtk.Button(label="Koppelen", valign=Gtk.Align.CENTER)
         pair.connect("clicked", self.on_pair)

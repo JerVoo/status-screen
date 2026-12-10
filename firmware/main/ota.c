@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <esp_app_desc.h>
+#include <esp_app_format.h>
 #include <esp_log.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
@@ -36,7 +38,6 @@
 
 typedef enum {
     WORK_BEGIN,
-    WORK_BLOCK,
     WORK_REACK, /* the previous block came again: its ack got lost */
     WORK_END,
     WORK_ABORT,
@@ -45,6 +46,7 @@ typedef enum {
 static const char *TAG = "ota";
 static ota_callbacks_t s_cb;
 static QueueHandle_t s_work;
+static TaskHandle_t s_main; /* woken for every piece of work */
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 
 /* Shared with the NimBLE host task: only touched inside s_mux. */
@@ -89,6 +91,7 @@ static void queue_work(work_t work)
     if (xQueueSend(s_work, &work, 0) != pdTRUE) {
         ESP_LOGW(TAG, "work queue full, dropped %d", work);
     }
+    xTaskNotifyGive(s_main);
 }
 
 static void notify(const char *json)
@@ -112,8 +115,7 @@ static void on_data(const uint8_t *data, size_t len)
     uint16_t block = le16(data + 1);
     uint16_t offset = le16(data + 3);
     size_t count = len - DATA_HEADER;
-    work_t work = WORK_ABORT;
-    bool queued = false;
+    bool full = false;
     taskENTER_CRITICAL(&s_mux);
     bool accepting = s_block != NULL && !s_block_busy;
     bool repeat = accepting && offset == 0 && s_block_no > 0 && block == s_block_no - 1;
@@ -126,17 +128,15 @@ static void on_data(const uint8_t *data, size_t len)
         s_block_len += count;
     }
     if (fits && s_block_len == s_block_want) {
-        s_block_busy = true;
-        work = WORK_BLOCK;
-        queued = true;
-    }
-    if (repeat) {
-        work = WORK_REACK;
-        queued = true;
+        s_block_busy = true; /* flagged, not queued: a full block can never get lost in a full queue */
+        full = true;
     }
     taskEXIT_CRITICAL(&s_mux);
-    if (queued) {
-        queue_work(work);
+    if (full) {
+        xTaskNotifyGive(s_main);
+    }
+    if (repeat) {
+        queue_work(WORK_REACK);
     }
 }
 
@@ -260,9 +260,33 @@ static void ack(uint16_t block)
     notify(json);
 }
 
+static bool block_ready(void)
+{
+    taskENTER_CRITICAL(&s_mux);
+    bool ready = s_block != NULL && s_block_busy;
+    taskEXIT_CRITICAL(&s_mux);
+    return ready;
+}
+
+/* The first block holds the app description: only a Bliep image is written, not any ESP32-C6 firmware. */
+static bool is_bliep_image(void)
+{
+    size_t offset = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t);
+    if (s_block_want < offset + sizeof(esp_app_desc_t)) {
+        return false;
+    }
+    const esp_app_desc_t *desc = (const esp_app_desc_t *)(s_block + offset);
+    return desc->magic_word == ESP_APP_DESC_MAGIC_WORD &&
+           strncmp(desc->project_name, esp_app_get_description()->project_name, sizeof(desc->project_name)) == 0;
+}
+
 static void write_block(void)
 {
-    if (!s_active) {
+    if (!s_active || !block_ready()) {
+        return; /* also a stale signal from an update that was started over */
+    }
+    if (s_block_no == 0 && !is_bliep_image()) {
+        fail("geen Bliep-firmware");
         return;
     }
     /* The host task leaves the buffer alone while s_block_busy is set. */
@@ -311,23 +335,12 @@ static void finish(void)
     esp_restart();
 }
 
-void ota_run(uint32_t timeout_ms)
+static void handle(work_t work)
 {
-    work_t work;
-    if (xQueueReceive(s_work, &work, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
-        /* The bridge stopped or crashed without an ABORT: never stay stuck on the update screen. */
-        if (s_active && esp_timer_get_time() - s_last_work > IDLE_TIMEOUT_US) {
-            fail("time-out");
-        }
-        return;
-    }
     s_last_work = esp_timer_get_time();
     switch (work) {
     case WORK_BEGIN:
         begin();
-        break;
-    case WORK_BLOCK:
-        write_block();
         break;
     case WORK_REACK:
         ack(s_block_no - 1);
@@ -343,6 +356,22 @@ void ota_run(uint32_t timeout_ms)
     }
 }
 
+void ota_run(void)
+{
+    work_t work;
+    while (xQueueReceive(s_work, &work, 0) == pdTRUE) {
+        handle(work);
+    }
+    if (block_ready()) {
+        s_last_work = esp_timer_get_time();
+        write_block();
+    }
+    /* The bridge stopped or crashed without an ABORT: never stay stuck on the update screen. */
+    if (s_active && esp_timer_get_time() - s_last_work > IDLE_TIMEOUT_US) {
+        fail("time-out");
+    }
+}
+
 bool ota_active(void)
 {
     return s_active;
@@ -351,6 +380,7 @@ bool ota_active(void)
 void ota_init(const ota_callbacks_t *callbacks)
 {
     s_cb = *callbacks;
+    s_main = xTaskGetCurrentTaskHandle();
     s_work = xQueueCreate(QUEUE_LENGTH, sizeof(work_t));
     esp_ota_img_states_t state;
     const esp_partition_t *running = esp_ota_get_running_partition();
@@ -380,5 +410,7 @@ void ota_check_unconfirmed(void)
         s_confirm_pending = false; /* only one attempt: if it fails, this image just keeps running */
         esp_err_t err = esp_ota_mark_app_invalid_rollback_and_reboot();
         ESP_LOGE(TAG, "rollback not possible: %s", esp_err_to_name(err));
+        /* Still unconfirmed, the image would refuse every next update: keep it and accept updates again. */
+        esp_ota_mark_app_valid_cancel_rollback();
     }
 }

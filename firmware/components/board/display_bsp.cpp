@@ -35,11 +35,11 @@ tp_reset_(tp_reset)
 	int max_transfer_sz = width_ * 50 * 2;
 	ESP_LOGI(TAG, "SPI BUS init");
 	spi_bus_config_t buscfg = {};
-    buscfg.sclk_io_num  = scl,              
-    buscfg.data0_io_num = d0,                   
-    buscfg.data1_io_num = d1,                   
-    buscfg.data2_io_num = d2,                   
-    buscfg.data3_io_num = d3,                      
+    buscfg.sclk_io_num  = scl;              
+    buscfg.data0_io_num = d0;                   
+    buscfg.data1_io_num = d1;                   
+    buscfg.data2_io_num = d2;                   
+    buscfg.data3_io_num = d3;                      
     buscfg.max_transfer_sz = max_transfer_sz;
     ESP_ERROR_CHECK(spi_bus_initialize(spihost, &buscfg, SPI_DMA_CH_AUTO));
 
@@ -120,19 +120,4 @@ void DisplayPort::Set_Backlight(uint8_t brightness) {
     CMD <<= 8;
     CMD |= 0x02 << 24;
     esp_lcd_panel_io_tx_param(io_handle, CMD, &bl_val,1);
-}
-
-void DisplayPort::Set_Rotate(uint8_t Rotate) {
-    uint8_t rot = 0x00;
-    uint32_t CMD = 0x36;
-    CMD &= 0xFF;
-    CMD <<= 8;
-    CMD |= 0x02 << 24;
-    if(Rotate == 1) {
-        rot = 0x30;
-    }
-    else {
-        rot = 0x00;
-    }
-    esp_lcd_panel_io_tx_param(io_handle, CMD, &rot,1);
 }
