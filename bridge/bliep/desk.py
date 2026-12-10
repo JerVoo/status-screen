@@ -43,8 +43,9 @@ def _target(fd: Path) -> str:
 
 
 def is_return(key: str, before: bool | None, value: bool) -> bool:
-    """Unlocking the screen means I am back: that counts as activity (not the first reading after a start)."""
-    return key == "locked" and before is True and not value
+    """Unlocking the screen or ending a call means I am back at my desk: that counts as activity (not the first
+    reading after a start)."""
+    return key in ("locked", "camera") and before is True and not value
 
 
 class ScreenLock:

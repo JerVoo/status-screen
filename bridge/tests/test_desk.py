@@ -39,11 +39,13 @@ class CameraTest(unittest.TestCase):
 
 
 class ReturnTest(unittest.TestCase):
-    def test_only_a_real_unlock_counts_as_being_back(self) -> None:
+    def test_only_a_real_unlock_or_end_of_a_call_counts_as_being_back(self) -> None:
         self.assertTrue(desk.is_return("locked", True, False))
         self.assertFalse(desk.is_return("locked", None, False))  # first reading after a start
         self.assertFalse(desk.is_return("locked", False, True))
-        self.assertFalse(desk.is_return("camera", True, False))
+        self.assertTrue(desk.is_return("camera", True, False))  # a call ended
+        self.assertFalse(desk.is_return("camera", False, True))
+        self.assertFalse(desk.is_return("other", True, False))
 
 
 if __name__ == "__main__":
