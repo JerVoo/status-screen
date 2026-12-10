@@ -2347,8 +2347,8 @@ static void build_connect(void)
     lv_obj_center(ui.cn_face_box);
     ui.cn_face = view_face(ui.cn_face_box, FACE_SIZE_ALERT);
     /* The pop-up overshoots its size: let it, and its glow, past the boxes. */
-    lv_obj_add_flag(ui.cn_face_box, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
-    lv_obj_add_flag(face_obj(ui.cn_face), LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    lv_obj_set_overflow_visible(ui.cn_face_box, true);
+    lv_obj_set_overflow_visible(face_obj(ui.cn_face), true);
     /* Bluetooth badge on the happy face once connected */
     ui.cn_badge = filled(root, COLOR_GREEN, 0);
     lv_obj_set_size(ui.cn_badge, 40, 40);
