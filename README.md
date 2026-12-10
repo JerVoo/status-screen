@@ -180,11 +180,22 @@ the day it is unlocked and a different one every day after. XP is kept in the br
 | Permission prompt ("Claude wacht" with `<< AFWIJZEN` / `TOESTAAN >>`) | swipe right / left | allows / denies what Claude wants to do; up or down closes it without an answer |
 | Usage or battery card | tap | closes it |
 | Rest, bored, night | tap or swipe | wakes Bliep |
-| Anywhere | hold 3 s | opens pairing mode for 2 minutes |
+| Anywhere but Snake | hold 3 s | opens pairing mode for 2 minutes |
+| Overview | tap the clock 5× quickly | a hidden game of Snake (see below) |
 
 New alerts pulse the brightness (more pulses for more urgent ones) and come in with a short burst of static. Now and
 then static rolls over the dashboards (more often on alerts), and the whole picture shifts a few pixels every 20
 seconds: both keep the AMOLED from burning in.
+
+### Easter egg: Snake
+
+<img src="docs/screens/snake.png" width="240" align="right">
+
+Tap five times quickly on the overview, next to the tiles (the clock is easiest): Bliep turns into a game of Snake.
+Swipe to steer; the snake gets faster with every bite. The high score is kept on the board. After a game over a tap
+plays another round, otherwise the overview comes back after 4 seconds. A new alert ends the game.
+
+<br clear="right">
 
 ## How it works
 

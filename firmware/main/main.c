@@ -11,6 +11,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <nvs.h>
 #include <nvs_flash.h>
 
 #include "ble_link.h"
@@ -60,6 +61,34 @@ static void send(const char *json)
     if (!ble_link_send(json)) {
         ESP_LOGD(TAG, "not sent: %s", json);
     }
+}
+
+#define SNAKE_NAMESPACE "bliep"
+#define SNAKE_KEY "snake_hi"
+
+static int load_snake_high(void)
+{
+    nvs_handle_t nvs;
+    int32_t high = 0;
+    if (nvs_open(SNAKE_NAMESPACE, NVS_READONLY, &nvs) != ESP_OK) {
+        return 0; /* never played: no namespace yet */
+    }
+    nvs_get_i32(nvs, SNAKE_KEY, &high);
+    nvs_close(nvs);
+    return (int)high;
+}
+
+static void save_snake_high(int score)
+{
+    nvs_handle_t nvs;
+    if (nvs_open(SNAKE_NAMESPACE, NVS_READWRITE, &nvs) != ESP_OK) {
+        ESP_LOGW(TAG, "snake high score not saved");
+        return;
+    }
+    if (nvs_set_i32(nvs, SNAKE_KEY, score) == ESP_OK) {
+        nvs_commit(nvs);
+    }
+    nvs_close(nvs);
 }
 
 /* An NVS erase also drops the Bluetooth bond; pairing again then needs the long press, as always. */
@@ -228,7 +257,10 @@ void app_main(void)
     s_frame_lock = xSemaphoreCreateMutex();
     board_init();
 
-    ui_callbacks_t callbacks = {.send = send, .start_pairing = ble_link_start_pairing};
+    ui_callbacks_t callbacks = {.send = send,
+                                .start_pairing = ble_link_start_pairing,
+                                .load_snake_high = load_snake_high,
+                                .save_snake_high = save_snake_high};
     ui_link_t link = {0};
     board_battery_t battery = {0};
     if (board_lock(-1)) {

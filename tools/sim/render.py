@@ -34,6 +34,7 @@ SPECIAL = {
     "update_running": ("c", [("update:0:42", 1200)]),
     "update_done": ("c", [("update:0:96", 300), ("update:1:100", 1200)]),
     "update_failed": ("c", [("update:0:58", 300), ("update:2:58", 1200)]),
+    "snake": ("c", [("overview", 600), ("taps:100:120:5", 1500)]),  # five taps on the clock: the hidden game
 }
 
 

@@ -4,8 +4,8 @@
  *   sim <link> <input> <output.ppm> <wait_ms> [<input> <output.ppm> <wait_ms> ...]
  *
  * link:  c = connected, n = searching, l = connection lost, p = pairing
- * input: a frame as JSON (bridge/bliep/demo.py), or update:<state>:<pct> for the update screen
- *        (state 0 running, 1 done, 2 failed)
+ * input: a frame as JSON (bridge/bliep/demo.py), update:<state>:<pct> for the update screen
+ *        (state 0 running, 1 done, 2 failed), or taps:<x>:<y>:<count> to tap the touch screen
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +35,31 @@ static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 static void send(const char *json)
 {
     (void)json;
+}
+
+static bool s_pressed;
+static lv_point_t s_point;
+
+static void read_touch(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void)indev;
+    data->point = s_point;
+    data->state = s_pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+static void run(uint32_t ms);
+
+static void taps(const char *spec)
+{
+    int x = 0, y = 0, count = 0;
+    sscanf(spec, "taps:%d:%d:%d", &x, &y, &count);
+    s_point = (lv_point_t){x, y};
+    for (int i = 0; i < count; i++) {
+        s_pressed = true;
+        run(60);
+        s_pressed = false;
+        run(120);
+    }
 }
 
 static void run(uint32_t ms)
@@ -67,6 +92,10 @@ static void show(const char *input)
 {
     static char json[8192];
     static frame_t frame;
+    if (strncmp(input, "taps:", 5) == 0) {
+        taps(input);
+        return;
+    }
     if (strncmp(input, "update:", 7) == 0) {
         ui_set_update((ui_update_t)(input[7] - '0'), atoi(input + 9));
         return;
@@ -96,6 +125,9 @@ int main(int argc, char **argv)
     lv_display_set_color_format(display, LV_COLOR_FORMAT_XRGB8888);
     lv_display_set_buffers(display, s_pixels, NULL, sizeof(s_pixels), LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(display, flush);
+    lv_indev_t *touch = lv_indev_create();
+    lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(touch, read_touch);
     ui_callbacks_t callbacks = {.send = send};
     ui_init(&callbacks);
 

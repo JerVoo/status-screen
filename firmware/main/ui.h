@@ -9,6 +9,8 @@
 typedef struct {
     void (*send)(const char *json);   /* message to the bridge (BLE notify) */
     void (*start_pairing)(void);      /* long press: open the pairing window */
+    int (*load_snake_high)(void);     /* Snake's high score, kept across restarts (may be NULL) */
+    void (*save_snake_high)(int score);
 } ui_callbacks_t;
 
 typedef struct {

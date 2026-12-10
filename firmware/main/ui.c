@@ -8,6 +8,7 @@
 #include <time.h>
 
 #include "face.h"
+#include "snake.h"
 
 /* Cyberpunk fonts (tools/gen_fonts.sh): Orbitron Black (orb_) is digits-only at 13, 19 and from 31 up; Share Tech Mono (mono_). */
 LV_FONT_DECLARE(orb_13);
@@ -150,6 +151,7 @@ typedef enum {
     VIEW_WEATHER,
     VIEW_UPDATE,
     VIEW_CAMERA,
+    VIEW_SNAKE, /* hidden: five taps on the overview */
     VIEW_COUNT,
 } view_t;
 
@@ -505,6 +507,16 @@ static struct {
     uint32_t static_seed;
     int static_strength;
     int static_roll;
+    snake_t snake;
+    bool playing;              /* Snake: until game over, or an alert */
+    lv_timer_t *snake_timer;
+    uint32_t snake_over_until; /* game over shown until then, 0 = still playing */
+    int snake_high;            /* -1 = not loaded yet */
+    int secret_taps;
+    uint32_t last_tap_at;
+    lv_obj_t *sn_board;
+    lv_obj_t *sn_over;
+    lv_obj_t *sn_hint;
     bool resting;      /* rest screen chosen by a swipe up: until a tap, a swipe or a new alert */
     char rest_ack[96]; /* alert or limit card that was there already when the rest screen was chosen */
 } ui;
@@ -2101,6 +2113,164 @@ static void render_camera(void)
     wear(ui.cm_face); /* view_face put on today's accessory before ui.cm_face pointed at it */
 }
 
+/* --- snake (hidden: five taps on the overview) ------------------------------------------ */
+
+static void render(void);
+static void send(const char *json);
+
+#define SNAKE_TAPS 5
+#define SNAKE_TAP_GAP_MS 600 /* taps further apart start counting again */
+#define SNAKE_CELL 20
+#define SNAKE_GAP 2         /* between the cells: each one stays a block of its own */
+#define SNAKE_BORDER 1      /* the tile's border around the board */
+#define SNAKE_FOOD_RADIUS 4
+#define SNAKE_BODY_RADIUS 2
+#define SNAKE_OVER_Y (-10)  /* "GAME OVER", and the hint below it */
+#define SNAKE_HINT_Y 36
+#define SNAKE_BOARD_Y 58
+#define SNAKE_OVER_MS 4000  /* game over, then back to the overview unless tapped */
+#define SNAKE_TAIL_OPA 90   /* the tail fades to this */
+
+static void draw_cell(lv_layer_t *layer, const lv_area_t *board, snake_cell_t cell, lv_draw_rect_dsc_t *dsc)
+{
+    int x = board->x1 + SNAKE_BORDER + cell.x * SNAKE_CELL + SNAKE_GAP / 2;
+    int y = board->y1 + SNAKE_BORDER + cell.y * SNAKE_CELL + SNAKE_GAP / 2;
+    lv_area_t area = {x, y, x + SNAKE_CELL - SNAKE_GAP - 1, y + SNAKE_CELL - SNAKE_GAP - 1};
+    lv_draw_rect(layer, dsc, &area);
+}
+
+/* Drawn over the board instead of made of objects: up to 400 cells cost no LVGL memory. */
+static void snake_draw(lv_event_t *event)
+{
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t board;
+    lv_obj_get_coords(lv_event_get_target_obj(event), &board);
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.radius = SNAKE_FOOD_RADIUS;
+    dsc.bg_color = lv_color_hex(COLOR_MAGENTA);
+    draw_cell(layer, &board, ui.snake.food, &dsc);
+    dsc.radius = SNAKE_BODY_RADIUS;
+    dsc.bg_color = lv_color_hex(ui.snake.alive ? COLOR_SKY : COLOR_RED);
+    int length = ui.snake.length;
+    for (int i = length - 1; i > 0; i--) { /* head last: on top */
+        dsc.bg_opa = (lv_opa_t)(LV_OPA_COVER - (LV_OPA_COVER - SNAKE_TAIL_OPA) * i / length);
+        draw_cell(layer, &board, snake_at(&ui.snake, i), &dsc);
+    }
+    dsc.bg_color = lv_color_hex(COLOR_WHITE);
+    dsc.bg_opa = LV_OPA_COVER;
+    draw_cell(layer, &board, snake_at(&ui.snake, 0), &dsc);
+}
+
+static void build_snake(void)
+{
+    lv_obj_t *root = ui.views[VIEW_SNAKE] = view(0x000000);
+    int size = SNAKE_COLS * SNAKE_CELL + 2 * SNAKE_BORDER;
+    ui.sn_board = tile(root, (SCREEN_SIZE - size) / 2, SNAKE_BOARD_Y, size, size);
+    lv_obj_add_event_cb(ui.sn_board, snake_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    ui.sn_over = label(root, &orb_29, COLOR_RED);
+    lv_label_set_text(ui.sn_over, "GAME OVER");
+    lv_obj_align(ui.sn_over, LV_ALIGN_CENTER, 0, SNAKE_OVER_Y);
+    ui.sn_hint = label(root, &mono_14, COLOR_WHITE);
+    lv_label_set_text(ui.sn_hint, "> TIK VOOR NOG EEN POTJE_");
+    lv_obj_align(ui.sn_hint, LV_ALIGN_CENTER, 0, SNAKE_HINT_Y);
+}
+
+static void render_snake(void)
+{
+    char text[40];
+    snprintf(text, sizeof(text), "SNAKE//%d · HI %d", ui.snake.score, ui.snake_high);
+    style_bar(PAD, COLOR_SKY, COLOR_MAGENTA, text);
+    set_hidden(ui.sn_over, ui.snake.alive);
+    set_hidden(ui.sn_hint, ui.snake.alive);
+}
+
+static void record_high(void)
+{
+    if (ui.snake.score <= ui.snake_high) {
+        return;
+    }
+    ui.snake_high = ui.snake.score;
+    if (ui.cb.save_snake_high != NULL) {
+        ui.cb.save_snake_high(ui.snake_high);
+    }
+}
+
+/* The game ends: back to whatever the frame shows. The caller renders. */
+static void stop_snake(void)
+{
+    record_high();
+    ui.playing = false;
+    ui.snake_over_until = 0;
+    if (ui.snake_timer != NULL) {
+        lv_timer_delete(ui.snake_timer);
+        ui.snake_timer = NULL;
+    }
+}
+
+static void snake_step_cb(lv_timer_t *timer)
+{
+    if (ui.view != VIEW_SNAKE) { /* the connection screen took over: the game is lost anyway */
+        stop_snake();
+        render();
+        return;
+    }
+    if (!snake_step(&ui.snake)) {
+        record_high();
+        ui.snake_over_until = now_ms() + SNAKE_OVER_MS;
+        lv_timer_pause(timer);
+    }
+    lv_timer_set_period(timer, (uint32_t)snake_interval_ms(&ui.snake));
+    lv_obj_invalidate(ui.sn_board);
+    render_snake();
+}
+
+static void start_snake(void)
+{
+    if (ui.snake_high < 0) {
+        ui.snake_high = ui.cb.load_snake_high != NULL ? ui.cb.load_snake_high() : 0;
+    }
+    snake_reset(&ui.snake, (uint32_t)rand() ^ now_ms());
+    ui.playing = true;
+    ui.snake_over_until = 0;
+    if (ui.snake_timer == NULL) {
+        ui.snake_timer = lv_timer_create(snake_step_cb, (uint32_t)snake_interval_ms(&ui.snake), NULL);
+    }
+    lv_timer_set_period(ui.snake_timer, (uint32_t)snake_interval_ms(&ui.snake));
+    lv_timer_resume(ui.snake_timer);
+    lv_timer_reset(ui.snake_timer); /* a moment on the start position first */
+    send("{\"t\":\"touch\"}"); /* playing is being at the desk */
+    render();
+    lv_obj_invalidate(ui.sn_board);
+}
+
+/* Five quick taps next to the tiles of the overview. */
+static bool secret_tap(void)
+{
+    uint32_t now = now_ms();
+    ui.secret_taps = now - ui.last_tap_at > SNAKE_TAP_GAP_MS ? 1 : ui.secret_taps + 1;
+    ui.last_tap_at = now;
+    if (ui.secret_taps < SNAKE_TAPS) {
+        return false;
+    }
+    ui.secret_taps = 0;
+    return true;
+}
+
+static void snake_swipe(lv_dir_t dir)
+{
+    static const struct {
+        lv_dir_t dir;
+        int dx;
+        int dy;
+    } TURNS[] = {{LV_DIR_LEFT, -1, 0}, {LV_DIR_RIGHT, 1, 0}, {LV_DIR_TOP, 0, -1}, {LV_DIR_BOTTOM, 0, 1}};
+    for (size_t i = 0; i < sizeof(TURNS) / sizeof(TURNS[0]); i++) {
+        if (TURNS[i].dir == dir) {
+            snake_turn(&ui.snake, TURNS[i].dx, TURNS[i].dy);
+        }
+    }
+}
+
 static void build_night(void)
 {
     lv_obj_t *root = ui.views[VIEW_NIGHT] = view(0x000000);
@@ -2815,6 +2985,9 @@ static view_t choose_view(void)
     if (connecting || demo || running(ui.celebrate_until)) {
         return VIEW_CONNECT;
     }
+    if (ui.playing) {
+        return VIEW_SNAKE;
+    }
     idle_level_t idle = effective_idle();
     if (ui.resting && idle != IDLE_NIGHT) { /* night mode wins: the rest screen is not meant to burn all night */
         return VIEW_REST;
@@ -2873,7 +3046,7 @@ static void (*const BUILDERS[VIEW_COUNT])(void) = {
     [VIEW_USAGE] = build_usage,     [VIEW_ALERT] = build_alert,       [VIEW_REST] = build_rest,
     [VIEW_BORED] = build_bored,     [VIEW_NIGHT] = build_night,       [VIEW_MRS] = build_mrs,
     [VIEW_PIPES] = build_pipes,     [VIEW_WEATHER] = build_weather,   [VIEW_UPDATE] = build_update,
-    [VIEW_CAMERA] = build_camera,
+    [VIEW_CAMERA] = build_camera,   [VIEW_SNAKE] = build_snake,
 };
 
 static void slide_x_cb(void *obj, int32_t value)
@@ -3008,6 +3181,9 @@ static void forget_view(void)
     ui.bd_face = NULL;
     ui.nt_face = NULL;
     ui.cm_face = NULL;
+    ui.sn_board = NULL;
+    ui.sn_over = NULL;
+    ui.sn_hint = NULL;
     ui.cn_face = NULL;
     ui.up_face = NULL;
     ui.al_tape[0] = NULL;
@@ -3029,7 +3205,7 @@ static void switch_view(view_t next)
         ui.views[ui.view] = NULL;
     }
     forget_view();
-    bool glitchy = ui.view < VIEW_COUNT && !calm_view(next);
+    bool glitchy = ui.view < VIEW_COUNT && !calm_view(next) && next != VIEW_SNAKE; /* a jumping board misleads */
     BUILDERS[next]();
     slide_in(ui.views[next]);
     lv_obj_move_foreground(ui.bar);
@@ -3071,6 +3247,9 @@ static void render(void)
         break;
     case VIEW_CAMERA:
         render_camera();
+        break;
+    case VIEW_SNAKE:
+        render_snake();
         break;
     case VIEW_MRS:
         render_list(&ui.frame.mrs, "Geen open MR's");
@@ -3138,6 +3317,9 @@ static void tick(lv_timer_t *timer)
 {
     uint32_t now = now_ms();
     expire_deadlines();
+    if (ui.snake_over_until != 0 && passed(ui.snake_over_until)) {
+        stop_snake();
+    }
     render();
     face_t *face = active_face();
     if (face != NULL && due(ui.next_blink_at)) {
@@ -3155,7 +3337,7 @@ static void tick(lv_timer_t *timer)
         ui.next_shift_at = now + (still ? SHIFT_IDLE_S : SHIFT_EVERY_S) * 1000;
     }
     /* Now and then static over the screen: alive, and every pixel gets a break (burn-in). Alerts more often. */
-    bool lively = ui.view != VIEW_NIGHT && ui.view != VIEW_UPDATE && ui.view != VIEW_CONNECT;
+    bool lively = ui.view != VIEW_NIGHT && ui.view != VIEW_UPDATE && ui.view != VIEW_CONNECT && ui.view != VIEW_SNAKE;
     if (lively && due(ui.next_static_at)) {
         bool alert = ui.view == VIEW_ALERT;
         static_burst(alert ? 2 : 1, alert ? STATIC_ALERT_MS : STATIC_IDLE_MS);
@@ -3378,9 +3560,20 @@ static void on_tap(const lv_point_t *point)
     if (dismiss_battery() || dismiss_limit() || agenda_tapped(point)) {
         return;
     }
+    if (ui.view == VIEW_SNAKE && !ui.snake.alive) {
+        start_snake(); /* another round */
+        return;
+    }
+    if (ui.view == VIEW_SNAKE) {
+        return;
+    }
     view_t tile_target = ui.view == VIEW_OVERVIEW ? tile_at(point) : VIEW_COUNT;
     if (tile_target != VIEW_COUNT) {
         open_view(tile_target, LV_DIR_RIGHT);
+        return;
+    }
+    if (ui.view == VIEW_OVERVIEW && secret_tap()) {
+        start_snake();
         return;
     }
     if (ui.view == VIEW_MRS || ui.view == VIEW_PIPES || ui.view == VIEW_WEATHER) {
@@ -3451,6 +3644,10 @@ static void on_gesture(void)
 {
     /* LVGL still reports a click on release after a quick swipe: a swipe must never count as a tap. */
     lv_indev_wait_release(lv_indev_active());
+    if (ui.view == VIEW_SNAKE) {
+        snake_swipe(lv_indev_get_gesture_dir(lv_indev_active()));
+        return;
+    }
     if (dismiss_battery() || dismiss_limit()) {
         return; /* a card over the screen goes first, as with a tap: nothing changes underneath */
     }
@@ -3493,7 +3690,8 @@ static void on_touch(lv_event_t *event)
         ui.press_start = now_ms();
         ui.long_press_done = false;
     }
-    if (code == LV_EVENT_PRESSING && !ui.long_press_done && now_ms() - ui.press_start >= LONG_PRESS_MS) {
+    bool holding = code == LV_EVENT_PRESSING && !ui.long_press_done && ui.view != VIEW_SNAKE;
+    if (holding && now_ms() - ui.press_start >= LONG_PRESS_MS) {
         ui.long_press_done = true;
         if (ui.cb.start_pairing != NULL) {
             ui.cb.start_pairing();
@@ -3518,6 +3716,7 @@ void ui_init(const ui_callbacks_t *callbacks)
     ui.act = -1;
     ui.brightness = -1;
     ui.swipe_view = VIEW_COUNT;
+    ui.snake_high = -1;
     lv_obj_t *screen = lv_screen_active();
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
@@ -3592,6 +3791,10 @@ void ui_apply_frame(const frame_t *frame)
     bool screen_changed = frame->screen != ui.frame.screen;
     sync_clock(frame);
     bool new_alert = frame->ack[0] != '\0' && strcmp(frame->ack, ui.rest_ack) != 0;
+    bool fresh_ack = frame->ack[0] != '\0' && strcmp(frame->ack, ui.frame.ack) != 0;
+    if (ui.playing && fresh_ack) {
+        stop_snake(); /* a new alert or card goes before the game */
+    }
     if (ui.resting && (new_alert || frame->idle == IDLE_NIGHT)) {
         ui.resting = false; /* a new alert or limit card, or the night, ends the rest screen */
     }
