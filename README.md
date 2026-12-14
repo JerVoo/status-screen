@@ -308,7 +308,7 @@ on the left. Running `install.sh` again turns the tray at login back on; remove
 |---|---|
 | **Status** | Bridge, Bluetooth link, board battery, GitLab, weather, agenda, Oh Dear, current screen; demo screens; Claude hooks |
 | **Nu** | Alerts (with a button to open them), the usage card, sessions with their agents, MRs and today's pipelines |
-| **Bordje** | Search, choose and pair the board; brightness; firmware version and updates over Bluetooth |
+| **Bordje** | Search, choose and pair the board; brightness; listen to the warning sounds; firmware version and updates over Bluetooth |
 | **GitLab** | URL, token, extra projects, polling interval, connection test; the Oh Dear token |
 | **Werktijden** | Work days, hours and time zone |
 | **Klanten & weer** | Workspace folder and client names, the secret iCal address, weather place and lunch window |
@@ -342,6 +342,8 @@ make -C tools/sim
   `/reload`, `/gitlab/poll`, `/firmware {"path": "…"}`, `/firmware/abort`. See [bridge/README.md](bridge/README.md).
 - **Faces**: `design/faces/*.svg` and `design/accessories/*.svg`, rendered by `tools/gen_faces.py` into blocky pixel
   art with a soft glow.
+- **Sounds**: `tools/gen_sounds.py` synthesises the warning sounds (battery low, Claude limit, site down) into
+  `design/sounds/*.wav`; the companion's **Bordje** tab plays them.
 - **Fonts**: `tools/gen_fonts.sh` converts Orbitron, Share Tech Mono and Weather Icons with `lv_font_conv`.
 - **Simulator**: `tools/sim` builds the real `ui.c`, `frame.c` and `face.c` with LVGL for the host and renders frames
   from `bridge/bliep/demo.py` to images.
@@ -354,8 +356,8 @@ make -C tools/sim
 | [`companion/`](companion/README.md) | GTK app: settings, pairing, status, demos, firmware updates |
 | [`claude-hooks/`](claude-hooks/README.md) | Hook and statusline scripts plus their installer |
 | [`firmware/`](firmware/README.md) | Board firmware (ESP-IDF 5.5, LVGL 9, NimBLE), OTA partitions with rollback |
-| [`tools/`](tools/README.md) | Generators for faces and fonts, and the host simulator |
-| `design/` | Original screen and face designs |
+| [`tools/`](tools/README.md) | Generators for faces, fonts and sounds, and the host simulator |
+| `design/` | Original screen and face designs, and the generated warning sounds |
 | `docs/screens/` | Rendered screens used in this README |
 
 ## Fonts and licences

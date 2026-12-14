@@ -38,6 +38,10 @@ UPDATE_RUNNING = {"starting", "sending", "checking", "restarting"}
 UPDATE_IDLE = {"state": "idle", "pct": 0, "error": "", "version": "", "seconds": 0}
 SERVICE = "bliep-bridge.service"
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
+SOUNDS_DIR = Path(__file__).resolve().parents[1] / "design" / "sounds"
+SOUNDS = [("battery_low", "Batterij bijna leeg", "Zakt weg en valt stil"),
+          ("claude_limit", "Claude-limiet bijna bereikt", "Versnellend getik, dan een vragend belletje"),
+          ("site_down", "Website offline", "Twee alarmtonen, dan een haperend signaal dat wegvalt")]
 
 
 def bridge_url(cfg: dict, path: str) -> str:
@@ -61,6 +65,7 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=app, title="Bliep", default_width=860, default_height=720, width_request=360,
                          height_request=400)
         self.cfg = config.load()
+        self.sound_player: Gtk.MediaFile | None = None
         self.toasts = Adw.ToastOverlay()
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         tabs = [("now", "Nu", "view-list-symbolic", self._now_page()),
@@ -373,8 +378,39 @@ class Window(Adw.ApplicationWindow):
         self.row_brightness.set_value(self.cfg["device"]["brightness"])
         display.add(self.row_brightness)
         page.add(display)
+        page.add(self._sounds_group())
         page.add(self._firmware_group())
         return page
+
+    # --- sounds --------------------------------------------------------------------
+    def _sounds_group(self) -> Adw.PreferencesGroup:
+        group = Adw.PreferencesGroup(title="Geluiden", description="Zo klinken de belangrijke waarschuwingen. Op de "
+                                     "kleine luidspreker van het bordje klinken ze iets dunner.")
+        for name, title, subtitle in SOUNDS:
+            row = Adw.ActionRow(title=title, subtitle=subtitle)
+            play = Gtk.Button(icon_name="media-playback-start-symbolic", valign=Gtk.Align.CENTER,
+                              tooltip_text="Afspelen", css_classes=["flat"])
+            play.connect("clicked", self.on_play_sound, name)
+            row.add_suffix(play)
+            row.set_activatable_widget(play)
+            group.add(row)
+        return group
+
+    def on_play_sound(self, _button: Gtk.Button, name: str) -> None:
+        path = SOUNDS_DIR / f"{name}.wav"
+        if not path.exists():
+            self.toast(f"Geluid ontbreekt: {path.name}")
+            return
+        if self.sound_player is not None:
+            self.sound_player.set_playing(False)
+        self.sound_player = Gtk.MediaFile.new_for_filename(str(path))  # kept, or it stops when collected
+        self.sound_player.connect("notify::error", self.on_sound_error)
+        self.sound_player.play()
+
+    def on_sound_error(self, player: Gtk.MediaFile, _param: GObject.ParamSpec) -> None:
+        error = player.get_error()
+        if error is not None:
+            self.toast(f"Afspelen mislukt: {error.message.splitlines()[0]}")  # GStreamer adds a debug trace
 
     # --- firmware update ---------------------------------------------------------
     def _firmware_group(self) -> Adw.PreferencesGroup:
