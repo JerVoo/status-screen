@@ -42,6 +42,7 @@ LV_FONT_DECLARE(wi_52);
 #define PAD 20       /* dashboards */
 #define PAD_WIDE 24  /* alerts, rest screens, connection */
 #define BAR_H 20
+#define BAR_BAND_GAP 4 /* black strip below the bar text */
 #define TILE_RADIUS 2
 #define HUD_CUT 14     /* the cut-off top-right corner of a tile */
 #define HUD_BRACKET 22 /* length of the cyan corner bracket */
@@ -55,6 +56,7 @@ LV_FONT_DECLARE(wi_52);
 #define COLOR_DIM 0x5B4E86
 #define COLOR_MUTED 0x6A5D96
 #define COLOR_OFF 0x2E2450
+#define COLOR_BLACK 0x000000
 #define COLOR_IDLE 0x00F0FF
 #define COLOR_REST_FACE 0x6FD6E2
 #define COLOR_SLEEP 0x7B5CFF
@@ -322,6 +324,7 @@ static struct {
     lv_obj_t *views[VIEW_COUNT];
 
     /* status bar */
+    lv_obj_t *bar_band; /* black strip behind the bar, so it reads on any screen colour */
     lv_obj_t *bar;
     lv_obj_t *bar_left;
     lv_obj_t *bar_live; /* "● LIVE" on the overview */
@@ -1061,6 +1064,8 @@ static void battery_run(lv_timer_t *timer);
 
 static void build_bar(void)
 {
+    ui.bar_band = filled(ui.stage, COLOR_BLACK, 0);
+    lv_obj_set_width(ui.bar_band, SCREEN_SIZE);
     ui.bar = box(ui.stage);
     lv_obj_set_height(ui.bar, BAR_H);
     lv_obj_t *left = row(ui.bar, 8);
@@ -1125,6 +1130,12 @@ static void bolt_room(lv_event_t *event)
     lv_event_set_ext_draw_size(event, BOLT_EDGE + 4);
 }
 
+/* All cells lit, but not full yet: the last one is still filling. */
+static bool last_cell_filling(void)
+{
+    return (ui.bat.percent + 19) / 20 >= BAT_CELLS && ui.bat.percent < 100;
+}
+
 static void render_battery_cells(void)
 {
     const board_battery_t *bat = &ui.bat;
@@ -1134,6 +1145,9 @@ static void render_battery_cells(void)
     int lit = (pct + 19) / 20;
     uint32_t cell = pct < BATTERY_LOW ? COLOR_RED : bat->charging ? COLOR_SKY : ui.bat_fill;
     int shown = bat->charging ? lit + ui.bat_step : lit;
+    if (bat->charging && last_cell_filling()) {
+        shown = lit - ui.bat_step; /* the last cell blinks */
+    }
     for (int i = 0; i < BAT_CELLS; i++) {
         set_hidden(ui.bat_cells[i], !show);
         set_bg(ui.bat_cells[i], i < shown ? cell : COLOR_OFF);
@@ -1143,12 +1157,16 @@ static void render_battery_cells(void)
     set_text(ui.bat_pct, pct_text);
 }
 
-/* While charging the cells run up from the level to full, again and again; full stays full. */
+/* While charging the cells run up from the level to full, again and again; once all cells are lit the last one
+ * blinks until the battery is full; 100 % stays still. */
 static void battery_run(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
     int lit = (ui.bat.percent + 19) / 20;
     int room = BAT_CELLS - (lit > BAT_CELLS ? BAT_CELLS : lit);
+    if (last_cell_filling()) {
+        room = 1; /* on and off */
+    }
     int step = ui.bat.charging && room > 0 ? (ui.bat_step + 1) % (room + 1) : 0;
     if (step == ui.bat_step) {
         return;
@@ -1160,6 +1178,7 @@ static void battery_run(lv_timer_t *timer)
 
 static void style_bar(int pad, uint32_t color, uint32_t fill, const char *text)
 {
+    lv_obj_set_height(ui.bar_band, pad + BAR_H + BAR_BAND_GAP);
     lv_obj_set_pos(ui.bar, pad, pad);
     lv_obj_set_width(ui.bar, SCREEN_SIZE - 2 * pad);
     set_upper(ui.bar_left, text);
@@ -2014,7 +2033,7 @@ static void render_alert(void)
     char head[24];
     format_clock(clock, sizeof(clock));
     snprintf(head, sizeof(head), "// ALERT %s", clock);
-    style_bar(PAD_WIDE, ink, ink, head);
+    style_bar(PAD_WIDE, bg, bg, head); /* the bar is black, so it takes the alert's bright colour */
     set_bg(ui.views[VIEW_ALERT], bg);
     face_set(ui.al_face, face_id_from_name(ui.frame.alert.mood), ui.frame.alert.face);
     wear(ui.al_face);
@@ -3364,8 +3383,11 @@ static void switch_view(view_t next)
     bool glitchy = ui.view < VIEW_COUNT && !calm_view(next) && next != VIEW_SNAKE; /* a jumping board misleads */
     BUILDERS[next]();
     slide_in(ui.views[next]);
+    lv_obj_move_foreground(ui.bar_band);
     lv_obj_move_foreground(ui.bar);
-    set_hidden(ui.bar, next == VIEW_NIGHT || next == VIEW_UPDATE);
+    bool no_bar = next == VIEW_NIGHT || next == VIEW_UPDATE;
+    set_hidden(ui.bar_band, no_bar);
+    set_hidden(ui.bar, no_bar);
     if (next == VIEW_REST || next == VIEW_BORED) {
         ui.next_act_at = now_ms() + ACT_START_MS;
     }

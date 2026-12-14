@@ -22,7 +22,7 @@
 #include "ui.h"
 
 #define LOOP_MS 200 /* frames and update work wake the loop at once; this is for sensors and the link */
-#define BATTERY_EVERY_MS 30000
+#define BATTERY_EVERY_MS 2000 /* quick enough to notice the charger being unplugged */
 #define BATTERY_REPORT_EVERY_MS 300000
 #define ORIENTATION_EVERY_MS 200
 #define CPU_MAX_MHZ 160
@@ -191,7 +191,7 @@ static void read_battery(board_battery_t *battery, bool *changed)
     board_read_battery(&fresh);
     *changed = battery_changed(&fresh, battery);
     *battery = fresh;
-    if (board_lock(-1)) {
+    if (*changed && board_lock(-1)) {
         ui_set_battery(battery);
         board_unlock();
     }
