@@ -462,6 +462,7 @@ static struct {
     lv_obj_t *battery_text;
     int battery_dismissed; /* threshold at which the low-battery card was tapped away, 0 = none */
     bool battery_demo_dismissed;
+    int battery_sounded; /* threshold whose sound played (BATTERY_LOW, then BATTERY_CRITICAL), 0 = none */
     lv_obj_t *limit;
     lv_obj_t *limit_card;
     lv_obj_t *limit_fill;
@@ -2946,10 +2947,11 @@ static lv_obj_t *overlay_card(lv_obj_t **scrim, uint32_t border)
 
 static void send_ack(const char *id);
 
-/* Sounds stay off when the companion switched them off, at night and during a firmware update. */
+/* Sounds stay off until the first frame (which says whether they are on and whether it is night), when the companion
+ * switched them off, at night and during a firmware update. */
 static void play_sound(ui_sound_t sound)
 {
-    bool switched_on = !ui.frame.valid || ui.frame.sound; /* before the first frame: on */
+    bool switched_on = ui.frame.valid && ui.frame.sound;
     bool night = ui.frame.idle == IDLE_NIGHT || ui.view == VIEW_NIGHT;
     if (ui.cb.play_sound != NULL && switched_on && !night && !ui.updating) {
         ui.cb.play_sound(sound);
@@ -3050,11 +3052,32 @@ static bool battery_wanted(void)
     return ui.battery_dismissed == 0 || (ui.battery_dismissed == BATTERY_LOW && bat->percent < BATTERY_CRITICAL);
 }
 
+/* Once below 20 % and once more below 10 %: a level hovering around a threshold or the charger coming and going
+ * stays quiet. The demo sounds each time it appears. */
+static void battery_sound(bool appears, bool real)
+{
+    if (!ui.frame.valid) {
+        return; /* no sound before the first frame: keep it for then */
+    }
+    if (!real) {
+        if (appears) {
+            play_sound(UI_SOUND_BATTERY_LOW);
+        }
+        return;
+    }
+    int threshold = ui.bat.percent < BATTERY_CRITICAL ? BATTERY_CRITICAL : BATTERY_LOW;
+    if (ui.battery_sounded == 0 || threshold < ui.battery_sounded) {
+        ui.battery_sounded = threshold;
+        play_sound(UI_SOUND_BATTERY_LOW);
+    }
+}
+
 static void render_battery_overlay(void)
 {
     const board_battery_t *bat = &ui.bat;
     if (bat->charging || bat->usb || bat->percent >= BATTERY_RESET) {
         ui.battery_dismissed = 0;
+        ui.battery_sounded = 0;
     }
     if (ui.frame.demo != DEMO_BATTERY) {
         ui.battery_demo_dismissed = false;
@@ -3065,10 +3088,8 @@ static void render_battery_overlay(void)
     if (!show) {
         return;
     }
-    if (appears) {
-        play_sound(UI_SOUND_BATTERY_LOW);
-    }
     bool real = bat->present && bat->percent >= 0 && bat->percent < BATTERY_LOW;
+    battery_sound(appears, real && !bat->charging && !bat->usb); /* the demo on a charging board is not real */
     int pct = real ? bat->percent : 18; /* demo on a full battery: show a typical low value */
     char text[48];
     snprintf(text, sizeof(text), "Nog %d%% · sluit de USB-kabel aan", pct);
@@ -3646,8 +3667,7 @@ static void maybe_sound(const frame_t *frame)
     static const struct {
         const char *name;
         ui_sound_t sound;
-    } SOUNDS[] = {{"site_down", UI_SOUND_SITE_DOWN}, {"battery_low", UI_SOUND_BATTERY_LOW},
-                  {"claude_limit", UI_SOUND_CLAUDE_LIMIT}};
+    } SOUNDS[] = {{"site_down", UI_SOUND_SITE_DOWN}}; /* the battery and limit cards sound by themselves */
     bool fresh = frame->ack[0] != '\0' && strcmp(frame->ack, ui.alert_sounded) != 0;
     if (!fresh || frame->screen != SCREEN_ALERT || frame->alert.sound[0] == '\0') {
         return;
@@ -3656,6 +3676,7 @@ static void maybe_sound(const frame_t *frame)
     for (size_t i = 0; i < sizeof(SOUNDS) / sizeof(SOUNDS[0]); i++) {
         if (strcmp(frame->alert.sound, SOUNDS[i].name) == 0) {
             play_sound(SOUNDS[i].sound);
+            break;
         }
     }
 }

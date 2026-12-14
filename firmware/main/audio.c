@@ -24,6 +24,7 @@
 #define DMA_BUFFERS 3
 #define PA_SETTLE_MS 20    /* the amplifier needs a moment after power-up, or the start is cut off */
 #define TAIL_SAMPLES 1024  /* silence after a sound, so the amplifier goes off on silence: no pop */
+#define QUEUE_LENGTH 4      /* warnings that arrive together play one after the other */
 #define TASK_STACK 3072
 #define TASK_PRIORITY 3    /* below the BLE host */
 #define VOLUME_NAMESPACE "audio"
@@ -60,13 +61,14 @@ typedef struct {
     i2s_chan_handle_t tx;
     const audio_codec_data_if_t *data;
     const audio_codec_ctrl_if_t *ctrl;
-    const audio_codec_gpio_if_t *gpio;
     const audio_codec_if_t *codec;
     esp_codec_dev_handle_t dev;
 } codec_t;
 
 static QueueHandle_t s_queue;
 static int s_volume = VOLUME_DEFAULT;
+static volatile int s_playing = -1; /* the sound being written, -1 = none */
+static volatile bool s_cut;         /* a newer volume blip waits: stop the current one */
 static int16_t s_frames[CHUNK_SAMPLES * 2];
 
 static uint32_t read_le32(const uint8_t *p)
@@ -103,9 +105,6 @@ static void codec_close(codec_t *c)
     if (c->ctrl != NULL) {
         audio_codec_delete_ctrl_if(c->ctrl);
     }
-    if (c->gpio != NULL) {
-        audio_codec_delete_gpio_if(c->gpio);
-    }
     if (c->data != NULL) {
         audio_codec_delete_data_if(c->data);
     }
@@ -138,16 +137,14 @@ static bool codec_open(codec_t *c)
     c->data = audio_codec_new_i2s_data(&i2s_cfg);
     audio_codec_i2c_cfg_t i2c_cfg = {.port = 0, .addr = ES8311_CODEC_DEFAULT_ADDR, .bus_handle = board_i2c_bus()};
     c->ctrl = audio_codec_new_i2c_ctrl(&i2c_cfg);
-    c->gpio = audio_codec_new_gpio();
-    if (c->data == NULL || c->ctrl == NULL || c->gpio == NULL) {
+    if (c->data == NULL || c->ctrl == NULL) {
         codec_close(c);
         return false;
     }
     es8311_codec_cfg_t es8311 = {
         .ctrl_if = c->ctrl,
-        .gpio_if = c->gpio,
         .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC,
-        .pa_pin = -1, /* the amplifier is switched through the PMIC: board_set_speaker */
+        .pa_pin = -1, /* the amplifier is switched through the PMIC (board_set_speaker), so no GPIO interface */
         .use_mclk = true,
         .hw_gain = {.pa_voltage = 5.0, .codec_dac_voltage = 3.3},
     };
@@ -159,17 +156,18 @@ static bool codec_open(codec_t *c)
         codec_close(c);
         return false;
     }
-    esp_codec_dev_set_out_vol(c->dev, VOLUME_CURVE[s_volume]);
     return true;
 }
 
-/* Writes one sound; stops early when a newer one is waiting in the queue. */
+/* Writes one sound; a volume blip stops early when a newer blip waits. The volume may have changed since the last. */
 static void write_sound(codec_t *c, ui_sound_t sound)
 {
     size_t count = 0;
     const int16_t *samples = wav_samples(&WAVS[sound], &count);
     esp_codec_dev_set_out_vol(c->dev, VOLUME_CURVE[s_volume]);
-    for (size_t done = 0; done < count && uxQueueMessagesWaiting(s_queue) == 0; done += CHUNK_SAMPLES) {
+    s_cut = false;
+    s_playing = sound;
+    for (size_t done = 0; done < count && !s_cut; done += CHUNK_SAMPLES) {
         size_t n = count - done < CHUNK_SAMPLES ? count - done : CHUNK_SAMPLES;
         for (size_t i = 0; i < n; i++) {
             s_frames[2 * i] = samples[done + i];
@@ -177,6 +175,7 @@ static void write_sound(codec_t *c, ui_sound_t sound)
         }
         esp_codec_dev_write(c->dev, s_frames, (int)(n * 2 * sizeof(int16_t)));
     }
+    s_playing = -1;
 }
 
 static void write_silence(codec_t *c)
@@ -220,7 +219,7 @@ void audio_init(void)
         nvs_close(nvs);
     }
     board_set_speaker(false); /* off until something plays: no hiss, less power */
-    s_queue = xQueueCreate(1, sizeof(ui_sound_t));
+    s_queue = xQueueCreate(QUEUE_LENGTH, sizeof(ui_sound_t));
     xTaskCreate(audio_task, "audio", TASK_STACK, NULL, TASK_PRIORITY, NULL);
 }
 
@@ -229,7 +228,14 @@ void audio_play(ui_sound_t sound)
     if (s_queue == NULL || sound < 0 || sound >= UI_SOUND_COUNT || s_volume == 0) {
         return;
     }
-    xQueueOverwrite(s_queue, &sound);
+    if (sound == UI_SOUND_VOLUME) {
+        int playing = s_playing;
+        if (playing >= 0 && playing != UI_SOUND_VOLUME) {
+            return; /* never over a warning */
+        }
+        s_cut = playing == UI_SOUND_VOLUME;
+    }
+    xQueueSend(s_queue, &sound, 0); /* a full queue drops the sound rather than block the caller */
 }
 
 int audio_volume(void)

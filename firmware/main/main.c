@@ -48,7 +48,7 @@ static char s_pending[FRAME_MAX + 1];
 static volatile bool s_has_pending;
 static TaskHandle_t s_main;
 
-/* Volume buttons: KEY (GPIO18) louder, BOOT (GPIO9, a strapping pin only at reset) softer. Both are low when pressed. */
+/* Volume buttons: KEY (GPIO18) louder, BOOT (GPIO9, a strapping pin only at reset) softer. Low when pressed. */
 typedef struct {
     gpio_num_t pin;
     int step;
