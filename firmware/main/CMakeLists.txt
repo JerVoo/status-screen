@@ -6,4 +6,5 @@ idf_component_register(
              esp_driver_gpio espressif__esp_codec_dev
     EMBED_FILES "../../design/sounds/battery_low.wav" "../../design/sounds/claude_limit.wav"
                 "../../design/sounds/site_down.wav" "../../design/sounds/volume.wav"
+                "../../design/sounds/connected.wav" "../../design/sounds/disconnected.wav"
 )

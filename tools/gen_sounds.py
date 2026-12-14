@@ -209,7 +209,26 @@ def volume() -> list[float]:
     return finish(buf, 0.8)
 
 
-SOUNDS = {"battery_low": battery_low, "claude_limit": claude_limit, "site_down": site_down, "volume": volume}
+def connected() -> list[float]:
+    """Bluetooth link made: three quick notes climbing a major chord, the last one ringing on with a bright shimmer."""
+    buf = silence(0.75)
+    for at, note, gain in ((0.0, 76, 0.7), (0.07, 80, 0.8), (0.14, 83, 1.0)):
+        mix(buf, at, bell(hz(note), 0.5 if note == 83 else 0.2, decay=0.18 if note == 83 else 0.07, index=1.5), gain)
+    mix(buf, 0.14, bell(hz(95), 0.35, decay=0.1, ratio=1.0, index=0.5), 0.25)  # shimmer an octave up
+    return finish(echo(buf, 0.08, 0.2), 0.8)
+
+
+def disconnected() -> list[float]:
+    """Bluetooth link lost: two notes stepping down, the second one sagging away like a signal fading out."""
+    buf = silence(0.8)
+    mix(buf, 0.0, bell(hz(79), 0.22, decay=0.08, index=1.2), 0.9)
+    mix(buf, 0.12, bell(hz(72), 0.3, decay=0.12, index=1.2), 0.8)
+    mix(buf, 0.16, glide(hz(72), hz(66), 0.45, fade=0.8), 0.35)
+    return finish(echo(buf, 0.08, 0.2), 0.75)
+
+
+SOUNDS = {"battery_low": battery_low, "claude_limit": claude_limit, "site_down": site_down, "volume": volume,
+          "connected": connected, "disconnected": disconnected}
 
 
 def write(path: Path, samples: list[float]) -> None:

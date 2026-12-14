@@ -13,6 +13,8 @@ typedef enum {
     UI_SOUND_CLAUDE_LIMIT,
     UI_SOUND_SITE_DOWN,
     UI_SOUND_VOLUME, /* feedback for the volume buttons */
+    UI_SOUND_CONNECTED,
+    UI_SOUND_DISCONNECTED,
     UI_SOUND_COUNT,
 } ui_sound_t;
 

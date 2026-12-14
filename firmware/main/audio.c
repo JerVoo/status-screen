@@ -44,6 +44,10 @@ extern const uint8_t site_down_start[] asm("_binary_site_down_wav_start");
 extern const uint8_t site_down_end[] asm("_binary_site_down_wav_end");
 extern const uint8_t volume_start[] asm("_binary_volume_wav_start");
 extern const uint8_t volume_end[] asm("_binary_volume_wav_end");
+extern const uint8_t connected_start[] asm("_binary_connected_wav_start");
+extern const uint8_t connected_end[] asm("_binary_connected_wav_end");
+extern const uint8_t disconnected_start[] asm("_binary_disconnected_wav_start");
+extern const uint8_t disconnected_end[] asm("_binary_disconnected_wav_end");
 
 typedef struct {
     const uint8_t *start;
@@ -55,6 +59,8 @@ static const wav_t WAVS[UI_SOUND_COUNT] = {
     [UI_SOUND_CLAUDE_LIMIT] = {claude_limit_start, claude_limit_end},
     [UI_SOUND_SITE_DOWN] = {site_down_start, site_down_end},
     [UI_SOUND_VOLUME] = {volume_start, volume_end},
+    [UI_SOUND_CONNECTED] = {connected_start, connected_end},
+    [UI_SOUND_DISCONNECTED] = {disconnected_start, disconnected_end},
 };
 
 typedef struct {

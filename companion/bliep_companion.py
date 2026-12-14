@@ -41,7 +41,9 @@ GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 SOUNDS_DIR = Path(__file__).resolve().parents[1] / "design" / "sounds"
 SOUNDS = [("battery_low", "Batterij bijna leeg", "Zakt weg en valt stil"),
           ("claude_limit", "Claude-limiet bijna bereikt", "Versnellend getik, dan een vragend belletje"),
-          ("site_down", "Website offline", "Twee alarmtonen, dan een haperend signaal dat wegvalt")]
+          ("site_down", "Website offline", "Twee alarmtonen, dan een haperend signaal dat wegvalt"),
+          ("connected", "Bluetooth verbonden", "Drie tonen omhoog"),
+          ("disconnected", "Bluetooth verbroken", "Twee tonen omlaag die wegzakken")]
 
 
 def bridge_url(cfg: dict, path: str) -> str:

@@ -4119,6 +4119,10 @@ void ui_set_link(const ui_link_t *link)
 {
     if (ui.link.connected && !link->connected) {
         ui.link_lost_at = now_ms();
+        play_sound(UI_SOUND_DISCONNECTED);
+    }
+    if (!ui.link.connected && link->connected) {
+        play_sound(UI_SOUND_CONNECTED); /* silent after a restart: no frame yet */
     }
     bool found = !ui.link.connected && link->connected && ui.view == VIEW_CONNECT;
     if (found) {
