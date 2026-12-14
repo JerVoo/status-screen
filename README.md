@@ -42,7 +42,7 @@ alerts when something needs you, and nothing at all when nothing happens.
 | **Your desk** (GNOME screen lock, `/dev/video*`) | The rest screen as soon as your screen locks or blanks; Bliep's camera screen while your webcam is on (alerts and cards still come through) |
 | **Bliep's level** (all of the above) | XP for deploys, approved MRs, passed pipelines, breaks and finished Claude turns; every level unlocks an accessory or an expression |
 | **Open-Meteo** | Weather now, the next six hours, rain for the next two hours in 15-minute steps, and a warning when it rains during lunch |
-| **The board itself** | Battery level, Bluetooth link state, firmware update progress |
+| **The board itself** | Battery level (cells running up with a lightning bolt while charging), Bluetooth link state, firmware update progress |
 
 Alerts are ordered by urgency: a site that is down or a meeting that starts gets the screen first, then a failed
 pipeline or deploy, requested changes and client comments, then Claude waiting for you, then good news. GitLab alerts

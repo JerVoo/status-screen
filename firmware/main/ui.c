@@ -328,7 +328,10 @@ static struct {
     lv_obj_t *bar_dot;
     lv_obj_t *bar_blocks; /* three blocks on alerts */
     lv_obj_t *bat_cells[5];
+    lv_obj_t *bat_box; /* the cells, with a lightning bolt drawn through them while charging */
     lv_obj_t *bat_pct;
+    uint32_t bat_fill; /* colour of the lit cells on this screen */
+    int bat_step;      /* while charging: cells lit on top of the level, running up */
 
     /* overview */
     lv_obj_t *ov_date;
@@ -1045,6 +1048,16 @@ static const char *weather_glyph(const char *name)
 /* --- status bar --------------------------------------------------------------------- */
 
 #define BAT_CELLS 5
+#define BAT_CELL_W 5
+#define BAT_CELL_H 11
+#define BAT_CELL_GAP 3
+#define BAT_RUN_MS 450 /* while charging one more cell lights up every so often */
+#define BOLT_EDGE 4    /* px of dark edge around the bolt, so it reads over lit and dark cells */
+#define BOLT_WIDTH 2
+
+static void bolt_draw(lv_event_t *event);
+static void bolt_room(lv_event_t *event);
+static void battery_run(lv_timer_t *timer);
 
 static void build_bar(void)
 {
@@ -1067,15 +1080,84 @@ static void build_bar(void)
 
     lv_obj_t *right = row(ui.bar, 3);
     lv_obj_align(right, LV_ALIGN_RIGHT_MID, 0, 0);
+    ui.bat_box = row(right, BAT_CELL_GAP);
+    lv_obj_add_event_cb(ui.bat_box, bolt_draw, LV_EVENT_DRAW_POST, NULL);
+    lv_obj_add_event_cb(ui.bat_box, bolt_room, LV_EVENT_REFR_EXT_DRAW_SIZE, NULL);
     for (int i = 0; i < BAT_CELLS; i++) {
-        ui.bat_cells[i] = filled(right, COLOR_MAGENTA, 0);
-        lv_obj_set_size(ui.bat_cells[i], 5, 11);
+        ui.bat_cells[i] = filled(ui.bat_box, COLOR_MAGENTA, 0);
+        lv_obj_set_size(ui.bat_cells[i], BAT_CELL_W, BAT_CELL_H);
     }
     ui.bat_pct = label(right, &mono_13, COLOR_LABEL);
     lv_obj_set_style_margin_left(ui.bat_pct, 5, 0);
+    lv_timer_create(battery_run, BAT_RUN_MS, NULL);
 }
 
 /* Status bar: text on the left (the overview shows "● LIVE" after it, alerts three blocks), battery cells right. */
+/* Charging: a yellow lightning bolt with a dark edge, drawn through the cells. */
+static void bolt_draw(lv_event_t *event)
+{
+    if (!ui.bat.charging) {
+        return;
+    }
+    lv_area_t a;
+    lv_obj_get_coords(lv_event_get_target_obj(event), &a);
+    int cx = (a.x1 + a.x2) / 2;
+    int cy = (a.y1 + a.y2) / 2;
+    const lv_point_precise_t bolt[] = {{cx + 4, cy - 8}, {cx - 3, cy + 1}, {cx + 3, cy - 1}, {cx - 4, cy + 8}};
+    lv_draw_line_dsc_t line;
+    lv_draw_line_dsc_init(&line);
+    line.round_start = true;
+    line.round_end = true;
+    for (int pass = 0; pass < 2; pass++) { /* the edge first, the bolt on top */
+        line.color = lv_color_hex(pass == 0 ? 0x000000 : COLOR_YELLOW);
+        line.width = pass == 0 ? BOLT_WIDTH + BOLT_EDGE : BOLT_WIDTH;
+        for (int i = 0; i < 3; i++) {
+            line.p1 = bolt[i];
+            line.p2 = bolt[i + 1];
+            lv_draw_line(lv_event_get_layer(event), &line);
+        }
+    }
+}
+
+/* The bolt reaches above and below the cells. */
+static void bolt_room(lv_event_t *event)
+{
+    lv_event_set_ext_draw_size(event, BOLT_EDGE + 4);
+}
+
+static void render_battery_cells(void)
+{
+    const board_battery_t *bat = &ui.bat;
+    bool show = bat->present && bat->percent >= 0;
+    set_hidden(ui.bat_pct, !show);
+    int pct = bat->percent > 100 ? 100 : bat->percent;
+    int lit = (pct + 19) / 20;
+    uint32_t cell = pct < BATTERY_LOW ? COLOR_RED : bat->charging ? COLOR_SKY : ui.bat_fill;
+    int shown = bat->charging ? lit + ui.bat_step : lit;
+    for (int i = 0; i < BAT_CELLS; i++) {
+        set_hidden(ui.bat_cells[i], !show);
+        set_bg(ui.bat_cells[i], i < shown ? cell : COLOR_OFF);
+    }
+    char pct_text[16];
+    snprintf(pct_text, sizeof(pct_text), "%d%%", pct);
+    set_text(ui.bat_pct, pct_text);
+}
+
+/* While charging the cells run up from the level to full, again and again; full stays full. */
+static void battery_run(lv_timer_t *timer)
+{
+    LV_UNUSED(timer);
+    int lit = (ui.bat.percent + 19) / 20;
+    int room = BAT_CELLS - (lit > BAT_CELLS ? BAT_CELLS : lit);
+    int step = ui.bat.charging && room > 0 ? (ui.bat_step + 1) % (room + 1) : 0;
+    if (step == ui.bat_step) {
+        return;
+    }
+    ui.bat_step = step;
+    render_battery_cells();
+    lv_obj_invalidate(ui.bat_box); /* the bolt comes and goes with charging */
+}
+
 static void style_bar(int pad, uint32_t color, uint32_t fill, const char *text)
 {
     lv_obj_set_pos(ui.bar, pad, pad);
@@ -1087,19 +1169,8 @@ static void style_bar(int pad, uint32_t color, uint32_t fill, const char *text)
     set_hidden(ui.bar_blocks, ui.view != VIEW_ALERT);
     set_bg(ui.bar_dot, ui.link.connected ? COLOR_MAGENTA : COLOR_DIM);
 
-    const board_battery_t *bat = &ui.bat;
-    bool show = bat->present && bat->percent >= 0;
-    set_hidden(ui.bat_pct, !show);
-    int pct = bat->percent > 100 ? 100 : bat->percent;
-    int lit = (pct + 19) / 20;
-    uint32_t cell = pct < BATTERY_LOW ? COLOR_RED : bat->charging ? COLOR_SKY : fill;
-    for (int i = 0; i < BAT_CELLS; i++) {
-        set_hidden(ui.bat_cells[i], !show);
-        set_bg(ui.bat_cells[i], i < lit ? cell : COLOR_OFF);
-    }
-    char pct_text[16];
-    snprintf(pct_text, sizeof(pct_text), "%d%%", pct);
-    set_text(ui.bat_pct, pct_text);
+    ui.bat_fill = fill;
+    render_battery_cells();
 }
 
 /* --- overview ------------------------------------------------------------------------ */
@@ -3915,4 +3986,5 @@ void ui_set_battery(const board_battery_t *battery)
 {
     ui.bat = *battery;
     render();
+    lv_obj_invalidate(ui.bat_box); /* the bolt comes and goes with charging */
 }
