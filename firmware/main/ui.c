@@ -94,6 +94,9 @@ LV_FONT_DECLARE(wi_52);
 #define SHIFT_IDLE_S 5
 #define STEP_MS 900
 #define TOAST_MS 6000
+#define VOLUME_SHOW_MS 1500 /* the volume bar after a button press */
+#define VOLUME_CELL_W 22
+#define VOLUME_CELL_H 14
 #define NIGHT_BRIGHTNESS 3
 #define REST_BRIGHTNESS_PCT 50
 #define CAMERA_AGENDA_H 64 /* the next appointment at the bottom of the camera screen */
@@ -477,6 +480,12 @@ static struct {
     lv_timer_t *failed_timer;
     lv_timer_t *tick_timer;
     char limit_dismissed[96]; /* ack id of the limit card that was tapped away */
+    char limit_sounded[96];   /* ack id of the limit card that already played its sound */
+    char alert_sounded[96];   /* ack id of the alert that already played its sound */
+    lv_obj_t *volume;
+    lv_obj_t *volume_title;
+    lv_obj_t *volume_cells[UI_VOLUME_STEPS];
+    lv_timer_t *volume_timer;
 
     face_t *faces[2]; /* faces of the visible view, freed when it is replaced */
     int face_count;
@@ -2937,6 +2946,16 @@ static lv_obj_t *overlay_card(lv_obj_t **scrim, uint32_t border)
 
 static void send_ack(const char *id);
 
+/* Sounds stay off when the companion switched them off, at night and during a firmware update. */
+static void play_sound(ui_sound_t sound)
+{
+    bool switched_on = !ui.frame.valid || ui.frame.sound; /* before the first frame: on */
+    bool night = ui.frame.idle == IDLE_NIGHT || ui.view == VIEW_NIGHT;
+    if (ui.cb.play_sound != NULL && switched_on && !night && !ui.updating) {
+        ui.cb.play_sound(sound);
+    }
+}
+
 static void build_limit_overlay(void)
 {
     ui.limit_card = overlay_card(&ui.limit, COLOR_ORANGE);
@@ -2966,6 +2985,10 @@ static void render_limit_overlay(void)
     set_hidden(ui.limit, !show);
     if (!show) {
         return;
+    }
+    if (strcmp(ui.frame.ack, ui.limit_sounded) != 0) { /* once per card: not again after night or a lost link */
+        strlcpy(ui.limit_sounded, ui.frame.ack, sizeof(ui.limit_sounded));
+        play_sound(UI_SOUND_CLAUDE_LIMIT);
     }
     uint32_t color = ui.frame.limit.pct >= LIMIT_URGENT ? COLOR_RED : COLOR_ORANGE;
     int pct = ui.frame.limit.pct > 100 ? 100 : ui.frame.limit.pct;
@@ -3037,9 +3060,13 @@ static void render_battery_overlay(void)
         ui.battery_demo_dismissed = false;
     }
     bool show = battery_wanted();
+    bool appears = show && lv_obj_is_hidden(ui.battery);
     set_hidden(ui.battery, !show);
     if (!show) {
         return;
+    }
+    if (appears) {
+        play_sound(UI_SOUND_BATTERY_LOW);
     }
     bool real = bat->present && bat->percent >= 0 && bat->percent < BATTERY_LOW;
     int pct = real ? bat->percent : 18; /* demo on a full battery: show a typical low value */
@@ -3063,6 +3090,60 @@ static bool dismiss_battery(void)
     }
     set_hidden(ui.battery, true);
     return true;
+}
+
+/* --- volume ------------------------------------------------------------------------------ */
+
+/* A small bar at the bottom after a volume button: "VOLUME" and a cell per level. */
+static void build_volume_overlay(void)
+{
+    ui.volume = tile(lv_layer_top(), 0, 0, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_border_color(ui.volume, lv_color_hex(COLOR_SKY), 0);
+    lv_obj_set_style_pad_hor(ui.volume, 18, 0);
+    lv_obj_set_style_pad_ver(ui.volume, 12, 0);
+    lv_obj_set_flex_flow(ui.volume, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(ui.volume, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(ui.volume, 6, 0);
+    ui.volume_title = label(ui.volume, &mono_16, COLOR_WHITE);
+    lv_obj_set_style_margin_right(ui.volume_title, 8, 0);
+    for (int i = 0; i < UI_VOLUME_STEPS; i++) {
+        ui.volume_cells[i] = filled(ui.volume, COLOR_OFF, 0);
+        lv_obj_set_size(ui.volume_cells[i], VOLUME_CELL_W, VOLUME_CELL_H);
+    }
+    lv_obj_align(ui.volume, LV_ALIGN_BOTTOM_MID, 0, -40);
+    lv_obj_set_hidden(ui.volume, true);
+}
+
+static void hide_volume(lv_timer_t *timer)
+{
+    LV_UNUSED(timer);
+    ui.volume_timer = NULL;
+    set_hidden(ui.volume, true);
+}
+
+void ui_volume_changed(int level)
+{
+    const char *title = "VOLUME";
+    if (ui.frame.valid && !ui.frame.sound) {
+        title = "UIT IN DE APP";
+    } else if (ui.frame.idle == IDLE_NIGHT || ui.view == VIEW_NIGHT) {
+        title = "NACHT: STIL";
+    } else if (level == 0) {
+        title = "STIL";
+    }
+    set_text(ui.volume_title, title);
+    for (int i = 0; i < UI_VOLUME_STEPS; i++) {
+        set_bg(ui.volume_cells[i], i < level ? COLOR_SKY : COLOR_OFF);
+    }
+    set_hidden(ui.volume, false);
+    lv_obj_move_foreground(ui.volume);
+    if (ui.volume_timer != NULL) {
+        lv_timer_reset(ui.volume_timer);
+    } else {
+        ui.volume_timer = lv_timer_create(hide_volume, VOLUME_SHOW_MS, NULL);
+        lv_timer_set_repeat_count(ui.volume_timer, 1);
+    }
+    play_sound(UI_SOUND_VOLUME);
 }
 
 /* --- idle acts ------------------------------------------------------------------------- */
@@ -3559,6 +3640,26 @@ static void maybe_pulse(const frame_t *frame)
     }
 }
 
+/* An alert that comes with a sound plays it once, when it first shows. */
+static void maybe_sound(const frame_t *frame)
+{
+    static const struct {
+        const char *name;
+        ui_sound_t sound;
+    } SOUNDS[] = {{"site_down", UI_SOUND_SITE_DOWN}, {"battery_low", UI_SOUND_BATTERY_LOW},
+                  {"claude_limit", UI_SOUND_CLAUDE_LIMIT}};
+    bool fresh = frame->ack[0] != '\0' && strcmp(frame->ack, ui.alert_sounded) != 0;
+    if (!fresh || frame->screen != SCREEN_ALERT || frame->alert.sound[0] == '\0') {
+        return;
+    }
+    strlcpy(ui.alert_sounded, frame->ack, sizeof(ui.alert_sounded));
+    for (size_t i = 0; i < sizeof(SOUNDS) / sizeof(SOUNDS[0]); i++) {
+        if (strcmp(frame->alert.sound, SOUNDS[i].name) == 0) {
+            play_sound(SOUNDS[i].sound);
+        }
+    }
+}
+
 /* --- touch ------------------------------------------------------------------------- */
 
 static void send(const char *json)
@@ -3910,6 +4011,7 @@ void ui_init(const ui_callbacks_t *callbacks)
     build_toast();
     build_limit_overlay();
     build_battery_overlay(); /* above the limit card */
+    build_volume_overlay();
     build_static();          /* above everything */
     ui.next_shift_at = now_ms() + SHIFT_EVERY_S * 1000;
     render();
@@ -3985,6 +4087,7 @@ void ui_apply_frame(const frame_t *frame)
     }
     render();
     maybe_pulse(frame);
+    maybe_sound(frame);
     face_t *face = active_face();
     if (woke && face != NULL) {
         face_blink(face);

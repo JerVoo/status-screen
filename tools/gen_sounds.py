@@ -201,7 +201,15 @@ def site_down() -> list[float]:
     return finish(echo(buf, 0.09, 0.22), 0.9)
 
 
-SOUNDS = {"battery_low": battery_low, "claude_limit": claude_limit, "site_down": site_down}
+def volume() -> list[float]:
+    """Feedback for the volume buttons: a short, bright two-note blip, played at the new volume."""
+    buf = silence(0.25)
+    mix(buf, 0.0, bell(hz(81), 0.12, decay=0.05, ratio=1.0, index=0.8), 0.8)
+    mix(buf, 0.06, bell(hz(88), 0.18, decay=0.07, ratio=1.0, index=0.8), 1.0)
+    return finish(buf, 0.8)
+
+
+SOUNDS = {"battery_low": battery_low, "claude_limit": claude_limit, "site_down": site_down, "volume": volume}
 
 
 def write(path: Path, samples: list[float]) -> None:

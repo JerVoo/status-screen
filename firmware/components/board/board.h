@@ -25,6 +25,10 @@ void board_read_battery(board_battery_t *out);
 void board_set_rotation(int quarter_turns);
 /* Acceleration in milli-g. Returns false when the IMU is not available. */
 bool board_read_accel(float *x, float *y, float *z);
+/* The I2C master bus (i2c_master_bus_handle_t) shared by the PMIC, touch, IMU and the audio codec. */
+void *board_i2c_bus(void);
+/* The speaker amplifier: its enable line hangs on the PMIC's ALDO2 output. */
+void board_set_speaker(bool on);
 
 #ifdef __cplusplus
 }

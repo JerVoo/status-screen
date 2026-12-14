@@ -15,8 +15,8 @@ Tabs (in the sidebar):
 - **Status**: bridge, Bluetooth link, board battery, GitLab, weather, current screen; demo screens; Claude hooks state.
 - **Nu**: alerts (with a button to open them in GitLab), the Claude limit card (closing it here closes it on the
   board), sessions with their agents, my MRs and today's pipelines.
-- **Bordje**: search for the board over Bluetooth, choose it, pair, brightness; play the warning sounds
-  (`design/sounds/`); firmware version on the board and updating it over Bluetooth (default file
+- **Bordje**: search for the board over Bluetooth, choose it, pair, brightness; sounds on the board on or off and
+  play them (`design/sounds/`); firmware version on the board and updating it over Bluetooth (default file
   `firmware/build/bliep.bin`), with progress.
 - **GitLab**: URL, personal access token (`read_api`), extra projects, poll interval, connection test; the Oh Dear
   API token.

@@ -213,6 +213,7 @@ static void parse_alert(const cJSON *ev, frame_t *out)
     COPY(out->alert.button, get(ev, "bt"));
     COPY(out->alert.question, get(ev, "q"));
     COPY(out->alert.permission, get(ev, "pm"));
+    COPY(out->alert.sound, get(ev, "snd"));
     const cJSON *accs = get(ev, "acc");
     out->alert.acc_count = clamp_count(accs, FRAME_ALERT_ACCS);
     for (int i = 0; i < out->alert.acc_count; i++) {
@@ -304,6 +305,7 @@ bool frame_parse(const char *json, frame_t *out)
     out->time = cJSON_IsNumber(t) ? (int64_t)t->valuedouble : 0;
     COPY(out->tz, get(root, "tz"));
     out->brightness = clamp(parse_int(get(root, "br"), FRAME_BRIGHTNESS), 1, 100);
+    out->sound = parse_int(get(root, "sn"), 1) != 0;
     out->idle = (idle_level_t)clamp(parse_int(get(root, "idle"), IDLE_NONE), IDLE_NONE, IDLE_CAMERA);
     out->screen = parse_screen(get(root, "s"));
     out->demo = parse_demo(get(root, "dm"));

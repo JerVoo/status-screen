@@ -183,6 +183,9 @@ the day it is unlocked and a different one every day after. XP is kept in the br
 | Anywhere but Snake | hold 3 s | opens pairing mode for 2 minutes |
 | Overview | tap the clock 5× quickly | a hidden game of Snake (see below) |
 
+The low-battery card, the usage-limit card and a site-down alert also play a sound once (not at night; switch them
+off in the companion). The buttons on the side of the board set the volume: **KEY** louder, **BOOT** softer.
+
 New alerts pulse the brightness (more pulses for more urgent ones) and come in with a short burst of static. Now and
 then static rolls over the dashboards (more often on alerts), and the whole picture shifts a few pixels every 20
 seconds: both keep the AMOLED from burning in.
@@ -308,7 +311,7 @@ on the left. Running `install.sh` again turns the tray at login back on; remove
 |---|---|
 | **Status** | Bridge, Bluetooth link, board battery, GitLab, weather, agenda, Oh Dear, current screen; demo screens; Claude hooks |
 | **Nu** | Alerts (with a button to open them), the usage card, sessions with their agents, MRs and today's pipelines |
-| **Bordje** | Search, choose and pair the board; brightness; listen to the warning sounds; firmware version and updates over Bluetooth |
+| **Bordje** | Search, choose and pair the board; brightness; sounds on or off and listen to them; firmware version and updates over Bluetooth |
 | **GitLab** | URL, token, extra projects, polling interval, connection test; the Oh Dear token |
 | **Werktijden** | Work days, hours and time zone |
 | **Klanten & weer** | Workspace folder and client names, the secret iCal address, weather place and lunch window |
@@ -343,7 +346,7 @@ make -C tools/sim
 - **Faces**: `design/faces/*.svg` and `design/accessories/*.svg`, rendered by `tools/gen_faces.py` into blocky pixel
   art with a soft glow.
 - **Sounds**: `tools/gen_sounds.py` synthesises the warning sounds (battery low, Claude limit, site down) into
-  `design/sounds/*.wav`; the companion's **Bordje** tab plays them.
+  `design/sounds/*.wav`; the companion's **Bordje** tab plays them and the firmware embeds them.
 - **Fonts**: `tools/gen_fonts.sh` converts Orbitron, Share Tech Mono and Weather Icons with `lv_font_conv`.
 - **Simulator**: `tools/sim` builds the real `ui.c`, `frame.c` and `face.c` with LVGL for the host and renders frames
   from `bridge/bliep/demo.py` to images.

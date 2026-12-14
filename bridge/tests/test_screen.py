@@ -92,6 +92,18 @@ class PriorityTest(unittest.TestCase):
             state["acked"][part] = WORKTIME
         self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["ev"]["mood"], "party")
 
+    def test_sound_switch_and_site_down_sound(self) -> None:
+        state = state_with(WORKTIME)
+        state["ohdear"] = {"down": {"1": {"label": "acme.nl", "url": "https://acme.nl", "since": WORKTIME - 60}},
+                           "up": {}}
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        self.assertEqual((frame["sn"], frame["ev"]["snd"]), (1, "site_down"))
+        quiet = {**CFG, "device": {**CFG["device"], "sound": False}}
+        self.assertEqual(screen.build_frame(state, quiet, WORKTIME)["sn"], 0)
+        state["ohdear"] = {"down": {}, "up": {}}
+        state["gitlab"]["events"] = [gitlab_event("pipeline_failed", WORKTIME)]
+        self.assertNotIn("snd", screen.build_frame(state, CFG, WORKTIME)["ev"])
+
     def test_acked_event_is_skipped(self) -> None:
         state = state_with(WORKTIME)
         state["gitlab"]["events"] = [gitlab_event("pipeline_failed", WORKTIME)]

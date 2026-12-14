@@ -27,6 +27,7 @@ DEFAULTS: dict = {
         "address": "",
         "name": "",
         "brightness": 60,
+        "sound": True,  # warning sounds on the board; its volume buttons set how loud
     },
     "work": {
         "days": [0, 1, 2, 3, 4],

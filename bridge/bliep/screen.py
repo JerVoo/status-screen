@@ -492,6 +492,9 @@ def pick(state: dict, cfg: dict, now: float) -> Alert | None:
     return min(alerts, key=lambda a: (a.style.priority, -a.at))
 
 
+ALERT_SOUNDS = {"site_down": "site_down"}  # alerts the board plays a sound for, by kind
+
+
 def _alert_block(alert: Alert, now: float) -> dict:
     style = alert.style
     right = alert.footer[1]
@@ -524,6 +527,8 @@ def _alert_block(alert: Alert, now: float) -> dict:
         block["acc"] = [list(item) for item in style.wear]
     if style.face:
         block["fc"] = style.face
+    if alert.kind in ALERT_SOUNDS:
+        block["snd"] = ALERT_SOUNDS[alert.kind]
     return block
 
 
@@ -948,6 +953,7 @@ def build_frame(state: dict, cfg: dict, now: float) -> dict:
         "t": int(now),
         "tz": posix_tz(cfg["work"]["tz"]),
         "br": int(cfg["device"].get("brightness", 60)),
+        "sn": 1 if cfg["device"].get("sound", True) else 0,
         "hd": _head(now, tz),
         "s": "overview",
         "ack": "",

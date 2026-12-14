@@ -2,18 +2,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <driver/gpio.h>
 #include <esp_app_desc.h>
 #include <esp_log.h>
 #include <esp_pm.h>
 #include <esp_random.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
+#include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <nvs.h>
 #include <nvs_flash.h>
 
+#include "audio.h"
 #include "ble_link.h"
 #include "board.h"
 #include "frame.h"
@@ -29,6 +32,8 @@
 #define CPU_IDLE_MHZ 80
 #define ORIENTATION_STABLE_READS 4
 #define ORIENTATION_MIN_MG 550
+#define BUTTON_POLL_MS 20
+#define BUTTON_STABLE_POLLS 2 /* low for this many polls in a row: a press, not a bounce */
 
 /* Which screen rotation (quarter turns) belongs to gravity along each IMU axis. */
 #define TURNS_Y_POSITIVE 0
@@ -42,6 +47,16 @@ static SemaphoreHandle_t s_frame_lock;
 static char s_pending[FRAME_MAX + 1];
 static volatile bool s_has_pending;
 static TaskHandle_t s_main;
+
+/* Volume buttons: KEY (GPIO18) louder, BOOT (GPIO9, a strapping pin only at reset) softer. Both are low when pressed. */
+typedef struct {
+    gpio_num_t pin;
+    int step;
+    int low_polls;
+} button_t;
+
+static button_t s_buttons[] = {{GPIO_NUM_18, +1, 0}, {GPIO_NUM_9, -1, 0}};
+static int s_volume_steps; /* pressed since the main loop last looked; atomic between the timer and the loop */
 
 /* Runs in the NimBLE host task: only copy and wake the main loop, parsing happens there. */
 static void on_frame(const char *json, size_t len)
@@ -238,6 +253,53 @@ static void update_orientation(int *current, int *candidate, int *stable)
     }
 }
 
+/* Runs in the esp_timer task: counts presses and wakes the main loop, which changes the volume. */
+static void poll_buttons(void *arg)
+{
+    (void)arg;
+    bool pressed = false;
+    for (size_t i = 0; i < sizeof(s_buttons) / sizeof(s_buttons[0]); i++) {
+        button_t *button = &s_buttons[i];
+        if (gpio_get_level(button->pin) != 0) {
+            button->low_polls = 0;
+            continue;
+        }
+        if (++button->low_polls == BUTTON_STABLE_POLLS) { /* held longer: still one step */
+            __atomic_fetch_add(&s_volume_steps, button->step, __ATOMIC_RELAXED);
+            pressed = true;
+        }
+    }
+    if (pressed) {
+        xTaskNotifyGive(s_main);
+    }
+}
+
+static void init_buttons(void)
+{
+    gpio_config_t io = {.mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE};
+    for (size_t i = 0; i < sizeof(s_buttons) / sizeof(s_buttons[0]); i++) {
+        io.pin_bit_mask |= 1ULL << s_buttons[i].pin;
+    }
+    ESP_ERROR_CHECK(gpio_config(&io));
+    const esp_timer_create_args_t timer = {.callback = poll_buttons, .name = "buttons"};
+    esp_timer_handle_t handle;
+    ESP_ERROR_CHECK(esp_timer_create(&timer, &handle));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(handle, BUTTON_POLL_MS * 1000));
+}
+
+static void handle_buttons(void)
+{
+    int steps = __atomic_exchange_n(&s_volume_steps, 0, __ATOMIC_RELAXED);
+    if (steps == 0) {
+        return;
+    }
+    int level = audio_step_volume(steps);
+    if (board_lock(-1)) {
+        ui_volume_changed(level);
+        board_unlock();
+    }
+}
+
 /* Full speed while a task runs, a lower clock while all wait: the drivers hold the clock up when they need it. */
 static void init_power(void)
 {
@@ -256,11 +318,14 @@ void app_main(void)
     init_nvs();
     s_frame_lock = xSemaphoreCreateMutex();
     board_init();
+    audio_init();
+    init_buttons();
 
     ui_callbacks_t callbacks = {.send = send,
                                 .start_pairing = ble_link_start_pairing,
                                 .load_snake_high = load_snake_high,
-                                .save_snake_high = save_snake_high};
+                                .save_snake_high = save_snake_high,
+                                .play_sound = audio_play};
     ui_link_t link = {0};
     board_battery_t battery = {0};
     if (board_lock(-1)) {
@@ -299,6 +364,7 @@ void app_main(void)
         if (ota_active()) {
             continue;
         }
+        handle_buttons();
         TickType_t now = xTaskGetTickCount();
         if (now - last_orientation >= pdMS_TO_TICKS(ORIENTATION_EVERY_MS)) {
             update_orientation(&rotation, &rotation_candidate, &rotation_stable);

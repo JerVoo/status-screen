@@ -73,6 +73,16 @@ extern "C" void board_set_rotation(int quarter_turns)
     lvgl_port_set_rotation(ROTATIONS[quarter_turns & 3]);
 }
 
+extern "C" void *board_i2c_bus(void)
+{
+    return i2c_bus->Get_I2cBusHandle();
+}
+
+extern "C" void board_set_speaker(bool on)
+{
+    Axp2101_SetAldo2(on);
+}
+
 extern "C" bool board_read_accel(float *x, float *y, float *z)
 {
     if (!imu_ready) {

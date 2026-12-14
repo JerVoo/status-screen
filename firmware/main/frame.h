@@ -127,6 +127,7 @@ typedef struct {
     int64_t time;
     char tz[48];
     int brightness; /* 1..100 */
+    bool sound;     /* the companion's switch: sounds on the board on or off */
     idle_level_t idle;
     screen_kind_t screen;
     demo_t demo;
@@ -182,6 +183,7 @@ typedef struct {
         char button[20]; /* e.g. "Open Meet"; empty = no button */
         char question[200]; /* what Claude asks (UTF-8, at most 160 characters); empty = none */
         char permission[48]; /* id to answer with a swipe: right allows, left denies; empty = no permission prompt */
+        char sound[16];      /* sound with this alert ("site_down"); empty = a silent alert */
         frame_acc_t accs[FRAME_ALERT_ACCS]; /* what Bliep wears on this alert instead of today's accessory */
         int acc_count;
     } alert;

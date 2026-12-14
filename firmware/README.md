@@ -61,12 +61,17 @@ image's own (`git describe` at build time).
 - Rest screen: a HUD frame with the clock, date, weather and terminal lines; updates show Bliep big with a segmented
   progress bar and the percentage under it.
 - Battery icon in the header of every screen (hidden without a battery).
+- Sounds (`audio.c`, ES8311 codec over I2S, speaker amplifier on the PMIC's ALDO2): the low-battery card, the limit
+  card and a site-down alert each play their sound once, when they first show (`design/sounds/*.wav`, embedded).
+  Silent at night, during an update and when the companion switched sounds off (`sn` in the frame). The codec and the
+  I2S channel only exist while a sound plays. Volume buttons: KEY (GPIO18) louder, BOOT (GPIO9) softer, 5 steps and
+  silent; the level is kept in NVS and a small bar shows it.
 
 ## Layout
 
 - `components/board/`: board support (based on Waveshare's examples), own LVGL port with software rotation.
 - `main/`: `ble_link.c` (NimBLE), `frame.c` (JSON → struct), `ui.c` (screens, idle acts), `face.c` (Bliep),
-  `ota.c` (updates over Bluetooth).
+  `ota.c` (updates over Bluetooth), `audio.c` (sounds and volume).
 - `main/assets/`: generated fonts and faces — regenerate with `tools/gen_fonts.sh` and `tools/gen_faces.py`.
 
 Memory: the C6 has ~180 KB of usable RAM shared with NimBLE. The LVGL pool is 64 KB (`CONFIG_LV_MEM_SIZE`);

@@ -106,6 +106,14 @@ void Axp2101_ReadBattery(bool *present, bool *charging, bool *usb, int *percent,
     *millivolt = *present ? axp2101.getBattVoltage() : 0;
 }
 
+void Axp2101_SetAldo2(bool on) {
+    if (on) {
+        axp2101.enableALDO2();
+    } else {
+        axp2101.disableALDO2();
+    }
+}
+
 void Axp2101_SetAldo3(uint8_t vol) {
     if(vol) {
         axp2101.enableALDO3();

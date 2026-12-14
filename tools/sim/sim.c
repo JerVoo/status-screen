@@ -6,7 +6,7 @@
  * link:  c = connected, n = searching, l = connection lost, p = pairing
  * input: a frame as JSON (bridge/bliep/demo.py), update:<state>:<pct> for the update screen
  *        (state 0 running, 1 done, 2 failed), taps:<x>:<y>:<count> to tap the touch screen, or
- *        battery:<pct>:<charging 0/1> for the battery
+ *        battery:<pct>:<charging 0/1> for the battery, or volume:<level> for a volume button press
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,6 +98,10 @@ static void show(const char *input)
         sscanf(input, "battery:%d:%d", &pct, &charging);
         board_battery_t battery = {.present = true, .percent = pct, .charging = charging != 0, .usb = charging != 0};
         ui_set_battery(&battery);
+        return;
+    }
+    if (strncmp(input, "volume:", 7) == 0) {
+        ui_volume_changed(atoi(input + 7));
         return;
     }
     if (strncmp(input, "taps:", 5) == 0) {

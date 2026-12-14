@@ -385,7 +385,11 @@ class Window(Adw.ApplicationWindow):
     # --- sounds --------------------------------------------------------------------
     def _sounds_group(self) -> Adw.PreferencesGroup:
         group = Adw.PreferencesGroup(title="Geluiden", description="Zo klinken de belangrijke waarschuwingen. Op de "
-                                     "kleine luidspreker van het bordje klinken ze iets dunner.")
+                                     "kleine luidspreker van het bordje klinken ze iets dunner. Het volume stel je in "
+                                     "met de knoppen op het bordje: KEY harder, BOOT zachter. 's Nachts blijft het stil.")
+        self.row_sound = Adw.SwitchRow(title="Geluiden op het bordje",
+                                       active=self.cfg["device"].get("sound", True))
+        group.add(self.row_sound)
         for name, title, subtitle in SOUNDS:
             row = Adw.ActionRow(title=title, subtitle=subtitle)
             play = Gtk.Button(icon_name="media-playback-start-symbolic", valign=Gtk.Align.CENTER,
@@ -734,6 +738,7 @@ class Window(Adw.ApplicationWindow):
             poll_seconds=int(self.row_poll.get_value()),
         )
         cfg["device"]["brightness"] = int(self.row_brightness.get_value())
+        cfg["device"]["sound"] = self.row_sound.get_active()
         cfg["work"].update(start=start, end=end, tz=tz,
                            days=[i for i, row in enumerate(self.day_rows) if row.get_active()])
         config.save(cfg, {"GITLAB_TOKEN": self.row_token.get_text().strip(), "CALENDAR_ICS_URL": ics,
