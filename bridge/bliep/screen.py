@@ -64,7 +64,7 @@ ALERTS = {
     "claude_done": AlertStyle(LILAC, "happy", "CLAUDE CODE", "Klaar!", 5, 1, "full"),
     "pipeline_success": AlertStyle(LIME, "happy", "GITLAB · PIPELINE", "Pipeline\ngeslaagd", 5, 1, "full"),
     "meeting": AlertStyle(CYAN, "waiting", "AGENDA", "Begint\nzo", 0, 2),
-    "site_down": AlertStyle(RED, "failed", "OH DEAR", "Site plat", 0, 3, "center"),
+    "site_down": AlertStyle(RED, "failed", "OH DEAR", "Site plat", 0, 3, "full"),
     "site_up": AlertStyle(LIME, "happy", "OH DEAR", "Weer\nonline", 5, 1, "full"),
     "deploy_failed": AlertStyle(RED, "failed", "GITLAB · DEPLOY", "Deploy mislukt", 1, 3, "center"),
     "deploy_success": AlertStyle(LIME, "party", "GITLAB · DEPLOY", "Live op\nproductie", 4, 2, "full", "confetti"),
