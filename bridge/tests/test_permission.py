@@ -21,7 +21,7 @@ class PermissionTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.tmp.name) / "state.json")
-        self.permissions = permission.Permissions(self.store, lambda: "00:00")
+        self.permissions = permission.Permissions(self.store)
         self.result: dict | None = None
 
     def tearDown(self) -> None:
@@ -118,7 +118,7 @@ class PermissionTest(unittest.TestCase):
 
     def test_leftover_flag_is_cleared_on_start(self) -> None:
         self.store.data["sessions"]["s1"] = {"status": "waiting", "since": 1, "permission": True, "files": []}
-        permission.Permissions(self.store, lambda: "00:00")
+        permission.Permissions(self.store)
         self.assertNotIn("permission", self.store.data["sessions"]["s1"])
 
 

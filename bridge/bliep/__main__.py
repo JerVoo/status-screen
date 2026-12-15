@@ -11,7 +11,7 @@ import time
 
 from gi.repository import GLib
 
-from . import agenda, claude, config, demo, desk, gitlab, links, ohdear, ota, permission, weather, workday
+from . import agenda, claude, config, demo, desk, gitlab, links, ohdear, ota, permission, weather
 from .agents import Scanner
 from .ble import BleLink
 from . import screen
@@ -48,9 +48,7 @@ class Bridge:
         self.dirty = False
         self.last_save = 0.0
         self.board: dict = {}
-        self.idle = workday.IdleMonitor()
-        self.permissions = permission.Permissions(self.store, lambda: self.cfg["work"]["start"])
-        self.last_idle_check = 0.0
+        self.permissions = permission.Permissions(self.store)
         self.last_camera_check = 0.0
         self.screen_lock = desk.ScreenLock(lambda locked: self.set_desk("locked", locked))
         self.store.on_change(self.schedule_push)
@@ -161,9 +159,6 @@ class Bridge:
         if now - self.last_camera_check >= CAMERA_EVERY:
             self.last_camera_check = now
             self.set_desk("camera", desk.camera_in_use())
-        if now - self.last_idle_check >= workday.CHECK_EVERY:
-            self.last_idle_check = now
-            self.idle.ask(lambda idle: workday.check(self.store, idle, time.time()))
         self.push()
         if self.dirty and time.time() - self.last_save >= SAVE_EVERY:
             self.store.save()
@@ -216,7 +211,6 @@ class Bridge:
             "weather": {k: v for k, v in snapshot["weather"].items() if k not in ("rain", "hours")} | {"frame": frame.get("wx")},
             "agenda": {k: snapshot.get("calendar", {}).get(k) for k in ("ok", "error", "configured", "events")},
             "ohdear": {k: snapshot.get("ohdear", {}).get(k) for k in ("ok", "error", "configured", "sites", "down")},
-            "day": snapshot.get("day", {}) | {"worked": round(workday.work_streak(snapshot, time.time()))},
             "frame": {k: frame.get(k) for k in ("ack", "ov", "ss", "us", "ev", "to", "mr", "pl", "wx", "wd", "lm")},
         }
 
@@ -254,7 +248,7 @@ class Bridge:
             "/demo": lambda _p: {"screens": demo.SCREENS},
         }
         post = {
-            "/claude/event": lambda p: claude.handle_event(self.store, p, work_start=self.cfg["work"]["start"]),
+            "/claude/event": lambda p: claude.handle_event(self.store, p),
             "/claude/usage": lambda p: claude.handle_usage(self.store, p),
             "/claude/permission": self.permissions.request,
             "/ack": self.ack,

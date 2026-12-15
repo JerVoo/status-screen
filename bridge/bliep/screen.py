@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import PurePosixPath
 from zoneinfo import ZoneInfo
 
-from . import clients, workday
+from . import clients
 from .config import posix_tz
 from .text import shorten
 
@@ -35,7 +35,7 @@ CYAN = "7FE3F0"
 SAND = "F7C873"  # Señor Code's alert: a warm desert yellow
 MOOD_COLOR = {  # the overview's status card
     "idle": LIME, "blink": LIME, "whistle": LIME, "working": LIME, "happy": LIME, "party": LIME,
-    "waiting": YELLOW, "worried": ORANGE, "sweat": ORANGE, "failed": RED, "yawn": LILAC, "sleep": LILAC,
+    "waiting": YELLOW, "worried": ORANGE, "sweat": ORANGE, "failed": RED, "sleep": LILAC,
 }
 MODEL_COLOR = {"Opus": "C4B5FD", "Sonnet": LIME, "Haiku": CYAN}
 
@@ -68,10 +68,7 @@ ALERTS = {
     "site_up": AlertStyle(LIME, "happy", "OH DEAR", "Weer\nonline", 5, 1, "full"),
     "deploy_failed": AlertStyle(RED, "failed", "GITLAB · DEPLOY", "Deploy mislukt", 1, 3, "center"),
     "deploy_success": AlertStyle(LIME, "party", "GITLAB · DEPLOY", "Live op\nproductie", 4, 2, "full", "confetti"),
-    "break": AlertStyle(CYAN, "yawn", "PAUZE", "Tijd voor\npauze", 5, 1, "full"),
-    "day_done": AlertStyle(YELLOW, "party", "WERKDAG", "Klaar voor\nvandaag", 6, 1, "full", "confetti"),
 }
-AFTER_HOURS_KINDS = {"break", "day_done"}  # also shown outside work hours, over the night screen
 AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success", "deploy_success"}
 MR_BADGE = {"denied": ("AFGEKEURD", ORANGE), "approved": ("GOEDGEKEURD", LIME), "open": ("OPEN", LABEL)}
 PIPE_BADGE = {"success": ("GESLAAGD", LIME), "failed": ("GEFAALD", RED), "canceled": ("GESTOPT", LABEL)}
@@ -106,11 +103,6 @@ FRAME_BYTES = 4000  # the board drops frames over 4096 bytes; keep some room
 TRIM_LOG_EVERY = 600
 WEATHER_HOURS = 6
 RAIN_SLOTS = 8  # two hours of 15-minute slots
-BREAK_AFTER = 120 * 60  # work without a break this long and Bliep suggests one, again after every next stretch
-BREAK_SHOWN = 15 * 60
-TIRED_AFTER = workday.LONG_STRETCH  # Bliep yawns on the overview from here
-DAY_LENGTH = 8 * 3600  # "klaar voor vandaag" this long after the first Claude prompt of the day
-DAY_DONE_SHOWN = 60 * 60
 
 IDLE_NONE, IDLE_REST, IDLE_BORED, IDLE_NIGHT, IDLE_CAMERA = 0, 1, 2, 3, 4
 
@@ -181,12 +173,6 @@ def session_status(session: dict) -> str:
     if status != "waiting" and agents_running:
         return "working"
     return status
-
-
-def duration_text(seconds: float) -> str:
-    """2u 05m, or 45 min below an hour."""
-    minutes = int(seconds // 60)
-    return f"{minutes // 60}u {minutes % 60:02d}m" if minutes >= 60 else f"{minutes} min"
 
 
 def _counts(sessions: dict) -> dict[str, int]:
@@ -385,56 +371,6 @@ def _site_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
     return result
 
 
-# --- working day -----------------------------------------------------------------------------------------
-
-
-def _break_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
-    """After every BREAK_AFTER of work without a break, a suggestion to take one; a break ends it."""
-    worked = workday.work_streak(state, now)
-    rounds = int(worked // BREAK_AFTER)
-    if not rounds:
-        return []
-    since = state["streak"]["since"]
-    shown_at = since + rounds * BREAK_AFTER
-    event_id = f"break-{int(since)}-{rounds}"
-    if now >= shown_at + BREAK_SHOWN or event_id in state["acked"]:
-        return []
-    start = datetime.fromtimestamp(since, tz)
-    return [Alert("break", shown_at, event_id, [_card(f"{duration_text(worked)} bezig", f"sinds {start:%H:%M}")],
-                  until=shown_at + BREAK_SHOWN, shown_for=BREAK_SHOWN, question="Even de benen strekken?")]
-
-
-def _today_count(state: dict, kind: str, midnight: float) -> int:
-    return sum(1 for e in state["gitlab"].get("events", []) if e["kind"] == kind and e["at"] >= midnight)
-
-
-def _day_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
-    """DAY_LENGTH after the first Claude prompt of the day: time to call it a day, with what the day held."""
-    day = state.get("day") or {}
-    start = day.get("start", 0)
-    if not start:
-        return []
-    begun = datetime.fromtimestamp(start, tz)
-    moment = datetime.fromtimestamp(now, tz)
-    shown_at = start + DAY_LENGTH
-    event_id = f"dayend-{day.get('date', '')}"
-    if not shown_at <= now < shown_at + DAY_DONE_SHOWN or event_id in state["acked"]:
-        return []
-    midnight = begun.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    cards = [
-        _card(f"{duration_text(now - start)} gewerkt", f"sinds {begun:%H:%M}"),
-        _card(plural(len(day.get("sessions", [])), "sessie", "sessies"), _files_text(len(day.get("files", [])))),
-    ]
-    deploys = _today_count(state, "deploy_success", midnight)
-    approved = _today_count(state, "mr_approved", midnight)
-    wins = [text for count, text in ((deploys, plural(deploys, "deploy live", "deploys live")),
-                                     (approved, plural(approved, "MR goedgekeurd", "MR's goedgekeurd"))) if count]
-    if wins:
-        cards.append(_card(wins[0], wins[1] if len(wins) > 1 else ""))
-    date = f"{WEEKDAYS[moment.weekday()][:2]} {moment.day} {MONTHS[moment.month - 1][:3]}"
-    return [Alert("day_done", shown_at, event_id, cards, aside=date, until=shown_at + DAY_DONE_SHOWN, shown_for=DAY_DONE_SHOWN)]
-
-
 # --- deploys -----------------------------------------------------------------------------------------------
 
 
@@ -452,7 +388,7 @@ def _deploy_block(state: dict, cfg: dict) -> dict:
 def pick(state: dict, cfg: dict, now: float) -> Alert | None:
     tz = ZoneInfo(cfg["work"]["tz"])
     alerts = (_gitlab_alerts(state, cfg, now) + _claude_alerts(state, cfg, now) + _calendar_alerts(state, now, tz)
-              + _site_alerts(state, now, tz) + _break_alerts(state, now, tz) + _day_alerts(state, now, tz))
+              + _site_alerts(state, now, tz))
     if not alerts:
         return None
     return min(alerts, key=lambda a: (a.style.priority, -a.at))
@@ -668,7 +604,7 @@ def _pipeline_tile(gitlab: dict) -> list[str]:
     return ["–", "nog geen vandaag", DIM]
 
 
-def _bliep(state: dict, counts: dict[str, int], now: float) -> tuple[str, str, str]:
+def _bliep(state: dict, counts: dict[str, int]) -> tuple[str, str, str]:
     """Mood, title and sub line of the Bliep tile."""
     summary = state["gitlab"]["summary"]
     usage_high = any(e and e["pct"] >= USAGE_WARN for e in (state["usage"].get("five_hour"),
@@ -680,9 +616,6 @@ def _bliep(state: dict, counts: dict[str, int], now: float) -> tuple[str, str, s
         return "failed", "Pipeline is rood", plural(summary["pipelines_failed"], "pipeline gefaald", "pipelines gefaald")
     if summary.get("changes"):
         return "worried", "Wijzigingen", plural(summary["changes"], "MR afgekeurd", "MR's afgekeurd")
-    worked = workday.work_streak(state, now)
-    if worked >= TIRED_AFTER:  # also while Claude works: that is when a break is easily skipped
-        return "yawn", "Beetje moe", f"{duration_text(worked)} zonder pauze"
     if counts["working"]:
         sub = plural(counts["working"], "sessie", "sessies")
         return "working", "Druk aan het werk", sub + (f" · {agents} agents bezig" if agents else "")
@@ -691,8 +624,8 @@ def _bliep(state: dict, counts: dict[str, int], now: float) -> tuple[str, str, s
     return "idle", "Alles rustig", "geen actieve sessies"
 
 
-def _overview(state: dict, counts: dict[str, int], now: float) -> dict:
-    mood, title, sub = _bliep(state, counts, now)
+def _overview(state: dict, counts: dict[str, int]) -> dict:
+    mood, title, sub = _bliep(state, counts)
     calm = "alles rustig" if mood == "idle" else "aan het werk" if mood == "working" else "let op"
     return {
         "cl": calm,
@@ -924,7 +857,7 @@ def build_frame(state: dict, cfg: dict, now: float) -> dict:
         "s": "overview",
         "ack": "",
         "al": 0,
-        "ov": _overview(state, counts, now),
+        "ov": _overview(state, counts),
         "us": _usage_block(state, now, tz),
         "ss": _sessions_block(state, cfg),
         "mr": _mr_block(state, cfg),
@@ -943,8 +876,6 @@ def build_frame(state: dict, cfg: dict, now: float) -> dict:
         frame.update(ack=limit_id, al=2 if usage_level(limit[0]) == USAGE_URGENT else 1, lm=limit)
     busy = bool(alert or limit_id or counts["working"] or counts["waiting"])
     frame["idle"] = idle_level(state, cfg, now, busy, alerting=bool(alert or limit_id))
-    if alert and alert.kind in AFTER_HOURS_KINDS:
-        frame["idle"] = IDLE_NONE  # working late: break and end-of-day alerts are meant for exactly then
     frame["rs"] = rest_block(state, now, tz, frame.get("wx", {}))  # also for the rest screen opened by a swipe up
     toast = _toast(state, cfg, now)
     if toast:

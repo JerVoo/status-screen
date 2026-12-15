@@ -12,7 +12,6 @@ import itertools
 import logging
 import threading
 import time
-from collections.abc import Callable
 
 from . import claude
 from .store import Store
@@ -34,9 +33,8 @@ def decision(allow: bool) -> dict:
 class Permissions:
     """Open requests by id. Every request gets its own id, so an answer never reaches an older or newer one."""
 
-    def __init__(self, store: Store, work_start: Callable[[], str]) -> None:
+    def __init__(self, store: Store) -> None:
         self.store = store
-        self.work_start = work_start
         self.changed = threading.Condition()
         self.waiting: set[str] = set()
         self.answers: dict[str, bool | None] = {}  # None: ended without an answer (a newer request took over)
@@ -47,7 +45,7 @@ class Permissions:
 
     def request(self, payload: dict, wait: float = WAIT_SECONDS) -> dict:
         """Called on an HTTP thread by the hook: blocks until the board answers, or returns {} for no answer."""
-        claude.handle_event(self.store, payload, work_start=self.work_start())
+        claude.handle_event(self.store, payload)
         sid = str(payload.get("session_id") or "")
         if not sid or payload.get("agent_id") or payload.get("tool_name") in NOT_ON_BOARD:
             return {}
