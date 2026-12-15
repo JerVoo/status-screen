@@ -17,13 +17,13 @@ struct face {
     lv_obj_t *drop;
     lv_obj_t *acc[FACE_ACC_SLOTS];
     lv_obj_t *acc_glow[FACE_ACC_SLOTS];
-    const lv_image_dsc_t *const *images;
-    const lv_image_dsc_t *const *accs;
+    const face_image_t *const *images;
+    const face_image_t *const *accs;
     const lv_image_dsc_t *const *acc_glows;
     acc_id_t worn[FACE_ACC_SLOTS];
     uint32_t acc_color[FACE_ACC_SLOTS];
     const lv_image_dsc_t *const *glows;
-    const lv_image_dsc_t *drop_image;
+    const face_image_t *drop_image;
     lv_timer_t *blink_timer;
     face_id_t mood;
     face_id_t shown;
@@ -44,10 +44,19 @@ face_id_t face_id_from_name(const char *name)
     return FACE_IDLE;
 }
 
+/* Faces are stored cropped to their pixels: put one back where it sat in the full square, turning around the
+ * square's centre. */
+static void set_image(lv_obj_t *img, const face_image_t *image, int size)
+{
+    lv_image_set_src(img, &image->dsc); /* also sizes the object to the image */
+    lv_image_set_pivot(img, size / 2 - image->x, size / 2 - image->y);
+    lv_obj_set_pos(img, image->x, image->y);
+}
+
 static void show(face_t *face, face_id_t id)
 {
     face->shown = id;
-    lv_image_set_src(face->img, face->images[id]);
+    set_image(face->img, face->images[id], face->size);
     lv_obj_set_style_image_recolor(face->img, lv_color_hex(face->color), 0);
     lv_image_set_src(face->glow, face->glows[id]);
     lv_obj_set_style_image_recolor(face->glow, lv_color_hex(face->color), 0);
@@ -58,12 +67,9 @@ static void show(face_t *face, face_id_t id)
     lv_obj_set_hidden(face->drop, true);
 }
 
-static lv_obj_t *make_image(lv_obj_t *parent, int size)
+static lv_obj_t *make_image(lv_obj_t *parent)
 {
     lv_obj_t *img = lv_image_create(parent);
-    lv_obj_set_size(img, size, size);
-    lv_obj_center(img);
-    lv_image_set_pivot(img, size / 2, size / 2);
     lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, 0);
     lv_obj_set_clickable(img, false);
     return img;
@@ -72,7 +78,9 @@ static lv_obj_t *make_image(lv_obj_t *parent, int size)
 /* The glow is stored small: stretched to the face size it is a soft halo behind the pixels. */
 static lv_obj_t *make_glow(lv_obj_t *parent, int size)
 {
-    lv_obj_t *glow = make_image(parent, size);
+    lv_obj_t *glow = make_image(parent);
+    lv_obj_set_size(glow, size, size);
+    lv_obj_center(glow);
     lv_image_set_inner_align(glow, LV_IMAGE_ALIGN_STRETCH);
     lv_obj_set_style_image_opa(glow, GLOW_OPA, 0);
     return glow;
@@ -80,10 +88,10 @@ static lv_obj_t *make_glow(lv_obj_t *parent, int size)
 
 typedef struct {
     int size;
-    const lv_image_dsc_t *const *images;
+    const face_image_t *const *images;
     const lv_image_dsc_t *const *glows;
-    const lv_image_dsc_t *drop;
-    const lv_image_dsc_t *const *accs;
+    const face_image_t *drop;
+    const face_image_t *const *accs;
     const lv_image_dsc_t *const *acc_glows;
 } face_variant_t;
 
@@ -129,12 +137,12 @@ face_t *face_create(lv_obj_t *parent, int size)
         face->acc_glow[slot] = make_glow(face->box, size);
         lv_obj_set_hidden(face->acc_glow[slot], true);
     }
-    face->img = make_image(face->box, size);
-    face->drop = make_image(face->box, size);
-    lv_image_set_src(face->drop, face->drop_image);
+    face->img = make_image(face->box);
+    face->drop = make_image(face->box);
+    set_image(face->drop, face->drop_image, size);
     lv_obj_set_style_image_recolor(face->drop, lv_color_hex(DROP_COLOR), 0);
     for (int slot = 0; slot < FACE_ACC_SLOTS; slot++) {
-        face->acc[slot] = make_image(face->box, size);
+        face->acc[slot] = make_image(face->box);
         lv_obj_set_hidden(face->acc[slot], true);
         face->worn[slot] = ACC_NONE;
     }
@@ -165,7 +173,7 @@ void face_wear(face_t *face, int slot, const char *accessory, uint32_t color)
     if (id == ACC_NONE) {
         return;
     }
-    lv_image_set_src(face->acc[slot], face->accs[id]);
+    set_image(face->acc[slot], face->accs[id], face->size);
     lv_obj_set_style_image_recolor(face->acc[slot], lv_color_hex(color), 0);
     lv_image_set_src(face->acc_glow[slot], face->acc_glows[id]);
     lv_obj_set_style_image_recolor(face->acc_glow[slot], lv_color_hex(color), 0);

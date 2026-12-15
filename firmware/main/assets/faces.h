@@ -39,31 +39,38 @@ typedef enum {
     ACC_NONE = ACC_COUNT,
 } acc_id_t;
 
-extern const lv_image_dsc_t *const face_images_270[FACE_COUNT];
+/* An image cropped to its lit pixels; x/y: its top-left corner in the full size x size square. */
+typedef struct {
+    lv_image_dsc_t dsc;
+    int16_t x;
+    int16_t y;
+} face_image_t;
+
+extern const face_image_t *const face_images_270[FACE_COUNT];
 extern const lv_image_dsc_t *const face_glows_270[FACE_COUNT];
-extern const lv_image_dsc_t *const acc_images_270[ACC_COUNT];
+extern const face_image_t *const acc_images_270[ACC_COUNT];
 extern const lv_image_dsc_t *const acc_glows_270[ACC_COUNT];
-extern const lv_image_dsc_t face_drop_270;
-extern const lv_image_dsc_t *const face_images_150[FACE_COUNT];
+extern const face_image_t face_drop_270;
+extern const face_image_t *const face_images_150[FACE_COUNT];
 extern const lv_image_dsc_t *const face_glows_150[FACE_COUNT];
-extern const lv_image_dsc_t *const acc_images_150[ACC_COUNT];
+extern const face_image_t *const acc_images_150[ACC_COUNT];
 extern const lv_image_dsc_t *const acc_glows_150[ACC_COUNT];
-extern const lv_image_dsc_t face_drop_150;
-extern const lv_image_dsc_t *const face_images_116[FACE_COUNT];
+extern const face_image_t face_drop_150;
+extern const face_image_t *const face_images_116[FACE_COUNT];
 extern const lv_image_dsc_t *const face_glows_116[FACE_COUNT];
-extern const lv_image_dsc_t *const acc_images_116[ACC_COUNT];
+extern const face_image_t *const acc_images_116[ACC_COUNT];
 extern const lv_image_dsc_t *const acc_glows_116[ACC_COUNT];
-extern const lv_image_dsc_t face_drop_116;
-extern const lv_image_dsc_t *const face_images_104[FACE_COUNT];
+extern const face_image_t face_drop_116;
+extern const face_image_t *const face_images_104[FACE_COUNT];
 extern const lv_image_dsc_t *const face_glows_104[FACE_COUNT];
-extern const lv_image_dsc_t *const acc_images_104[ACC_COUNT];
+extern const face_image_t *const acc_images_104[ACC_COUNT];
 extern const lv_image_dsc_t *const acc_glows_104[ACC_COUNT];
-extern const lv_image_dsc_t face_drop_104;
-extern const lv_image_dsc_t *const face_images_60[FACE_COUNT];
+extern const face_image_t face_drop_104;
+extern const face_image_t *const face_images_60[FACE_COUNT];
 extern const lv_image_dsc_t *const face_glows_60[FACE_COUNT];
-extern const lv_image_dsc_t *const acc_images_60[ACC_COUNT];
+extern const face_image_t *const acc_images_60[ACC_COUNT];
 extern const lv_image_dsc_t *const acc_glows_60[ACC_COUNT];
-extern const lv_image_dsc_t face_drop_60;
+extern const face_image_t face_drop_60;
 
 #define FACE_NAMES {"idle", "working", "waiting", "happy", "party", "worried", "failed", "sleep", "look_left", "look_right", "blink", "yawn", "whistle", "sweat", "angry", "wink", "smirk"}
 #define ACC_NAMES {"cap", "shades", "headphones", "antenna", "scarf", "crown", "sombrero", "moustache", "webcam", "magnifier"}
