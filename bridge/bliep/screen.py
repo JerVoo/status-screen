@@ -69,15 +69,15 @@ ALERTS = {
     "deploy_failed": AlertStyle(RED, "failed", "GITLAB · DEPLOY", "Deploy mislukt", 1, 3, "center"),
     "deploy_success": AlertStyle(LIME, "party", "GITLAB · DEPLOY", "Live op\nproductie", 4, 2, "full", "confetti"),
 }
-AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success", "deploy_success"}
+# Good news only needs a glance; what asks something of me (or is broken) stays until it is dealt with.
+AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success", "deploy_success", "threads_resolved", "senor_resolved"}
 MR_BADGE = {"denied": ("AFGEKEURD", ORANGE), "approved": ("GOEDGEKEURD", LIME), "open": ("OPEN", LABEL)}
 PIPE_BADGE = {"success": ("GESLAAGD", LIME), "failed": ("GEFAALD", RED), "canceled": ("GESTOPT", LABEL)}
 LIST_MAX = 5
 SESSION_BADGE = {"waiting": ("WACHT", YELLOW), "working": ("BEZIG", VIOLET), "done": ("KLAAR", LIME)}
 SESSION_ORDER = ("waiting", "working", "done")
 
-AUTO_DISMISS = 120
-DONE_DISMISS = 30  # "Claude klaar" only needs a glance
+AUTO_DISMISS = 30
 MEETING_SOON = 30 * 60  # in the middle row of the overview from this long before
 MEETING_FULL = 5 * 60  # the whole screen from this long before the start
 MEETING_AFTER = 2 * 60  # until this long after it
@@ -271,7 +271,7 @@ def _claude_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
         if session.get("status") == "waiting":
             waiting.append((session, event_id))
         # Not done while a background agent runs: the turn still waits for it.
-        if session_status(session) == "done" and now - session.get("since", 0) < DONE_DISMISS:
+        if session_status(session) == "done" and now - session.get("since", 0) < AUTO_DISMISS:
             done.append((session, event_id))
     result = []
     if waiting:
@@ -291,7 +291,7 @@ def _claude_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
         cards = [_card(session_client(s, cfg), _joined(session_title(s), _files_text(len(s.get("files", [])))))
                  for s, _ in done[:ALERT_CARDS]]
         result.append(Alert("claude_done", done[0][0]["since"], "|".join(i for _, i in done[:ALERT_CARDS]), cards,
-                            until=done[0][0]["since"] + DONE_DISMISS, shown_for=DONE_DISMISS))
+                            until=done[0][0]["since"] + AUTO_DISMISS, shown_for=AUTO_DISMISS))
     return result
 
 

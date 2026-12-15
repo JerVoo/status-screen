@@ -57,12 +57,12 @@ class PriorityTest(unittest.TestCase):
 
     def test_approved_mr_shows_client_ticket_and_countdown(self) -> None:
         state = state_with(WORKTIME)
-        state["gitlab"]["events"] = [gitlab_event("mr_approved", WORKTIME - 30, path="globex/magento2", iid=482,
+        state["gitlab"]["events"] = [gitlab_event("mr_approved", WORKTIME - 10, path="globex/magento2", iid=482,
                                                   title="Caching", ticket=1234, approvals="2/2", mergeable=True)]
         ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
         self.assertEqual(ev["cd"], [["!482 Caching", "Globex B.V. · #1234 · klaar om te mergen", "2/2"]])
-        self.assertEqual((ev["fx"], ev["at"], ev["du"]), ("confetti", int(WORKTIME - 30), 120))
-        self.assertEqual(ev["ft"][1], "verdwijnt over 2 min")
+        self.assertEqual((ev["fx"], ev["at"], ev["du"]), ("confetti", int(WORKTIME - 10), 30))
+        self.assertEqual(ev["ft"][1], "verdwijnt zo")
 
     def test_resolved_threads_alert_and_senor_code(self) -> None:
         state = state_with(WORKTIME)
@@ -73,6 +73,16 @@ class PriorityTest(unittest.TestCase):
         state["gitlab"]["events"] = [gitlab_event("senor_resolved", WORKTIME, by="Señor Code", **fields)]
         ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
         self.assertEqual((ev["tag"], ev["ft"][0]), ("SEÑOR CODE", "Tik om te openen"))
+
+    def test_good_news_leaves_after_half_a_minute_and_a_request_stays(self) -> None:
+        state = state_with(WORKTIME)
+        for kind in ("threads_resolved", "mr_approved", "pipeline_success"):
+            state["gitlab"]["events"] = [gitlab_event(kind, WORKTIME)]
+            self.assertEqual(screen.build_frame(state, CFG, WORKTIME + 29)["ev"]["du"], screen.AUTO_DISMISS)
+            self.assertNotIn("ev", screen.build_frame(state, CFG, WORKTIME + 31))
+        for kind in ("mr_changes_requested", "client_comment", "pipeline_failed"):
+            state["gitlab"]["events"] = [gitlab_event(kind, WORKTIME)]
+            self.assertEqual(screen.build_frame(state, CFG, WORKTIME + 3600)["ev"]["du"], 0)
 
     def test_waiting_combines_sessions_and_acks_them_together(self) -> None:
         state = state_with(WORKTIME)
@@ -293,8 +303,8 @@ class ListsTest(unittest.TestCase):
         state["gitlab"]["events"] = [gitlab_event("pipeline_success", WORKTIME - 10, path="acme/zoekdienst", ref="main",
                                                   url="https://x")]
         ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
-        self.assertEqual((ev["ti"], ev["ft"][0], ev["du"]), ("Pipeline\ngeslaagd", "Tik om te openen", 120))
-        self.assertEqual(screen.build_frame(state, CFG, WORKTIME + 111)["s"], "overview")
+        self.assertEqual((ev["ti"], ev["ft"][0], ev["du"]), ("Pipeline\ngeslaagd", "Tik om te openen", 30))
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME + 21)["s"], "overview")
 
 
 class SessionsTest(unittest.TestCase):
