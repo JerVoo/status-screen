@@ -88,7 +88,6 @@ LV_FONT_DECLARE(wi_52);
 #define COLOR_MAGENTA 0xFF2A6D
 #define COLOR_EVENT 0x4D7CFF /* appointments (same as EVENT in the bridge) */
 #define COLOR_SUN 0xF9F002
-#define COLOR_TOAST_INK 0x001A20
 
 #define TICK_MS 1000
 #define LINK_GRACE_S 15
@@ -136,6 +135,7 @@ LV_FONT_DECLARE(wi_52);
 /* Overview: status card, Termi, three tiles and the clock tile; x, y, w, h also for the taps. */
 #define OV_CARD_Y (PAD + BAR_H + 10)
 #define OV_CARD_H 80
+#define OV_CARD_RADIUS 24
 #define OV_ICON 52
 #define TILE_Y 294
 #define TILE_W 140
@@ -474,6 +474,7 @@ static struct {
 
     /* overlays */
     lv_obj_t *toast;
+    lv_obj_t *toast_title;
     lv_obj_t *toast_text;
     char toast_id[32];
     uint32_t toast_until;
@@ -1162,26 +1163,48 @@ static void build_deploy_tile(lv_obj_t *root)
 }
 
 /* The status card: a lime (or yellow, orange, red) card with a check or "!" and what Termi is up to. */
-static void build_status_card(lv_obj_t *root)
+typedef struct {
+    lv_obj_t *card;
+    lv_obj_t *check; /* in the icon: a check line, or a sign */
+    lv_obj_t *mark;
+    lv_obj_t *title;
+    lv_obj_t *sub;
+} status_card_t;
+
+/* The card on top of the overview: an icon in a dark square, a title and a line, in ink on the card's colour.
+ * Toasts look the same. */
+static status_card_t status_card(lv_obj_t *parent, uint32_t color, const char *mark)
 {
-    ui.ov_card = filled(root, COLOR_LIME, 24);
-    lv_obj_set_pos(ui.ov_card, PAD, OV_CARD_Y);
-    lv_obj_set_size(ui.ov_card, SCREEN_SIZE - 2 * PAD, OV_CARD_H);
-    lv_obj_t *icon = filled(ui.ov_card, COLOR_INK, 16);
+    status_card_t c;
+    c.card = filled(parent, color, OV_CARD_RADIUS);
+    lv_obj_set_pos(c.card, PAD, OV_CARD_Y);
+    lv_obj_set_size(c.card, SCREEN_SIZE - 2 * PAD, OV_CARD_H);
+    lv_obj_t *icon = filled(c.card, COLOR_INK, 16);
     lv_obj_set_size(icon, OV_ICON, OV_ICON);
     lv_obj_align(icon, LV_ALIGN_LEFT_MID, 18, 0);
     static const lv_point_precise_t CHECK[] = {{18, 26}, {23, 32}, {34, 20}};
-    ui.ov_check = line(icon, CHECK, 3, 4, COLOR_LIME);
-    ui.ov_mark = label(icon, &outfit_26, COLOR_LIME);
-    lv_label_set_text(ui.ov_mark, "!");
-    lv_obj_center(ui.ov_mark);
+    c.check = line(icon, CHECK, 3, 4, color);
+    c.mark = label(icon, &outfit_26, color);
+    lv_label_set_text(c.mark, mark);
+    lv_obj_center(c.mark);
     int text_x = 18 + OV_ICON + 14;
-    ui.ov_title = label(ui.ov_card, &outfit_26, COLOR_INK);
-    one_line(ui.ov_title, SCREEN_SIZE - 2 * PAD - text_x - 18);
-    lv_obj_set_pos(ui.ov_title, text_x, 12);
-    ui.ov_sub = label(ui.ov_card, &nunito7_15, COLOR_INK);
-    one_line(ui.ov_sub, SCREEN_SIZE - 2 * PAD - text_x - 18);
-    lv_obj_set_pos(ui.ov_sub, text_x, 44);
+    c.title = label(c.card, &outfit_26, COLOR_INK);
+    one_line(c.title, SCREEN_SIZE - 2 * PAD - text_x - 18);
+    lv_obj_set_pos(c.title, text_x, 12);
+    c.sub = label(c.card, &nunito7_15, COLOR_INK);
+    one_line(c.sub, SCREEN_SIZE - 2 * PAD - text_x - 18);
+    lv_obj_set_pos(c.sub, text_x, 44);
+    return c;
+}
+
+static void build_status_card(lv_obj_t *root)
+{
+    status_card_t c = status_card(root, COLOR_LIME, "!");
+    ui.ov_card = c.card;
+    ui.ov_check = c.check;
+    ui.ov_mark = c.mark;
+    ui.ov_title = c.title;
+    ui.ov_sub = c.sub;
 }
 
 static void build_overview(void)
@@ -2818,14 +2841,14 @@ static void render_connect(void)
 
 static void build_toast(void)
 {
-    ui.toast = filled(lv_layer_top(), COLOR_BLUE, 0);
-    lv_obj_set_size(ui.toast, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_hor(ui.toast, 16, 0);
-    lv_obj_set_style_pad_ver(ui.toast, 9, 0);
-    lv_obj_align(ui.toast, LV_ALIGN_TOP_MID, 0, 14);
-    ui.toast_text = label(ui.toast, &mono_14, COLOR_TOAST_INK);
-    lv_obj_set_style_max_width(ui.toast_text, SCREEN_SIZE - 100, 0);
-    lv_label_set_long_mode(ui.toast_text, LV_LABEL_LONG_MODE_DOTS);
+    /* As the overview's status card, over it: a session or agent that starts, in Claude's working colour */
+    status_card_t c = status_card(lv_layer_top(), COLOR_VIOLET, "+");
+    lv_obj_set_hidden(c.check, true);
+    set_color(c.title, COLOR_WHITE);
+    set_color(c.sub, COLOR_WHITE);
+    ui.toast = c.card;
+    ui.toast_title = c.title;
+    ui.toast_text = c.sub;
     lv_obj_set_hidden(ui.toast, true);
 }
 
@@ -2840,14 +2863,15 @@ static void render_toast(void)
     bool fresh = id[0] != '\0' && strcmp(id, ui.toast_id) != 0;
     if (fresh) {
         strlcpy(ui.toast_id, id, sizeof(ui.toast_id));
-        set_upper(ui.toast_text, ui.frame.toast.text);
+        set_text(ui.toast_title, ui.frame.toast.title);
+        set_text(ui.toast_text, ui.frame.toast.text);
         set_hidden(ui.toast, false);
         ui.toast_until = now_ms() + TOAST_MS;
         lv_anim_t anim;
         lv_anim_init(&anim);
         lv_anim_set_var(&anim, ui.toast);
         lv_anim_set_exec_cb(&anim, toast_cb);
-        lv_anim_set_values(&anim, -70, 0);
+        lv_anim_set_values(&anim, -(OV_CARD_Y + OV_CARD_H), 0); /* slides in from above the screen */
         lv_anim_set_duration(&anim, 350);
         lv_anim_set_path_cb(&anim, lv_anim_path_overshoot);
         lv_anim_start(&anim);

@@ -322,8 +322,9 @@ bool frame_parse(const char *json, frame_t *out)
     parse_agenda(get(root, "ag"), out);
     parse_deploy(get(root, "dp"), out);
     const cJSON *toast = get(root, "to");
-    COPY(out->toast.text, at(toast, 0));
-    COPY(out->toast.id, at(toast, 1));
+    COPY(out->toast.title, at(toast, 0));
+    COPY(out->toast.text, at(toast, 1));
+    COPY(out->toast.id, at(toast, 2));
     out->valid = true;
     cJSON_Delete(root);
     return true;

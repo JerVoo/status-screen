@@ -317,7 +317,7 @@ class SessionsTest(unittest.TestCase):
         state["sessions"]["a"] = session("working", WORKTIME, name="Fix")
         state["toasts"] = [{"kind": "agent", "sid": "a", "name": "Explore", "at": WORKTIME - 2}]
         frame = screen.build_frame(state, CFG, WORKTIME)
-        self.assertEqual(frame["to"][0], "Agent gestart · Explore · Acme")
+        self.assertEqual(frame["to"][:2], ["Agent gestart", "Explore · Acme"])
         self.assertEqual(frame["s"], "overview")
         self.assertNotIn("to", screen.build_frame(state, CFG, WORKTIME + screen.TOAST_SECONDS))
 

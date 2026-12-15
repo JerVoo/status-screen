@@ -205,6 +205,7 @@ typedef struct {
         char weather[48];
     } rest;
     struct {
+        char title[24];
         char text[64];
         char id[32];
     } toast;

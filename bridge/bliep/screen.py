@@ -860,6 +860,7 @@ def rest_block(state: dict, now: float, tz: ZoneInfo, weather: dict) -> dict:
 
 
 def _toast(state: dict, cfg: dict, now: float) -> list[str] | None:
+    """[title, line, id]: a session or agent that just started."""
     fresh = [t for t in state.get("toasts", []) if 0 <= now - t["at"] < TOAST_SECONDS]
     if not fresh:
         return None
@@ -867,10 +868,10 @@ def _toast(state: dict, cfg: dict, now: float) -> list[str] | None:
     session = state["sessions"].get(toast.get("sid", ""), {})
     client = session_client(session, cfg) if session else ""
     if toast["kind"] == "agent":
-        text = _joined("Agent gestart", toast.get("name"), client)
+        title, line = "Agent gestart", _joined(toast.get("name"), client)
     else:
-        text = _joined("Sessie gestart", client, session_title(session) if session else "")
-    return [shorten(text, 44), f"{toast['kind']}-{int(toast['at'])}"]
+        title, line = "Sessie gestart", _joined(client, session_title(session) if session else "")
+    return [title, shorten(line, 44), f"{toast['kind']}-{int(toast['at'])}"]
 
 
 # --- frame -------------------------------------------------------------------------------------------------
