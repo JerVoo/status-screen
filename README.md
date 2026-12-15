@@ -328,7 +328,7 @@ make -C tools/sim
 | [`claude-hooks/`](claude-hooks/README.md) | Hook and statusline scripts plus their installer |
 | [`firmware/`](firmware/README.md) | Board firmware (ESP-IDF 5.5, LVGL 9, NimBLE), OTA partitions with rollback |
 | [`tools/`](tools/README.md) | Generators for faces, fonts and sounds, and the host simulator |
-| `design/` | Original screen and face designs, and the generated warning sounds |
+| `design/` | Termi (`termi/`) and the generated warning sounds |
 | `docs/screens/` | Rendered screens used in this README |
 
 ## Fonts and licences

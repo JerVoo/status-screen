@@ -22,7 +22,7 @@ from gi.repository import Rsvg  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 TERMI = ROOT / "design" / "termi"
 OUT = ROOT / "firmware" / "main" / "assets"
-SIZES = [270, 212, 150, 145, 116, 103, 67]  # as in the screen designs (design/screens)
+SIZES = [270, 212, 150, 145, 116, 103, 67]  # as in the screen designs
 # design/termi/termi_<file>.svg -> mood name on the board (snake_case, as the bridge sends it)
 MOODS = [("idle", "idle"), ("working", "working"), ("waiting", "waiting"), ("happy", "happy"), ("party", "party"),
          ("worried", "worried"), ("failed", "failed"), ("sleep", "sleep"), ("lookLeft", "look_left"),
