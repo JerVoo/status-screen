@@ -94,7 +94,7 @@ class BleLink:
 
     def start(self) -> None:
         GLib.timeout_add_seconds(3, self._tick)
-        GLib.idle_add(self._tick)
+        GLib.idle_add(lambda: self._tick() and False)  # once now; the timeout above repeats it
 
     def send(self, payload: bytes) -> bool:
         self.pending = payload
@@ -188,7 +188,8 @@ class BleLink:
         self.connecting = False
         if error:
             self.last_error = error.message
-            log.info("Verbinden mislukt: %s", error.message)
+            # BlueZ is connecting already (InProgress): the next tick sees the outcome, no need to log it
+            (log.debug if "InProgress" in error.message else log.info)("Verbinden mislukt: %s", error.message)
 
     def _after_pair(self, error: GLib.Error | None) -> None:
         if error and "AlreadyExists" in error.message and self.board_pairing:
