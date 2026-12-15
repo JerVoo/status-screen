@@ -107,6 +107,8 @@ LV_FONT_DECLARE(wi_52);
 #define SHIFT_IDLE_S 5
 #define STEP_MS 900
 #define TOAST_MS 6000
+#define ALERT_IN_MS 420      /* a new alert: the hero drops in from above, the cards rise from below */
+#define ALERT_IN_STAGGER 70
 #define VOLUME_SHOW_MS 1500 /* the volume bar after a button press */
 #define VOLUME_BAR_W 180
 #define VOLUME_BAR_H 14
@@ -479,6 +481,7 @@ static struct {
     lv_obj_t *toast_title;
     lv_obj_t *toast_text;
     char toast_id[32];
+    char al_shown[96]; /* the alert that last made its entrance: a new one animates in, one swiped back to not */
     uint32_t toast_until;
     lv_point_t press_point; /* where the finger came down: a swipe on the toast closes it */
     lv_obj_t *battery;
@@ -2036,8 +2039,50 @@ static void render_confetti(void)
     }
 }
 
+static void slide_y_cb(void *obj, int32_t value);
+
+/* Stops an entrance and puts every part of the alert back in its place */
+static void alert_settle(void)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(ui.al_content); i++) {
+        lv_obj_t *part = lv_obj_get_child(ui.al_content, (int32_t)i);
+        lv_anim_delete(part, slide_y_cb);
+        lv_obj_set_style_translate_y(part, 0, 0);
+    }
+}
+
+/* A new alert's entrance: the hero drops in from above with a bounce, then the cards rise from below one by one */
+static void alert_enter(void)
+{
+    int32_t delay = 0;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(ui.al_content); i++) {
+        lv_obj_t *part = lv_obj_get_child(ui.al_content, (int32_t)i);
+        if (lv_obj_is_hidden(part)) {
+            continue;
+        }
+        bool hero = i == 0;
+        lv_anim_t anim;
+        lv_anim_init(&anim);
+        lv_anim_set_var(&anim, part);
+        lv_anim_set_exec_cb(&anim, slide_y_cb);
+        lv_anim_set_values(&anim, hero ? -SCREEN_SIZE / 2 : SCREEN_SIZE, 0);
+        lv_anim_set_duration(&anim, ALERT_IN_MS);
+        lv_anim_set_delay(&anim, (uint32_t)delay);
+        lv_anim_set_path_cb(&anim, hero ? lv_anim_path_overshoot : lv_anim_path_ease_out);
+        lv_anim_start(&anim);
+        delay += ALERT_IN_STAGGER;
+    }
+}
+
 static void render_alert(void)
 {
+    /* The ack names the alert; an alert without one by its title */
+    const char *key = ui.frame.ack[0] != '\0' ? ui.frame.ack : ui.frame.alert.title;
+    bool fresh = strcmp(key, ui.al_shown) != 0;
+    if (fresh) {
+        strlcpy(ui.al_shown, key, sizeof(ui.al_shown));
+        alert_settle(); /* first: the confetti measures where the cards are */
+    }
     uint32_t accent = ui.frame.alert.bg;
     int layout = ui.frame.alert.layout;
     bool full = layout == FRAME_LAYOUT_FULL;
@@ -2069,6 +2114,9 @@ static void render_alert(void)
     set_text(ui.al_foot_right, ui.frame.alert.foot_right);
     set_hidden(ui.al_foot_right, layout == FRAME_LAYOUT_CENTER);
     render_confetti();
+    if (fresh) {
+        alert_enter();
+    }
 }
 
 /* --- rest, bored, night ---------------------------------------------------------------- */
