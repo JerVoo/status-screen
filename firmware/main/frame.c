@@ -213,6 +213,7 @@ static void parse_alert(const cJSON *ev, frame_t *out)
     COPY(out->alert.question, get(ev, "q"));
     COPY(out->alert.permission, get(ev, "pm"));
     COPY(out->alert.sound, get(ev, "snd"));
+    out->alert.snooze = parse_int(get(ev, "sz"), 0) != 0;
 }
 
 /* {t: project, r: ref, pct, st: stage, j: job, id} */

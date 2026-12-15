@@ -78,6 +78,7 @@ SESSION_BADGE = {"waiting": ("WACHT", YELLOW), "working": ("BEZIG", VIOLET), "do
 SESSION_ORDER = ("waiting", "working", "done")
 
 AUTO_DISMISS = 30
+SNOOZE = 15 * 60  # a swipe down on an alert that stays: back after this long
 MEETING_SOON = 30 * 60  # in the middle row of the overview from this long before
 MEETING_FULL = 5 * 60  # the whole screen from this long before the start
 MEETING_AFTER = 2 * 60  # until this long after it
@@ -389,9 +390,16 @@ def pick(state: dict, cfg: dict, now: float) -> Alert | None:
     tz = ZoneInfo(cfg["work"]["tz"])
     alerts = (_gitlab_alerts(state, cfg, now) + _claude_alerts(state, cfg, now) + _calendar_alerts(state, now, tz)
               + _site_alerts(state, now, tz))
+    snoozed = state.get("snoozed") or {}
+    alerts = [a for a in alerts if snoozed.get(a.event_id, 0) <= now]
     if not alerts:
         return None
     return min(alerts, key=lambda a: (a.style.priority, -a.at))
+
+
+def can_snooze(alert: Alert) -> bool:
+    """Only an alert that stays: good news leaves by itself, a permission or a meeting cannot wait 15 minutes."""
+    return not alert.until and not alert.permission and not alert.button
 
 
 ALERT_SOUNDS = {"site_down": "site_down"}  # alerts the board plays a sound for, by kind
@@ -405,6 +413,8 @@ def _alert_block(alert: Alert, now: float) -> dict:
         right = "verdwijnt zo" if left < 60 else f"verdwijnt over {math.ceil(left / 60)} min"
     if not right:
         right = "blijft staan"
+    if can_snooze(alert):
+        right = "swipe omlaag: later"
     cards = alert.cards
     if alert.aside and cards and len(cards[0]) == 2:
         cards = [cards[0] + [shorten(alert.aside, CARD_RIGHT)]] + cards[1:]
@@ -431,6 +441,8 @@ def _alert_block(alert: Alert, now: float) -> dict:
         block["pm"] = alert.permission
     if alert.kind in ALERT_SOUNDS:
         block["snd"] = ALERT_SOUNDS[alert.kind]
+    if can_snooze(alert):
+        block["sz"] = 1
     return block
 
 

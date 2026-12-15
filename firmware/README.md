@@ -43,7 +43,8 @@ image's own (`git describe` at build time).
   card is shown closes the card.
 - Tap on an alert: dismiss it (GitLab alerts open their page on the computer). An alert with buttons ("Open Meet",
   "Toestaan"/"Afwijzen"): only a tap on a button does something, so a missed button loses nothing. A swipe in any
-  direction closes any alert without opening; on a permission prompt a swipe right or left answers it.
+  direction closes any alert without opening; on a permission prompt a swipe right or left answers it. A swipe down
+  on an alert that stays (`sz` in the frame) puts it off: the bridge brings it back after 15 minutes.
   Tap on the limit or low-battery card: close it. Tap on a rest screen: wake Termi.
 - Text is 15 px at least and buttons are 72 px high (about 6 mm), for a finger on the small screen.
 - New alerts slide in and breathe the brightness (60 → 100 → 60 …, 1.2 s a breath, ending at 100); every other

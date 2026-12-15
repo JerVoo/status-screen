@@ -510,6 +510,7 @@ static struct {
     uint32_t pulse_start;
     uint32_t pulse_length;
     char alert_ack[96];
+    char snoozed[96]; /* ack id of the alert put off with a swipe down, until it is gone from the frames */
     snake_t snake;
     bool playing;              /* Snake: until game over, or an alert */
     lv_timer_t *snake_timer;
@@ -3414,6 +3415,21 @@ static void pulse_step(lv_timer_t *timer)
     light(base + (ATTENTION_BRIGHTNESS - base) * ease((uint32_t)up, PULSE_MS / 2) / 1000);
 }
 
+/* A snoozed alert gone from the frames: when it comes back it is new again (entrance, pulse and sound). */
+static void forget_snoozed(const frame_t *frame)
+{
+    if (ui.snoozed[0] == '\0' || strcmp(frame->ack, ui.snoozed) == 0) {
+        return;
+    }
+    char *seen[] = {ui.alert_ack, ui.al_shown, ui.alert_sounded, ui.rest_ack};
+    for (size_t i = 0; i < sizeof(seen) / sizeof(seen[0]); i++) {
+        if (strcmp(seen[i], ui.snoozed) == 0) {
+            seen[i][0] = '\0';
+        }
+    }
+    ui.snoozed[0] = '\0';
+}
+
 /* Pulses once per new alert; a repeated frame with the same ack id stays quiet. */
 static void maybe_pulse(const frame_t *frame)
 {
@@ -3781,6 +3797,11 @@ static void on_gesture(void)
     if (ui.view == VIEW_ALERT && answer_permission(dir)) {
         return;
     }
+    if (ui.view == VIEW_ALERT && dir == LV_DIR_BOTTOM && ui.frame.alert.snooze && ui.frame.ack[0] != '\0') {
+        strlcpy(ui.snoozed, ui.frame.ack, sizeof(ui.snoozed));
+        close_alert("snooze", ui.frame.ack, opposite(dir)); /* put off: it comes back later */
+        return;
+    }
     if (ui.view == VIEW_ALERT && ui.frame.ack[0] != '\0') {
         dismiss_alert(opposite(dir)); /* swipe an alert away: closed, nothing opened */
         return;
@@ -3909,6 +3930,7 @@ void ui_apply_frame(const frame_t *frame)
 {
     bool woke = ui.frame.valid && ui.frame.idle != IDLE_NONE && frame->idle == IDLE_NONE;
     bool screen_changed = frame->screen != ui.frame.screen;
+    forget_snoozed(frame);
     sync_clock(frame);
     bool new_alert = frame->ack[0] != '\0' && strcmp(frame->ack, ui.rest_ack) != 0;
     bool fresh_ack = frame->ack[0] != '\0' && strcmp(frame->ack, ui.frame.ack) != 0;

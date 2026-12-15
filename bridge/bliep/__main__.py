@@ -86,6 +86,8 @@ class Bridge:
             self.handle_ack(str(message.get("id", "")), open_page=True)
         if kind == "dismiss":  # swiped away: close without opening anything
             self.handle_ack(str(message.get("id", "")), open_page=False)
+        if kind == "snooze":  # swiped down: away for a while, then back
+            self.handle_snooze(str(message.get("id", "")))
         if kind in ("allow", "deny"):  # a button tapped, or a swipe right or left, on a permission prompt
             self.answer_permission(str(message.get("id", "")), kind == "allow")
         if kind == "ota":
@@ -115,6 +117,12 @@ class Bridge:
         if open_page and not self.store.is_acked(event_id):  # a second tap before the next frame: no second tab
             self.open_link(event_id)
         self.store.ack(event_id)
+
+    def handle_snooze(self, event_id: str) -> None:
+        if event_id.startswith("demo-"):
+            self.end_demo()
+            return
+        self.store.snooze(event_id, time.time() + screen.SNOOZE)
 
     def end_demo(self) -> None:
         self.demo_name = ""

@@ -181,6 +181,7 @@ typedef struct {
         char question[200]; /* what Claude asks (UTF-8, at most 160 characters); empty = none */
         char permission[48]; /* id to answer with a swipe: right allows, left denies; empty = no permission prompt */
         char sound[16];      /* sound with this alert ("site_down"); empty = a silent alert */
+        bool snooze;         /* a swipe down puts it off for a while (only an alert that stays) */
     } alert;
     struct {
         bool valid; /* a deploy of mine to production runs: it takes the middle row of the overview */

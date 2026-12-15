@@ -32,6 +32,7 @@ def empty_state() -> dict:
         "ohdear": {"down": {}, "up": {}},
         "toasts": [],
         "acked": {},
+        "snoozed": {},  # alert id -> until when it stays away (a swipe down on the board)
         "last_change": time.time(),
         "last_touch": 0,
     }
@@ -59,6 +60,7 @@ class Store:
         with self.lock:
             now = time.time()
             self.data["acked"] = {k: v for k, v in self.data["acked"].items() if now - v < ACK_TTL}
+            self.data["snoozed"] = {k: v for k, v in self.data["snoozed"].items() if v > now}
             payload = json.dumps(self.data, ensure_ascii=False)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
@@ -86,6 +88,13 @@ class Store:
         with self.lock:
             for part in event_id.split("|"):  # one alert can stand for several sessions
                 self.data["acked"][part] = time.time()
+        self.changed()
+
+    def snooze(self, event_id: str, until: float) -> None:
+        if not event_id:
+            return
+        with self.lock:
+            self.data["snoozed"][event_id] = until
         self.changed()
 
     def is_acked(self, event_id: str) -> bool:

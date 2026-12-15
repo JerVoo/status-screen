@@ -149,6 +149,7 @@ All images below are rendered from the real firmware code with the host simulato
 | MRs, pipelines, weather | tap | back to the overview |
 | Alert | tap | closes it; GitLab alerts open their page; with buttons only a button does something |
 | Alert | swipe | closes it without opening anything |
+| Alert that stays ("swipe omlaag: later") | swipe top → bottom | puts it off: it comes back after 15 minutes, unless it was dealt with |
 | Permission prompt ("Claude wacht" with **« Afwijzen** / **Toestaan »**) | tap a button, or swipe right / left | allows / denies what Claude wants to do; up or down closes it without an answer |
 | Usage or battery card | tap | closes it |
 | Rest, bored, night | tap or swipe | wakes Bliep |

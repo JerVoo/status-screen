@@ -52,7 +52,7 @@ class PriorityTest(unittest.TestCase):
         self.assertEqual((frame["s"], frame["al"], frame["ack"]), ("alert", 3, "pipeline_failed-1"))
         self.assertEqual((ev["ly"], ev["bg"], ev["mood"], ev["fx"]), ("center", screen.RED, "failed", ""))
         self.assertEqual(ev["cd"], [["Acme · zoekdienst", "main · unit-tests"]])
-        self.assertEqual(ev["ft"], ["Tik om te sluiten", "blijft staan"])
+        self.assertEqual(ev["ft"], ["Tik om te sluiten", "swipe omlaag: later"])
         self.assertEqual(ev["du"], 0)
 
     def test_approved_mr_shows_client_ticket_and_countdown(self) -> None:
@@ -83,6 +83,28 @@ class PriorityTest(unittest.TestCase):
         for kind in ("mr_changes_requested", "client_comment", "pipeline_failed"):
             state["gitlab"]["events"] = [gitlab_event(kind, WORKTIME)]
             self.assertEqual(screen.build_frame(state, CFG, WORKTIME + 3600)["ev"]["du"], 0)
+
+    def test_swipe_down_snoozes_an_alert_that_stays(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["events"] = [gitlab_event("pipeline_failed", WORKTIME)]
+        ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
+        self.assertEqual((ev["sz"], ev["ft"][1]), (1, "swipe omlaag: later"))
+        state["snoozed"] = {"pipeline_failed-1": WORKTIME + screen.SNOOZE}
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME + 60)["s"], "overview")
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME + screen.SNOOZE)["ack"], "pipeline_failed-1")
+
+    def test_good_news_a_permission_and_a_meeting_cannot_be_snoozed(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["events"] = [gitlab_event("mr_approved", WORKTIME)]
+        self.assertNotIn("sz", screen.build_frame(state, CFG, WORKTIME)["ev"])
+        state = state_with(WORKTIME)
+        state["sessions"]["aaaaaaaa-1"] = session("waiting", WORKTIME, permission="pm-1")
+        self.assertNotIn("sz", screen.build_frame(state, CFG, WORKTIME)["ev"])
+        state = state_with(WORKTIME)
+        start = WORKTIME + 180
+        state["calendar"]["events"] = [{"id": "e1", "title": "Stand-up", "start": start, "end": start + 900,
+                                        "meet": "https://meet.google.com/abc"}]
+        self.assertNotIn("sz", screen.build_frame(state, CFG, WORKTIME)["ev"])
 
     def test_waiting_combines_sessions_and_acks_them_together(self) -> None:
         state = state_with(WORKTIME)
