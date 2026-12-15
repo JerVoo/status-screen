@@ -1,8 +1,8 @@
 """Answers Claude Code permission prompts from the board.
 
 The PermissionRequest hook (claude-hooks/bliep-hook.sh permission) posts the request here and waits for the answer.
-Claude Code shows its own prompt in the terminal at the same time: whichever answers first wins. A swipe right on the
-board allows, a swipe left denies. When the session moves on (answered in the terminal, interrupted, closed) the
+Claude Code shows its own prompt in the terminal at the same time: whichever answers first wins. Toestaan or a swipe right
+on the board allows, Afwijzen or a swipe left denies. When the session moves on (answered in the terminal, interrupted, closed) the
 request ends without an answer, so the hook stops right away.
 """
 
@@ -63,7 +63,7 @@ class Permissions:
         return decision(allow)
 
     def answer(self, key: str, allow: bool) -> bool:
-        """A swipe on the board; False when nothing waits for this alert (any more)."""
+        """A tap or swipe on the board; False when nothing waits for this alert (any more)."""
         with self.changed:
             if key not in self.waiting or key in self.answers:
                 return False

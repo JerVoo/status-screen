@@ -84,9 +84,9 @@ class Bridge:
         log.log(logging.DEBUG if kind == "ota" else logging.INFO, "Bordje: %s", message)
         if kind == "ack":
             self.handle_ack(str(message.get("id", "")), open_page=True)
-        if kind == "dismiss":  # swiped away, or tapped next to its button: close without opening anything
+        if kind == "dismiss":  # swiped away: close without opening anything
             self.handle_ack(str(message.get("id", "")), open_page=False)
-        if kind in ("allow", "deny"):  # swiped right or left on a permission prompt
+        if kind in ("allow", "deny"):  # a button tapped, or a swipe right or left, on a permission prompt
             self.answer_permission(str(message.get("id", "")), kind == "allow")
         if kind == "ota":
             self.updater.on_message(message)

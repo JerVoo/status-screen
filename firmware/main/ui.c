@@ -14,7 +14,6 @@ LV_FONT_DECLARE(wi_21);
 LV_FONT_DECLARE(wi_34);
 /* Outfit (outfit_ 800, outfit7_ 700) for time, headings and numbers; Nunito Sans (nunito_ 800, nunito7_ 700) for the
  * rest. Outfit 22, 30, 38, 46, 108 and 130 hold digits only. */
-LV_FONT_DECLARE(outfit_13);
 LV_FONT_DECLARE(outfit_18);
 LV_FONT_DECLARE(outfit_20);
 LV_FONT_DECLARE(outfit_22);
@@ -30,13 +29,8 @@ LV_FONT_DECLARE(outfit_108);
 LV_FONT_DECLARE(outfit_130);
 LV_FONT_DECLARE(outfit7_15);
 LV_FONT_DECLARE(outfit7_24);
-LV_FONT_DECLARE(nunito_11);
-LV_FONT_DECLARE(nunito_12);
-LV_FONT_DECLARE(nunito_13);
-LV_FONT_DECLARE(nunito_14);
+LV_FONT_DECLARE(nunito_15);
 LV_FONT_DECLARE(nunito_16);
-LV_FONT_DECLARE(nunito7_13);
-LV_FONT_DECLARE(nunito7_14);
 LV_FONT_DECLARE(nunito7_15);
 LV_FONT_DECLARE(nunito7_17);
 LV_FONT_DECLARE(nunito7_20);
@@ -109,8 +103,14 @@ LV_FONT_DECLARE(wi_52);
 #define ALERT_NUMBER 34      /* numbered sessions on "Claude wacht op jou" */
 #define ALERT_CHIPS_TEXT (SCREEN_SIZE - 2 * PAD - 8 - 4 * 14) /* text room of both pills: minus gap and padding */
 #define ALERT_QUESTION_PAD 12
-#define ALERT_PILL_Y (PAD + 30) /* allow/deny and the button: from the bottom, above the footer */
-#define ALERT_PILL_H 36
+/* Buttons: big enough for a finger on the small screen (72 px is about 6 mm). */
+#define BUTTON_H 72
+#define BUTTON_RADIUS 20
+#define BUTTON_GAP 16
+#define ALERT_BUTTON_Y (PAD + 30) /* allow/deny and the button: from the bottom, above the footer */
+#define AGENDA_MEET_W 104         /* the Meet button fills the right of the agenda tile */
+#define AGENDA_MEET_INSET 6
+#define AGENDA_TEXT_W 286 /* title and line, clear of the Meet button */
 #define ALERT_FOOT_H 19
 #define REST_CLOCK_Y 77
 #define BORED_CLOCK_Y 168
@@ -134,7 +134,7 @@ LV_FONT_DECLARE(wi_52);
 #define WX_Y CLOCK_Y
 #define WX_W (SCREEN_SIZE - PAD - WX_X)
 #define WX_H CLOCK_H
-#define WX_LINE_MAX 170 /* weather or lunch line after the temperature, clear of the clock */
+#define WX_LINE_MAX 170 /* weather or lunch lines after the temperature, clear of the clock */
 #define USAGE_BOX_H 79
 #define COLOR_DOT_RING 0x33295D /* white at 8 % over a tile, around a tile's dot */
 #define COLOR_DONE_TEXT 0x7D70AD /* a finished agent */
@@ -386,14 +386,14 @@ static struct {
     alert_card_t al_cards[FRAME_CARDS];
     lv_obj_t *al_question; /* what Claude asks, under the cards */
     lv_obj_t *al_question_text;
-    int al_question_key;   /* cards and pills the question was measured for */
+    int al_question_key;   /* cards and buttons the question was measured for */
     int al_question_lines; /* lines of it that fit; 0: no room */
     int al_confetti_cards; /* cards the confetti was placed around; -1: not yet */
     lv_obj_t *al_foot_left;
     lv_obj_t *al_foot_right;
     lv_obj_t *al_button;
     lv_obj_t *al_button_text;
-    lv_obj_t *al_deny; /* swipe hints on a permission prompt */
+    lv_obj_t *al_deny; /* buttons on a permission prompt; a swipe answers too */
     lv_obj_t *al_allow;
     lv_obj_t *al_confetti[CONFETTI_COUNT];
 
@@ -574,7 +574,7 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color)
 /* Small upper-case name at the top of a tile, e.g. "KOMENDE UREN" */
 static lv_obj_t *caps(lv_obj_t *parent, const char *text)
 {
-    lv_obj_t *obj = label(parent, &nunito_12, COLOR_LABEL);
+    lv_obj_t *obj = label(parent, &nunito_15, COLOR_LABEL);
     lv_obj_set_style_text_letter_space(obj, 1, 0);
     lv_label_set_text(obj, text);
     return obj;
@@ -792,7 +792,7 @@ static void build_bar(void)
     lv_obj_set_width(ui.bar_band, SCREEN_SIZE);
     ui.bar = box(ui.stage);
     lv_obj_set_height(ui.bar, BAR_H);
-    ui.bar_left = label(ui.bar, &nunito_13, COLOR_LABEL);
+    ui.bar_left = label(ui.bar, &nunito_15, COLOR_LABEL);
     lv_obj_align(ui.bar_left, LV_ALIGN_LEFT_MID, 0, 0);
 
     lv_obj_t *right = row(ui.bar, 6);
@@ -811,7 +811,7 @@ static void build_bar(void)
     ui.bat_fill_obj = filled(ui.bat_box, COLOR_LIME, 2);
     lv_obj_set_pos(ui.bat_fill_obj, 3, 3);
     lv_obj_set_height(ui.bat_fill_obj, BAT_H - 6);
-    ui.bat_pct = label(right, &nunito_13, COLOR_LABEL);
+    ui.bat_pct = label(right, &nunito_15, COLOR_LABEL);
     lv_timer_create(battery_run, BAT_RUN_MS, NULL);
 }
 
@@ -923,17 +923,17 @@ static void build_tile(lv_obj_t *root, tile_t *t, int x, const char *name)
     t->accent = dot(head, 9);
     lv_obj_set_style_outline_width(t->accent, 3, 0);
     lv_obj_set_style_outline_color(t->accent, lv_color_hex(COLOR_DOT_RING), 0);
-    t->label = label(head, &nunito_12, COLOR_LABEL);
+    t->label = label(head, &nunito_15, COLOR_LABEL);
     lv_obj_set_style_text_letter_space(t->label, 1, 0);
     lv_label_set_text(t->label, name);
     t->value = label(t->root, &outfit_30, COLOR_WHITE);
     lv_obj_set_pos(t->value, 0, 20);
-    t->text = label(t->root, &nunito7_13, COLOR_LABEL);
+    t->text = label(t->root, &nunito7_15, COLOR_LABEL);
     one_line(t->text, TILE_W - 28);
     lv_obj_align(t->text, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 }
 
-/* Meet button: a lime pill with dark text, on the agenda tile and (in the alert's colours) on the alert */
+/* A pill: a label on a rounded colour, sized to its text (chips, states, "Tik voor nog een potje"). */
 static lv_obj_t *pill(lv_obj_t *parent, uint32_t bg, uint32_t ink, const char *text, lv_obj_t **label_out)
 {
     lv_obj_t *obj = filled(parent, bg, LV_RADIUS_CIRCLE);
@@ -948,20 +948,34 @@ static lv_obj_t *pill(lv_obj_t *parent, uint32_t bg, uint32_t ink, const char *t
     return obj;
 }
 
+/* A button: a coloured block with dark text in the middle (Meet, allow and deny). */
+static lv_obj_t *button(lv_obj_t *parent, uint32_t bg, int w, int h, const char *text, lv_obj_t **label_out)
+{
+    lv_obj_t *obj = filled(parent, bg, BUTTON_RADIUS);
+    lv_obj_set_size(obj, w, h);
+    lv_obj_t *text_label = label(obj, &outfit_20, COLOR_INK);
+    lv_label_set_text(text_label, text);
+    lv_obj_center(text_label);
+    if (label_out != NULL) {
+        *label_out = text_label;
+    }
+    return obj;
+}
+
 /* A wide tile in place of the three small ones: a small upper-case name, a title and a line. */
 static lv_obj_t *wide_tile(lv_obj_t *root, const char *name, lv_obj_t **title, lv_obj_t **line, uint32_t accent)
 {
     lv_obj_t *obj = tile(root, PAD, TILE_Y, SCREEN_SIZE - 2 * PAD, TILE_H);
     lv_obj_set_style_pad_hor(obj, 18, 0);
     lv_obj_set_style_pad_ver(obj, 12, 0);
-    lv_obj_t *head = label(obj, &nunito_12, accent);
+    lv_obj_t *head = label(obj, &nunito_15, accent);
     lv_obj_set_style_text_letter_space(head, 1, 0);
     lv_label_set_text(head, name);
     *title = label(obj, &outfit_20, COLOR_WHITE);
     one_line(*title, 300);
     lv_obj_set_pos(*title, 0, 20);
-    *line = label(obj, &nunito7_13, COLOR_LABEL);
-    one_line(*line, 300); /* clear of the Meet pill and the percentage */
+    *line = label(obj, &nunito7_15, COLOR_LABEL);
+    one_line(*line, 300); /* clear of the percentage */
     lv_obj_align(*line, LV_ALIGN_BOTTOM_LEFT, 0, 0);
     lv_obj_set_hidden(obj, true);
     return obj;
@@ -970,8 +984,12 @@ static lv_obj_t *wide_tile(lv_obj_t *root, const char *name, lv_obj_t **title, l
 static void build_agenda_tile(lv_obj_t *root)
 {
     ui.ov_agenda = wide_tile(root, "VOLGENDE AFSPRAAK", &ui.ov_ag_title, &ui.ov_ag_line, COLOR_LABEL);
-    ui.ov_ag_meet = pill(ui.ov_agenda, COLOR_LIME, COLOR_INK, "Meet", NULL);
-    lv_obj_align(ui.ov_ag_meet, LV_ALIGN_RIGHT_MID, 0, 0);
+    one_line(ui.ov_ag_title, AGENDA_TEXT_W);
+    one_line(ui.ov_ag_line, AGENDA_TEXT_W);
+    ui.ov_ag_meet = button(ui.ov_agenda, COLOR_LIME, AGENDA_MEET_W, TILE_H - 2 * AGENDA_MEET_INSET, "Meet", NULL);
+    lv_obj_set_style_radius(ui.ov_ag_meet, TILE_RADIUS - AGENDA_MEET_INSET, 0);
+    /* over the tile's padding, to its edge minus the inset */
+    lv_obj_align(ui.ov_ag_meet, LV_ALIGN_RIGHT_MID, lv_obj_get_style_pad_right(ui.ov_agenda, 0) - AGENDA_MEET_INSET, 0);
 }
 
 static void build_deploy_tile(lv_obj_t *root)
@@ -1053,8 +1071,10 @@ static void build_overview(void)
     lv_obj_align(weather, LV_ALIGN_RIGHT_MID, 0, 0);
     ui.ov_wx_icon = label(weather, &wi_21, COLOR_LIME);
     ui.ov_wx_temp = label(weather, &outfit7_24, COLOR_WHITE);
-    ui.ov_wx_line = label(weather, &nunito7_13, COLOR_LABEL);
+    ui.ov_wx_line = label(weather, &nunito7_15, COLOR_LABEL);
     at_most(ui.ov_wx_line, WX_LINE_MAX); /* a long lunch text must not run into the clock */
+    lv_obj_set_height(ui.ov_wx_line, LV_SIZE_CONTENT); /* two short lines read better than one long one */
+    lv_obj_set_style_max_height(ui.ov_wx_line, 2 * lv_font_get_line_height(&nunito7_15), 0);
 }
 
 static void render_tile(tile_t *t, const frame_tile_t *data)
@@ -1071,7 +1091,15 @@ static void render_weather(void)
     set_text(ui.ov_wx_temp, ui.frame.weather.valid ? ui.frame.weather.temp : "");
     /* Rain during lunch replaces the weather line, in yellow. */
     bool lunch = ui.frame.weather.lunch[0] != '\0';
-    set_text(ui.ov_wx_line, lunch ? ui.frame.weather.lunch : ui.frame.weather.valid ? ui.frame.weather.text : "");
+    char text[sizeof(ui.frame.weather.text)];
+    strlcpy(text, ui.frame.weather.valid ? ui.frame.weather.text : "", sizeof(text));
+    static const char JOINT[] = " · ";
+    char *joint = strstr(text, JOINT); /* "half bewolkt · 20% regen" on two lines */
+    if (joint != NULL) {
+        joint[0] = '\n';
+        memmove(joint + 1, joint + strlen(JOINT), strlen(joint + strlen(JOINT)) + 1);
+    }
+    set_text(ui.ov_wx_line, lunch ? ui.frame.weather.lunch : text);
     set_color(ui.ov_wx_line, lunch ? COLOR_YELLOW : COLOR_LABEL);
 }
 
@@ -1171,11 +1199,11 @@ static void build_agent_row(lv_obj_t *parent, agent_row_t *a)
     a->row = row(parent, 8);
     lv_obj_set_size(a->row, lv_pct(100), 20);
     a->dot = dot(a->row, 7);
-    a->name = label(a->row, &nunito7_14, COLOR_WHITE);
+    a->name = label(a->row, &nunito7_15, COLOR_WHITE);
     lv_obj_set_flex_grow(a->name, 1);
     lv_label_set_long_mode(a->name, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_height(a->name, lv_font_get_line_height(&nunito7_14));
-    a->chip = label(a->row, &nunito_12, COLOR_INK);
+    lv_obj_set_height(a->name, lv_font_get_line_height(&nunito7_15));
+    a->chip = label(a->row, &nunito_15, COLOR_INK);
     lv_obj_set_style_bg_opa(a->chip, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(a->chip, 1, 0);
     lv_obj_set_style_radius(a->chip, LV_RADIUS_CIRCLE, 0);
@@ -1188,7 +1216,7 @@ static void build_agent_row(lv_obj_t *parent, agent_row_t *a)
 /* Dark text on a coloured pill, e.g. "WACHT" or "OPEN" */
 static lv_obj_t *badge(lv_obj_t *parent)
 {
-    lv_obj_t *obj = label(parent, &nunito_11, COLOR_INK);
+    lv_obj_t *obj = label(parent, &nunito_15, COLOR_INK);
     lv_obj_set_style_text_letter_space(obj, 1, 0);
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(obj, LV_RADIUS_CIRCLE, 0);
@@ -1214,10 +1242,10 @@ static lv_obj_t *list_card(lv_obj_t *list, lv_obj_t **head)
 /* The grey text next to the big one takes the rest of the row, cut off with dots */
 static lv_obj_t *head_text(lv_obj_t *head)
 {
-    lv_obj_t *obj = label(head, &nunito7_14, COLOR_LABEL);
+    lv_obj_t *obj = label(head, &nunito7_15, COLOR_LABEL);
     lv_obj_set_flex_grow(obj, 1);
     lv_label_set_long_mode(obj, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_height(obj, lv_font_get_line_height(&nunito7_14));
+    lv_obj_set_height(obj, lv_font_get_line_height(&nunito7_15));
     return obj;
 }
 
@@ -1244,13 +1272,13 @@ static void build_sessions(void)
     ui.ss_empty = label(root, &nunito7_15, COLOR_LABEL);
     lv_label_set_text(ui.ss_empty, "Geen lopende sessies");
     lv_obj_align(ui.ss_empty, LV_ALIGN_CENTER, 0, 0);
-    ui.ss_foot_left = label(root, &nunito7_13, COLOR_LABEL);
+    ui.ss_foot_left = label(root, &nunito7_15, COLOR_LABEL);
     lv_obj_align(ui.ss_foot_left, LV_ALIGN_BOTTOM_LEFT, LIST_PAD, -LIST_PAD);
     ui.ss_foot_right = row(root, 4);
     lv_obj_align(ui.ss_foot_right, LV_ALIGN_BOTTOM_RIGHT, -LIST_PAD, -LIST_PAD);
-    lv_label_set_text(label(ui.ss_foot_right, &nunito7_13, COLOR_LABEL), "totaal");
-    ui.ss_tokens = label(ui.ss_foot_right, &outfit_13, COLOR_WHITE);
-    lv_label_set_text(label(ui.ss_foot_right, &nunito7_13, COLOR_LABEL), "tokens");
+    lv_label_set_text(label(ui.ss_foot_right, &nunito7_15, COLOR_LABEL), "totaal");
+    ui.ss_tokens = label(ui.ss_foot_right, &outfit7_15, COLOR_WHITE);
+    lv_label_set_text(label(ui.ss_foot_right, &nunito7_15, COLOR_LABEL), "tokens");
 }
 
 static void render_agent(agent_row_t *a, const frame_agent_t *data, uint32_t status)
@@ -1316,12 +1344,12 @@ static void build_list(view_t index)
         at_most(c->big, HEAD_BIG_MAX);
         c->tag = head_text(head);
         c->badge = badge(head);
-        c->line = label(c->card, &nunito7_14, COLOR_LABEL);
+        c->line = label(c->card, &nunito7_15, COLOR_LABEL);
         one_line(c->line, SCREEN_SIZE - 2 * LIST_PAD - 28);
     }
     ui.ls_empty = label(root, &nunito7_15, COLOR_LABEL);
     lv_obj_align(ui.ls_empty, LV_ALIGN_CENTER, 0, 0);
-    ui.ls_foot = label(root, &nunito7_13, COLOR_LABEL);
+    ui.ls_foot = label(root, &nunito7_15, COLOR_LABEL);
     lv_obj_align(ui.ls_foot, LV_ALIGN_BOTTOM_LEFT, LIST_PAD, -LIST_PAD);
 }
 
@@ -1362,10 +1390,10 @@ static void build_hour(lv_obj_t *parent, hour_col_t *h)
 {
     h->col = column(parent, 0);
     lv_obj_set_flex_align(h->col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    h->time = label(h->col, &nunito7_13, COLOR_LABEL);
+    h->time = label(h->col, &nunito7_15, COLOR_LABEL);
     h->icon = label(h->col, &wi_34, COLOR_WHITE);
     h->temp = label(h->col, &outfit_22, COLOR_WHITE);
-    h->chance = label(h->col, &nunito_12, COLOR_CYAN);
+    h->chance = label(h->col, &nunito_15, COLOR_CYAN);
 }
 
 static void build_weather(void)
@@ -1382,9 +1410,9 @@ static void build_weather(void)
     lv_obj_align(text, LV_ALIGN_LEFT_MID, 196, 0);
     ui.wx_text = label(text, &nunito7_17, COLOR_WHITE);
     one_line(ui.wx_text, 206);
-    ui.wx_range = label(text, &nunito7_14, COLOR_LABEL);
+    ui.wx_range = label(text, &nunito7_15, COLOR_LABEL);
     one_line(ui.wx_range, 206);
-    ui.wx_sun = label(text, &nunito7_14, COLOR_DIM);
+    ui.wx_sun = label(text, &nunito7_15, COLOR_DIM);
     one_line(ui.wx_sun, 206);
 
     lv_obj_t *hours = tile(root, PAD, 178, SCREEN_SIZE - 2 * PAD, 152);
@@ -1403,7 +1431,7 @@ static void build_weather(void)
     lv_obj_set_style_pad_hor(rain, 18, 0);
     lv_obj_set_style_pad_ver(rain, 12, 0);
     caps(rain, "NEERSLAG 2 UUR");
-    ui.wx_note = label(rain, &nunito7_13, COLOR_CYAN);
+    ui.wx_note = label(rain, &nunito7_15, COLOR_CYAN);
     lv_obj_align(ui.wx_note, LV_ALIGN_TOP_RIGHT, 0, -2);
     int gap = (SCREEN_SIZE - 2 * PAD - 36 - FRAME_RAIN * RAIN_BAR_W) / (FRAME_RAIN - 1);
     for (int i = 0; i < FRAME_RAIN; i++) {
@@ -1414,7 +1442,7 @@ static void build_weather(void)
     static const char *const MARKS[] = {"nu", "+1 u", "+2 u"};
     static const lv_align_t ALIGNS[] = {LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_BOTTOM_MID, LV_ALIGN_BOTTOM_RIGHT};
     for (int i = 0; i < 3; i++) {
-        lv_obj_t *mark = label(rain, &nunito7_13, COLOR_DIM);
+        lv_obj_t *mark = label(rain, &nunito7_15, COLOR_DIM);
         lv_label_set_text(mark, MARKS[i]);
         lv_obj_align(mark, ALIGNS[i], 0, 0);
     }
@@ -1468,10 +1496,10 @@ static void build_usage_bar(lv_obj_t *root, usage_bar_t *b, int y, const char *n
     lv_obj_set_style_radius(card, 22, 0);
     lv_obj_set_style_pad_hor(card, 18, 0);
     lv_obj_set_style_pad_top(card, 14, 0);
-    b->label = label(card, &nunito_13, COLOR_LABEL);
+    b->label = label(card, &nunito_15, COLOR_LABEL);
     lv_obj_set_style_text_letter_space(b->label, 1, 0);
     lv_label_set_text(b->label, name);
-    b->reset = label(card, &nunito_13, COLOR_LIME);
+    b->reset = label(card, &nunito_15, COLOR_LIME);
     lv_obj_align(b->reset, LV_ALIGN_TOP_RIGHT, 0, 0);
     b->pct = label(card, &outfit_46, COLOR_WHITE);
     lv_obj_set_pos(b->pct, 0, 28);
@@ -1620,7 +1648,7 @@ static void build_alert(void)
     lv_obj_set_size(ui.al_hero, LV_PCT(100), LV_SIZE_CONTENT);
     ui.al_face = view_face(ui.al_hero, ALERT_LAYOUT[FRAME_LAYOUT_HERO].termi);
     ui.al_head = column(ui.al_hero, 2);
-    ui.al_tag = label(ui.al_head, &nunito_13, COLOR_INK);
+    ui.al_tag = label(ui.al_head, &nunito_15, COLOR_INK);
     lv_obj_set_style_text_letter_space(ui.al_tag, 1, 0);
     ui.al_title = label(ui.al_head, &outfit_32, COLOR_INK);
 
@@ -1645,15 +1673,16 @@ static void build_alert(void)
     ui.al_question_text = label(ui.al_question, &nunito7_15, COLOR_WHITE);
     lv_obj_set_width(ui.al_question_text, LV_PCT(100));
 
-    ui.al_foot_left = label(root, &nunito_14, COLOR_LABEL);
-    ui.al_foot_right = label(root, &nunito_14, COLOR_LABEL);
+    ui.al_foot_left = label(root, &nunito_15, COLOR_LABEL);
+    ui.al_foot_right = label(root, &nunito_15, COLOR_LABEL);
     lv_obj_align(ui.al_foot_right, LV_ALIGN_BOTTOM_RIGHT, -PAD, -PAD);
-    ui.al_button = pill(root, COLOR_YELLOW, COLOR_INK, "", &ui.al_button_text);
-    lv_obj_align(ui.al_button, LV_ALIGN_BOTTOM_MID, 0, -ALERT_PILL_Y);
-    ui.al_deny = pill(root, COLOR_RED, COLOR_INK, "« Afwijzen", NULL);
-    lv_obj_align(ui.al_deny, LV_ALIGN_BOTTOM_LEFT, PAD, -ALERT_PILL_Y);
-    ui.al_allow = pill(root, COLOR_LIME, COLOR_INK, "Toestaan »", NULL);
-    lv_obj_align(ui.al_allow, LV_ALIGN_BOTTOM_RIGHT, -PAD, -ALERT_PILL_Y);
+    ui.al_button = button(root, COLOR_YELLOW, SCREEN_SIZE - 2 * PAD, BUTTON_H, "", &ui.al_button_text);
+    lv_obj_align(ui.al_button, LV_ALIGN_BOTTOM_MID, 0, -ALERT_BUTTON_Y);
+    int half = (SCREEN_SIZE - 2 * PAD - BUTTON_GAP) / 2;
+    ui.al_deny = button(root, COLOR_RED, half, BUTTON_H, "« Afwijzen", NULL);
+    lv_obj_align(ui.al_deny, LV_ALIGN_BOTTOM_LEFT, PAD, -ALERT_BUTTON_Y);
+    ui.al_allow = button(root, COLOR_LIME, half, BUTTON_H, "Toestaan »", NULL);
+    lv_obj_align(ui.al_allow, LV_ALIGN_BOTTOM_RIGHT, -PAD, -ALERT_BUTTON_Y);
 }
 
 static void style_alert_card(const alert_card_t *c, bool full, bool numbered, bool compact)
@@ -1666,7 +1695,7 @@ static void style_alert_card(const alert_card_t *c, bool full, bool numbered, bo
     lv_obj_set_style_bg_opa(c->right, full ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_hor(c->right, full ? 12 : 0, 0);
     lv_obj_set_style_pad_ver(c->right, full ? 6 : 0, 0);
-    lv_obj_set_style_text_font(c->right_text, full ? &outfit_18 : &nunito_14, 0);
+    lv_obj_set_style_text_font(c->right_text, full ? &outfit_18 : &nunito_15, 0);
 }
 
 /* Restyles the view for a layout; nothing to do while it stays (switching between alerts is rare). */
@@ -1775,15 +1804,15 @@ static void render_alert_cards(uint32_t accent)
     }
 }
 
-/* Lays the question out whole, then cuts it off at the lines that fit above the pills or the footer; returns those. */
-static int fit_question(bool pills)
+/* Lays the question out whole, then cuts it off at the lines that fit above the buttons or the footer; returns those. */
+static int fit_question(bool buttons)
 {
     lv_label_set_long_mode(ui.al_question_text, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(ui.al_question_text, LV_SIZE_CONTENT);
     lv_obj_update_layout(ui.views[VIEW_ALERT]);
     lv_area_t box;
     lv_obj_get_coords(ui.al_question, &box);
-    int bottom = SCREEN_SIZE - (pills ? ALERT_PILL_Y + ALERT_PILL_H : PAD + ALERT_FOOT_H) - 10;
+    int bottom = SCREEN_SIZE - (buttons ? ALERT_BUTTON_Y + BUTTON_H : PAD + ALERT_FOOT_H) - 10;
     int line_height = lv_font_get_line_height(&nunito7_15);
     int lines = (bottom - box.y1 - 2 * ALERT_QUESTION_PAD) / line_height;
     if (lines >= 1 && lv_obj_get_height(ui.al_question_text) > lines * line_height) {
@@ -1793,7 +1822,7 @@ static int fit_question(bool pills)
     return lines;
 }
 
-/* Claude's question under the cards, in as many lines as fit above the pills or the footer; measured only when the
+/* Claude's question under the cards, in as many lines as fit above the buttons or the footer; measured only when the
  * text or the room changes (it lays out the screen). */
 static void render_question(void)
 {
@@ -1802,18 +1831,18 @@ static void render_question(void)
         set_hidden(ui.al_question, true);
         return;
     }
-    bool pills = !lv_obj_is_hidden(ui.al_allow) || !lv_obj_is_hidden(ui.al_button);
-    int key = ui.frame.alert.card_count * 2 + pills;
+    bool buttons = !lv_obj_is_hidden(ui.al_allow) || !lv_obj_is_hidden(ui.al_button);
+    int key = ui.frame.alert.card_count * 2 + buttons;
     bool changed = set_text(ui.al_question_text, question);
     if (changed || key != ui.al_question_key) {
         ui.al_question_key = key;
         set_hidden(ui.al_question, false); /* measured in place */
-        ui.al_question_lines = fit_question(pills);
+        ui.al_question_lines = fit_question(buttons);
     }
     set_hidden(ui.al_question, ui.al_question_lines < 1);
 }
 
-static void render_alert_pills(uint32_t accent, bool full)
+static void render_alert_buttons(uint32_t accent, bool full)
 {
     bool asks = ui.frame.alert.permission[0] != '\0';
     set_hidden(ui.al_button, ui.frame.alert.button[0] == '\0' || asks);
@@ -1926,7 +1955,7 @@ static void render_alert(void)
     set_text(ui.al_title, ui.frame.alert.title);
     render_chips(accent);
     render_alert_cards(accent);
-    render_alert_pills(accent, full);
+    render_alert_buttons(accent, full);
     render_question();
     set_text(ui.al_foot_left, ui.frame.alert.foot_left);
     set_text(ui.al_foot_right, ui.frame.alert.foot_right);
@@ -1957,10 +1986,10 @@ static void build_rest(void)
 
     lv_obj_t *quiet = column(root, 4);
     lv_obj_align(quiet, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -(PAD_WIDE + 12));
-    ui.rs_since = label(quiet, &nunito_13, COLOR_DIM);
+    ui.rs_since = label(quiet, &nunito_15, COLOR_DIM);
     lv_obj_set_style_text_letter_space(ui.rs_since, 1, 0);
-    lv_label_set_text(label(quiet, &nunito7_13, COLOR_DIM), "geen actieve sessies of meldingen");
-    ui.rs_act = label(quiet, &nunito7_13, COLOR_LABEL);
+    lv_label_set_text(label(quiet, &nunito7_15, COLOR_DIM), "geen actieve sessies of meldingen");
+    ui.rs_act = label(quiet, &nunito7_15, COLOR_LABEL);
     ui.rs_face = view_face(root, TERMI_SIZE_REST);
     lv_obj_align(termi_obj(ui.rs_face), LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
 }
@@ -1973,9 +2002,9 @@ static void build_bored(void)
     lv_obj_align(ui.bd_clock, LV_ALIGN_TOP_MID, 0, BORED_CLOCK_Y);
     ui.bd_face = view_face(root, TERMI_SIZE_BORED);
     lv_obj_align(termi_obj(ui.bd_face), LV_ALIGN_CENTER, 0, 0);
-    ui.bd_act = label(root, &nunito7_13, COLOR_LABEL);
+    ui.bd_act = label(root, &nunito7_15, COLOR_LABEL);
     lv_obj_align(ui.bd_act, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -PAD_WIDE);
-    lv_obj_t *hint = label(root, &nunito7_13, COLOR_DIM);
+    lv_obj_t *hint = label(root, &nunito7_15, COLOR_DIM);
     lv_label_set_text(hint, "tik om wakker te maken");
     lv_obj_align(hint, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
 }
@@ -1999,7 +2028,7 @@ static void build_camera_agenda(lv_obj_t *root)
     caps(ui.cm_agenda, "VOLGENDE AFSPRAAK");
     ui.cm_ag_title = label(ui.cm_agenda, &outfit_20, COLOR_WHITE);
     one_line(ui.cm_ag_title, SCREEN_SIZE - 2 * PAD - 36);
-    ui.cm_ag_line = label(ui.cm_agenda, &nunito7_14, COLOR_LABEL);
+    ui.cm_ag_line = label(ui.cm_agenda, &nunito7_15, COLOR_LABEL);
     lv_obj_set_hidden(ui.cm_agenda, true);
 }
 
@@ -2012,7 +2041,7 @@ static void build_camera(void)
     set_bg(ui.cm_rec, COLOR_RED);
     loop_anim(ui.cm_rec, rec_cb, 0, 100, 1000, false);
     ui.cm_since = label(root, &nunito7_15, COLOR_LABEL);
-    ui.cm_hint = label(root, &nunito7_13, COLOR_DIM);
+    ui.cm_hint = label(root, &nunito7_15, COLOR_DIM);
     lv_label_set_text(ui.cm_hint, "tik voor overzicht");
     lv_obj_align(ui.cm_hint, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
     build_camera_agenda(root);
@@ -2386,7 +2415,7 @@ static void pulse_cb(void *obj, int32_t value)
 static void build_update(void)
 {
     lv_obj_t *root = ui.views[VIEW_UPDATE] = view(COLOR_BG);
-    lv_obj_t *head = label(root, &nunito_13, COLOR_LABEL);
+    lv_obj_t *head = label(root, &nunito_15, COLOR_LABEL);
     lv_obj_set_style_text_letter_space(head, 1, 0);
     lv_label_set_text(head, "FIRMWARE-UPDATE");
     lv_obj_set_pos(head, PAD, PAD + 4);
@@ -2721,7 +2750,7 @@ static lv_obj_t *overlay_card(lv_obj_t **scrim, uint32_t color)
     lv_obj_t *card = filled(*scrim, color, OVERLAY_RADIUS);
     lv_obj_set_size(card, OVERLAY_W, OVERLAY_H);
     lv_obj_center(card);
-    lv_obj_t *hint = label(card, &nunito7_13, COLOR_INK);
+    lv_obj_t *hint = label(card, &nunito7_15, COLOR_INK);
     lv_obj_set_style_text_opa(hint, ALERT_FOOT_OPA, 0);
     lv_label_set_text(hint, "Tik om te sluiten");
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -20);
@@ -3528,18 +3557,28 @@ static bool answer_permission(lv_dir_t dir)
     return true;
 }
 
-/* An alert with a button (e.g. "Open Meet"): only the button opens; a tap next to it just closes the alert. */
-static bool alert_dismissed_by_tap(const lv_point_t *point)
+/* A permission prompt: a tap on a button answers like the swipe; a tap next to them does nothing, so a missed
+ * button does not lose the prompt. */
+static bool permission_tapped(const lv_point_t *point)
+{
+    bool asks = ui.view == VIEW_ALERT && ui.frame.alert.permission[0] != '\0';
+    if (!asks) {
+        return false;
+    }
+    if (point_on(ui.al_allow, point)) {
+        return answer_permission(LV_DIR_RIGHT);
+    }
+    if (point_on(ui.al_deny, point)) {
+        return answer_permission(LV_DIR_LEFT);
+    }
+    return true;
+}
+
+/* An alert with a button (e.g. "Open Meet"): only the button opens; a tap next to it does nothing, a swipe closes. */
+static bool missed_alert_button(const lv_point_t *point)
 {
     bool has_button = ui.view == VIEW_ALERT && ui.frame.ack[0] != '\0' && !lv_obj_is_hidden(ui.al_button);
-    if (!has_button) {
-        return false;
-    }
-    if (point_on(ui.al_button, point)) {
-        return false;
-    }
-    dismiss_alert(LV_DIR_NONE);
-    return true;
+    return has_button && !point_on(ui.al_button, point);
 }
 
 static void on_tap(const lv_point_t *point)
@@ -3571,7 +3610,7 @@ static void on_tap(const lv_point_t *point)
         wake();
         return;
     }
-    if (alert_dismissed_by_tap(point)) {
+    if (permission_tapped(point) || missed_alert_button(point)) {
         return;
     }
     bool can_ack = ui.frame.ack[0] != '\0' && needs_attention(ui.view);

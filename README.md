@@ -39,7 +39,7 @@ alerts when something needs you, and nothing at all when nothing happens.
 | **Google Calendar** (secret iCal address) | Your next appointment 30 minutes ahead in the overview, the whole screen 5 minutes ahead, with a button that opens its Google Meet on your laptop |
 | **Oh Dear** | A red alert when one of your sites goes down, a green one when it is back |
 | **Your desk** (GNOME screen lock, `/dev/video*`) | The rest screen as soon as your screen locks or blanks; Bliep's camera screen while your webcam is on, also when the screen locks (alerts and cards still come through) |
-| **Open-Meteo** | Weather now, the next six hours, rain for the next two hours in 15-minute steps, and a warning when it rains during lunch |
+| **Open-Meteo** | Weather now, the next five hours, rain for the next two hours in 15-minute steps, and a warning when it rains during lunch |
 | **The board itself** | Battery level (cells running up with a lightning bolt while charging), Bluetooth link state, firmware update progress |
 
 Alerts are ordered by urgency: a site that is down or a meeting that starts gets the screen first, then a failed
@@ -59,24 +59,24 @@ All images below are rendered from the real firmware code with the host simulato
 | Overview | Claude Code sessions | Claude usage |
 |---|---|---|
 | <img src="docs/screens/overview.png" width="240"> | <img src="docs/screens/sessions.png" width="240"> | <img src="docs/screens/usage.png" width="240"> |
-| A status card, Termi in his mood, the Claude, MR and pipeline tiles, clock and weather | Each session with its client, title, state, agents, model and context size | 5-hour and weekly limits with the time until they reset |
+| A status card, Termi in his mood, the Claude, MR and pipeline tiles, clock and weather | Each session with its client, title, state, the main agent and one other (running first), model and context size | 5-hour and weekly limits with the time until they reset |
 
 | My merge requests | Pipelines today | Weather |
 |---|---|---|
 | <img src="docs/screens/mrs.png" width="240"> | <img src="docs/screens/pipes.png" width="240"> | <img src="docs/screens/weather.png" width="240"> |
-| Open MRs with their review state | Your pipelines of today | Now, the next six hours and the rain radar for two hours |
+| Open MRs with their review state (four at most) | Your four latest pipelines of today | Now, the next five hours and the rain radar for two hours |
 
 ### Deploys and appointments
 
 | Deploy running | Deploy and an appointment | Appointment within 30 minutes |
 |---|---|---|
 | <img src="docs/screens/deploy.png" width="240"> | <img src="docs/screens/deploy_agenda.png" width="240"> | <img src="docs/screens/agenda.png" width="240"> |
-| Progress, stage and job of the deploy; tap to open the pipeline | The appointment moves below the deploy | Tap "Meet" to open the call, tap next to it to dismiss |
+| Progress, stage and job of the deploy; tap to open the pipeline | The appointment moves below the deploy | Tap the Meet button to open the call, tap next to it to dismiss |
 
 | Appointment starts | Deploy is live | Deploy failed |
 |---|---|---|
 | <img src="docs/screens/meeting.png" width="240"> | <img src="docs/screens/deploy_success.png" width="240"> | <img src="docs/screens/deploy_failed.png" width="240"> |
-| The whole screen from 5 minutes before until 2 minutes after the start | Disappears by itself after 30 seconds | Stays until a later deploy on that branch succeeds |
+| The whole screen from 5 minutes before until 2 minutes after the start; the button opens the call, a swipe closes it | Disappears by itself after 30 seconds | Stays until a later deploy on that branch succeeds |
 
 ### Alerts
 
@@ -88,7 +88,7 @@ All images below are rendered from the real firmware code with the host simulato
 | Claude asks permission | | |
 |---|---|---|
 | <img src="docs/screens/permission.png" width="240"> | | |
-| Swipe right to allow, left to deny, or answer in the terminal: whichever comes first. Not for questions (they need more than yes or no) | | |
+| Tap **Toestaan** or **Afwijzen**, swipe right to allow or left to deny, or answer in the terminal: whichever comes first. Not for questions (they need more than yes or no) | | |
 
 | Pipeline passed | MR approved | Changes requested |
 |---|---|---|
@@ -144,12 +144,12 @@ All images below are rendered from the real firmware code with the host simulato
 | Overview | swipe bottom → top | rest screen (until a tap, a swipe or a new alert) |
 | Overview | tap a tile | weather tile → weather, Claude tile → sessions, MR tile → MRs, pipeline tile → pipelines, Termi → the screen behind his mood |
 | Overview | tap the deploy tile | opens the pipeline on your laptop |
-| Overview | tap the appointment | "Meet" opens the call, elsewhere dismisses it from the overview |
+| Overview | tap the appointment | the Meet button opens the call, elsewhere dismisses it from the overview |
 | Sessions, MRs, usage, pipelines, weather | any swipe | back to the overview (also by itself after 60 s) |
 | MRs, pipelines, weather | tap | back to the overview |
-| Alert | tap | closes it; GitLab alerts open their page; with a button only the button opens |
+| Alert | tap | closes it; GitLab alerts open their page; with buttons only a button does something |
 | Alert | swipe | closes it without opening anything |
-| Permission prompt ("Claude wacht" with `<< AFWIJZEN` / `TOESTAAN >>`) | swipe right / left | allows / denies what Claude wants to do; up or down closes it without an answer |
+| Permission prompt ("Claude wacht" with **« Afwijzen** / **Toestaan »**) | tap a button, or swipe right / left | allows / denies what Claude wants to do; up or down closes it without an answer |
 | Usage or battery card | tap | closes it |
 | Rest, bored, night | tap or swipe | wakes Bliep |
 | Anywhere but Snake | hold 3 s | opens pairing mode for 2 minutes |

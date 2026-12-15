@@ -73,7 +73,7 @@ ALERTS = {
 AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success", "deploy_success", "threads_resolved", "senor_resolved"}
 MR_BADGE = {"denied": ("AFGEKEURD", ORANGE), "approved": ("GOEDGEKEURD", LIME), "open": ("OPEN", LABEL)}
 PIPE_BADGE = {"success": ("GESLAAGD", LIME), "failed": ("GEFAALD", RED), "canceled": ("GESTOPT", LABEL)}
-LIST_MAX = 5
+LIST_MAX = 4  # rows that fit the board at a readable size
 SESSION_BADGE = {"waiting": ("WACHT", YELLOW), "working": ("BEZIG", VIOLET), "done": ("KLAAR", LIME)}
 SESSION_ORDER = ("waiting", "working", "done")
 
@@ -95,13 +95,13 @@ CARD_BIG = 22
 CARD_SMALL = 46
 CARD_RIGHT = 14
 SESSIONS_MAX = 3
-AGENTS_PER_SESSION = 3
+AGENTS_PER_SESSION = 2
 RAIN_MM = 0.1
 SLOT = 15 * 60
 WEATHER_MAX_AGE = 2 * 3600
 FRAME_BYTES = 4000  # the board drops frames over 4096 bytes; keep some room
 TRIM_LOG_EVERY = 600
-WEATHER_HOURS = 6
+WEATHER_HOURS = 5
 RAIN_SLOTS = 8  # two hours of 15-minute slots
 
 IDLE_NONE, IDLE_REST, IDLE_BORED, IDLE_NIGHT, IDLE_CAMERA = 0, 1, 2, 3, 4
@@ -125,9 +125,9 @@ class Alert:
     aside: str = ""  # on the right of the first card when it has nothing there, e.g. the meeting's times
     until: float = 0.0  # auto-dismiss moment, 0 = stays until tapped or resolved
     title: str = ""  # replaces the style's title, e.g. "Begint\nover 3 min"
-    button: str = ""  # a button on the board, e.g. "Open Meet"; a tap anywhere does the same
+    button: str = ""  # a button on the board, e.g. "Open Meet"; only a tap on it opens, a swipe closes
     question: str = ""  # what Claude asks, shown under the cards
-    permission: str = ""  # alert id to answer with a swipe: right allows, left denies
+    permission: str = ""  # alert id to answer with a button or a swipe: right allows, left denies
     shown_for: int = 0  # seconds between appearing and 'until'
     footer: list[str] = field(default_factory=lambda: ["Tik om te sluiten", ""])
 
@@ -277,12 +277,12 @@ def _claude_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
     if waiting:
         waiting.sort(key=lambda item: -item[0]["since"])
         newest = waiting[0][0]
-        # A permission to answer on the board: only its session, so it is clear what a swipe answers (or closes).
+        # A permission to answer on the board: only its session, so it is clear what a button or swipe answers.
         # A question needs the room of a card: then two sessions at most.
         shown = waiting[:1] if newest.get("permission") else waiting[:ALERT_CARDS - bool(newest.get("question"))]
         cards = [_card(session_client(s, cfg), _joined(session_title(s), s.get("detail")), waited(now - s["since"]))
                  for s, _ in shown]
-        footer = ["Swipe om te kiezen" if newest.get("permission") else "Ga naar je terminal", "tot je reageert"]
+        footer = ["Tik of swipe om te kiezen" if newest.get("permission") else "Ga naar je terminal", "tot je reageert"]
         result.append(Alert("claude_waiting", newest["since"], "|".join(i for _, i in shown),
                             cards, footer=footer,
                             question=newest.get("question", ""), permission=newest.get("permission", "")))
@@ -327,7 +327,7 @@ def _calendar_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
             aside=_event_times(event, tz), until=event["start"] + MEETING_AFTER, shown_for=MEETING_FULL + MEETING_AFTER,
             title=f"Begint\n{_minutes_text(event['start'] - now)}",
             button="Open Meet" if event.get("meet") else "",
-            footer=["Tik om de Meet te openen" if event.get("meet") else "Tik om te sluiten", ""]))
+            footer=["Swipe om te sluiten" if event.get("meet") else "Tik om te sluiten", ""]))
     return result
 
 

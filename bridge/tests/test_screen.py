@@ -319,7 +319,7 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(ss["f"], ["3 agents · 2 actief", "81,6k"])
         client, title, badge, color, agents = ss["r"][0]
         self.assertEqual((client, title, badge, color), ("Acme", "Fix", "BEZIG", screen.VIOLET))
-        self.assertEqual([a[0] for a in agents], ["hoofdagent", "Plan", "Explore"])
+        self.assertEqual([a[0] for a in agents], ["hoofdagent", "Plan"])  # running first, two at most
         self.assertEqual(agents[0], ["hoofdagent", 1, "Opus 5.5", screen.MODEL_COLOR["Opus"], "48,2k"])
 
     def test_toast_when_session_or_agent_starts(self) -> None:
@@ -371,7 +371,7 @@ class CalendarTest(unittest.TestCase):
         placed["calendar"]["events"][0]["place"] = "Kantoor"
         self.assertEqual(screen.build_frame(placed, CFG, WORKTIME)["ev"]["cd"][0][1], "Kantoor")
         with_meet = screen.build_frame(self.with_meeting(3), CFG, WORKTIME)["ev"]
-        self.assertEqual((with_meet["bt"], with_meet["ft"][0]), ("Open Meet", "Tik om de Meet te openen"))
+        self.assertEqual((with_meet["bt"], with_meet["ft"][0]), ("Open Meet", "Swipe om te sluiten"))
 
     def test_meeting_screen_goes_after_tap_or_two_minutes_past_start(self) -> None:
         state = self.with_meeting(-1.5)
@@ -413,7 +413,7 @@ class WeatherTest(unittest.TestCase):
                                 sunset=datetime(2026, 12, 8, 16, 29, tzinfo=TZ).timestamp())
         wd = screen.build_frame(state, CFG, now)["wd"]
         self.assertEqual(wd["h"][0], ["11:00", "cloudy", "6°", "10%"])
-        self.assertEqual((len(wd["h"]), wd["h"][1][3]), (6, "–"))
+        self.assertEqual((len(wd["h"]), wd["h"][1][3]), (5, "–"))
         self.assertEqual(wd["q"], [0, 0, 2, 0])
         self.assertEqual((wd["n"], wd["s"]), ("Regen vanaf 10:30", "Zon 08:31–16:29"))
 

@@ -26,9 +26,9 @@ OUT7=outfit-latin-700-normal.woff
 NUN8=nunito-sans-latin-800-normal.woff
 NUN7=nunito-sans-latin-700-normal.woff
 NUMBERS="--symbols 0123456789:%°/-–.,k"
-for size in 13 18 20 26 32 34 36 40; do conv outfit_$size $OUT8 $size "-r $TEXT"; done
+for size in 18 20 26 32 34 36 40; do conv outfit_$size $OUT8 $size "-r $TEXT"; done
 for size in 22 30 38 46 108 130; do conv outfit_$size $OUT8 $size "$NUMBERS"; done
 for size in 15 24; do conv outfit7_$size $OUT7 $size "-r $TEXT"; done
-for size in 11 12 13 14 16; do conv nunito_$size $NUN8 $size "-r $TEXT"; done
-for size in 13 14 15 17 20; do conv nunito7_$size $NUN7 $size "-r $TEXT"; done
+for size in 15 16; do conv nunito_$size $NUN8 $size "-r $TEXT"; done
+for size in 15 17 20; do conv nunito7_$size $NUN7 $size "-r $TEXT"; done
 echo "Fonts gegenereerd in $OUT"

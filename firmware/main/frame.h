@@ -6,9 +6,9 @@
 
 #define FRAME_CARDS 3
 #define FRAME_SESSIONS 3
-#define FRAME_AGENTS 3
-#define FRAME_LIST 5
-#define FRAME_HOURS 6
+#define FRAME_AGENTS 2
+#define FRAME_LIST 4
+#define FRAME_HOURS 5
 #define FRAME_RAIN 8
 
 typedef enum {

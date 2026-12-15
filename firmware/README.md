@@ -35,15 +35,17 @@ image's own (`git describe` at build time).
   (project name checked in the first block).
 - Swipe on the overview: right to left → sessions, left to right → MRs, top to bottom → usage. Any swipe on those
   screens returns to the overview. The new screen slides in the way the finger moves.
-- Swipe bottom to top on the overview: rest screen (Bliep, clock, date, weather) until a tap, a swipe or a new alert.
+- Swipe bottom to top on the overview: rest screen (Termi, clock, date, weather) until a tap, a swipe or a new alert.
 - Tap on the overview: weather tile → weather detail, Claude Code tile → sessions, MR tile → my MRs,
-  pipeline tile → today's pipelines, Bliep → the screen behind its text (red pipeline → pipelines, denied MR →
+  pipeline tile → today's pipelines, Termi → the screen behind his text (red pipeline → pipelines, denied MR →
   MRs, high usage → usage, otherwise sessions). Tap or swipe on those screens returns to the overview (also after 60 s).
 - A tap is any press shorter than the 3 s long press that is not a swipe. A swipe while the limit or low-battery
   card is shown closes the card.
-- Tap on an alert: dismiss it (GitLab alerts open their page on the computer). An alert with a button ("Open Meet"):
-  only the button opens, a tap next to it just closes. A swipe in any direction closes any alert without opening.
-  Tap on the limit or low-battery card: close it. Tap on a rest screen: wake Bliep.
+- Tap on an alert: dismiss it (GitLab alerts open their page on the computer). An alert with buttons ("Open Meet",
+  "Toestaan"/"Afwijzen"): only a tap on a button does something, so a missed button loses nothing. A swipe in any
+  direction closes any alert without opening; on a permission prompt a swipe right or left answers it.
+  Tap on the limit or low-battery card: close it. Tap on a rest screen: wake Termi.
+- Text is 15 px at least and buttons are 72 px high (about 6 mm), for a finger on the small screen.
 - New alerts slide in and pulse the brightness (60 → 100 → 60 …, ending at 100); good news leaves after 30 seconds.
   The overview gets a violet toast in place of its status card when a session or agent starts; a swipe on it sends it
   off the screen.

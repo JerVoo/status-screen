@@ -1,7 +1,7 @@
 # Claude Code hooks
 
 - `bliep-hook.sh`: forwards hook JSON to the bridge (async, 2 s timeout, never fails).
-  `bliep-hook.sh permission` is the `PermissionRequest` hook: it waits (up to 10 minutes) for a swipe on the board
+  `bliep-hook.sh permission` is the `PermissionRequest` hook: it waits (up to 10 minutes) for a tap or swipe on the board
   and prints Claude Code's decision. The prompt in the terminal works at the same time; whichever answers first wins.
   No bridge, no answer, or a question (`AskUserQuestion`, `ExitPlanMode`): no output, the terminal decides.
 - `bliep-statusline.sh`: forwards `rate_limits` to the bridge in the background, then prints your original

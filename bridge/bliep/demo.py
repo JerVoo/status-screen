@@ -211,7 +211,7 @@ def frame_for(name: str, cfg: dict, now: float, started: float = 0.0) -> dict:
         frame["al"] = 0
     if name in BOARD_SCREENS:
         frame["dm"] = name
-    if frame.get("ev", {}).get("pm"):  # a swipe answers the demo: it ends it
+    if frame.get("ev", {}).get("pm"):  # a button or swipe answers the demo: it ends it
         frame["ev"]["pm"] = f"demo-{name}"
     # A stable demo id: the board pulses when the demo is chosen, not on every repeated frame.
     frame["ack"] = f"demo-{name}" if frame.get("al") else ""
