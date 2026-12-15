@@ -100,6 +100,7 @@ LV_FONT_DECLARE(wi_52);
 #define ACT_PAUSE_MS 20000  /* then one every 20 to 40 s */
 #define OVERLAY_W 360
 #define OVERLAY_H 236
+#define OVERLAY_RADIUS 28
 #define LIMIT_TRACK_W 200
 #define BATTERY_FILL_W 56
 #define SHIFT_EVERY_S 20
@@ -743,27 +744,6 @@ static lv_obj_t *line(lv_obj_t *parent, const lv_point_precise_t *points, int co
     lv_obj_set_style_line_rounded(obj, true, 0);
     lv_obj_set_clickable(obj, false);
     return obj;
-}
-
-/* --- cyberpunk details ----------------------------------------------------------------- */
-
-/* Upper case for ASCII and Latin-1 letters in UTF-8 (é -> É): the design writes all short texts in capitals. */
-static void to_upper(char *out, size_t size, const char *text)
-{
-    size_t i = 0;
-    for (; text[i] != '\0' && i + 1 < size; i++) {
-        unsigned char c = (unsigned char)text[i];
-        bool latin = i > 0 && (unsigned char)text[i - 1] == 0xC3 && c >= 0xA0 && c <= 0xBE && c != 0xB7;
-        out[i] = (char)((c >= 'a' && c <= 'z') || latin ? c - 0x20 : c);
-    }
-    out[i] = '\0';
-}
-
-static void set_upper(lv_obj_t *obj, const char *text)
-{
-    char upper[128];
-    to_upper(upper, sizeof(upper), text);
-    set_text(obj, upper);
 }
 
 /* Only the visible view exists: the C6 has too little RAM to keep every screen built. */
@@ -2753,22 +2733,31 @@ static void render_toast(void)
     }
 }
 
-/* Dimmed full-screen layer with a centred card, closed by a tap. */
-static lv_obj_t *overlay_card(lv_obj_t **scrim, uint32_t border)
+/* Dimmed full-screen layer with a centred card in a warning colour, dark text on it, closed by a tap. */
+static lv_obj_t *overlay_card(lv_obj_t **scrim, uint32_t color)
 {
     *scrim = filled(lv_layer_top(), 0x000000, 0);
     lv_obj_set_style_bg_opa(*scrim, 204, 0);
     lv_obj_set_size(*scrim, SCREEN_SIZE, SCREEN_SIZE);
-    lv_obj_t *card = tile(*scrim, 0, 0, OVERLAY_W, OVERLAY_H);
-    lv_obj_set_style_border_width(card, 2, 0);
-    lv_obj_set_style_border_color(card, lv_color_hex(border), 0);
-    lv_obj_set_style_radius(card, TILE_RADIUS, 0);
+    lv_obj_t *card = filled(*scrim, color, OVERLAY_RADIUS);
+    lv_obj_set_size(card, OVERLAY_W, OVERLAY_H);
     lv_obj_center(card);
-    lv_obj_t *hint = label(card, &mono_13, COLOR_LABEL);
-    lv_label_set_text(hint, "> TIK OM TE SLUITEN_");
+    lv_obj_t *hint = label(card, &nunito7_13, COLOR_INK);
+    lv_obj_set_style_text_opa(hint, ALERT_FOOT_OPA, 0);
+    lv_label_set_text(hint, "Tik om te sluiten");
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -20);
     lv_obj_set_hidden(*scrim, true);
     return card;
+}
+
+/* Title and line in the middle of an overlay card */
+static lv_obj_t *overlay_text(lv_obj_t *card, lv_obj_t **title)
+{
+    *title = label(card, &outfit_26, COLOR_INK);
+    lv_obj_align(*title, LV_ALIGN_TOP_MID, 0, 80);
+    lv_obj_t *text = label(card, &nunito7_15, COLOR_INK);
+    lv_obj_align(text, LV_ALIGN_TOP_MID, 0, 122);
+    return text;
 }
 
 static void send_ack(const char *id);
@@ -2787,15 +2776,13 @@ static void play_sound(ui_sound_t sound)
 static void build_limit_overlay(void)
 {
     ui.limit_card = overlay_card(&ui.limit, COLOR_ORANGE);
-    lv_obj_t *track = filled(ui.limit_card, COLOR_BORDER, 7);
+    lv_obj_t *track = filled(ui.limit_card, COLOR_INK, 7);
+    lv_obj_set_style_bg_opa(track, LV_OPA_30, 0);
     lv_obj_set_size(track, LIMIT_TRACK_W, 14);
     lv_obj_align(track, LV_ALIGN_TOP_MID, 0, 36);
-    ui.limit_fill = filled(track, COLOR_ORANGE, 7);
+    ui.limit_fill = filled(track, COLOR_INK, 7);
     lv_obj_set_height(ui.limit_fill, 14);
-    ui.limit_title = label(ui.limit_card, &orb_24, COLOR_WHITE);
-    lv_obj_align(ui.limit_title, LV_ALIGN_TOP_MID, 0, 80);
-    ui.limit_text = label(ui.limit_card, &mono_16, COLOR_SECONDARY);
-    lv_obj_align(ui.limit_text, LV_ALIGN_TOP_MID, 0, 124);
+    ui.limit_text = overlay_text(ui.limit_card, &ui.limit_title);
 }
 
 static bool limit_wanted(void)
@@ -2820,12 +2807,11 @@ static void render_limit_overlay(void)
     }
     uint32_t color = ui.frame.limit.pct >= LIMIT_URGENT ? COLOR_RED : COLOR_ORANGE;
     int pct = ui.frame.limit.pct > 100 ? 100 : ui.frame.limit.pct;
-    set_border_color(ui.limit_card, color);
-    set_bg(ui.limit_fill, color);
+    set_bg(ui.limit_card, color);
     int width = pct * LIMIT_TRACK_W / 100;
     lv_obj_set_width(ui.limit_fill, width < 14 ? 14 : width);
-    set_upper(ui.limit_title, ui.frame.limit.title);
-    set_upper(ui.limit_text, ui.frame.limit.line);
+    set_text(ui.limit_title, ui.frame.limit.title);
+    set_text(ui.limit_text, ui.frame.limit.line);
 }
 
 /* Tapping the limit card away acks it at the bridge: it returns at 95 % or in the next window. */
@@ -2849,19 +2835,17 @@ static void build_battery_overlay(void)
     lv_obj_t *body = box(icon);
     lv_obj_set_size(body, 70, 34);
     lv_obj_set_style_border_width(body, 3, 0);
-    lv_obj_set_style_border_color(body, lv_color_hex(COLOR_RED), 0);
+    lv_obj_set_style_border_color(body, lv_color_hex(COLOR_INK), 0);
     lv_obj_set_style_radius(body, 7, 0);
-    lv_obj_t *nub = filled(icon, COLOR_RED, 2);
+    lv_obj_t *nub = filled(icon, COLOR_INK, 2);
     lv_obj_set_size(nub, 5, 12);
     lv_obj_set_pos(nub, 71, 11);
-    ui.battery_fill = filled(icon, COLOR_RED, 3);
+    ui.battery_fill = filled(icon, COLOR_INK, 3);
     lv_obj_set_pos(ui.battery_fill, 7, 7);
     lv_obj_set_size(ui.battery_fill, 10, 20); /* up to BATTERY_FILL_W wide inside the 70 px body */
-    lv_obj_t *title = label(card, &orb_24, COLOR_WHITE);
-    lv_label_set_text(title, "BATTERIJ BIJNA LEEG");
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 80);
-    ui.battery_text = label(card, &mono_16, COLOR_SECONDARY);
-    lv_obj_align(ui.battery_text, LV_ALIGN_TOP_MID, 0, 124);
+    lv_obj_t *title;
+    ui.battery_text = overlay_text(card, &title);
+    lv_label_set_text(title, "Batterij bijna leeg");
 }
 
 static bool battery_wanted(void)
@@ -2919,7 +2903,7 @@ static void render_battery_overlay(void)
     int pct = real ? bat->percent : 18; /* demo on a full battery: show a typical low value */
     char text[48];
     snprintf(text, sizeof(text), "Nog %d%% · sluit de USB-kabel aan", pct);
-    set_upper(ui.battery_text, text);
+    set_text(ui.battery_text, text);
     int width = pct * BATTERY_FILL_W / 100;
     lv_obj_set_width(ui.battery_fill, width < 4 ? 4 : width);
 }
