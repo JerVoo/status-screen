@@ -44,23 +44,24 @@ image's own (`git describe` at build time).
 - Tap on an alert: dismiss it (GitLab alerts open their page on the computer). An alert with a button ("Open Meet"):
   only the button opens, a tap next to it just closes. A swipe in any direction closes any alert without opening.
   Tap on the limit or low-battery card: close it. Tap on a rest screen: wake Bliep.
-- New alerts pulse the brightness (60 → 100 → 60 …, ending at 100); the overview gets a blue toast when a session
-  or agent starts.
-- Connection screen while not connected: the Bluetooth sign and Bliep take turns (blue searching or not paired yet, yellow pairing,
-  red with a broken sign and an angry Bliep when the link was lost); once connected a happy Bliep with a Bluetooth
-  badge for a moment. Low-battery card below 20 % (again below 10 %).
+- New alerts slide in and pulse the brightness (60 → 100 → 60 …, ending at 100); good news leaves after 30 seconds.
+  The overview gets a violet toast in place of its status card when a session or agent starts; a swipe on it sends it
+  off the screen.
+- Connection screen while not connected: the Bluetooth sign and Termi take turns in a coloured tile with radar rings
+  (cyan searching or not paired yet, yellow pairing, red with a broken sign and a worried Termi when the link was
+  lost); once connected the whole screen turns lime for a moment, with a happy Termi and a Bluetooth badge.
+  Low-battery card below 20 % (again below 10 %).
 - A running deploy to production takes the middle row of the overview (progress, stage, job; tap: open the
-  pipeline); an appointment within 30 minutes then moves below it, in place of Bliep's status.
+  pipeline); an appointment within 30 minutes then moves below it, in place of Termi.
 - An appointment within 30 minutes replaces the three tiles in the middle row of the overview (tap on "Meet": open
   its Meet; tap elsewhere on the tile: take it off the overview);
   from 5 minutes before the start it gets the whole screen with an "Open Meet" button.
-- The screen follows the orientation of the board (IMU), dims when idle/asleep, shifts up to 3 px every 20 s against burn-in,
-  and gets a short burst of static now and then (dashboards and rest screen about every minute, alerts every few
-  seconds; not at night).
+- The screen follows the orientation of the board (IMU), dims when idle/asleep and shifts up to 3 px every 20 s
+  against burn-in.
 - Termi (`termi.c`): his body as one image with the face for his mood on its screen; a mood change flickers over in
   140 ms, he blinks now and then and moves, turns and grows as a whole in the idle acts.
-- Rest screen: a HUD frame with the clock, date, weather and terminal lines; updates show Bliep big with a segmented
-  progress bar and the percentage under it.
+- Rest screen: a big clock with the date and weather, and Termi in the corner doing his idle acts; updates show Termi
+  big with a progress bar and the percentage under it.
 - Battery icon in the header of every screen (hidden without a battery).
 - Sounds (`audio.c`, ES8311 codec over I2S, speaker amplifier on the PMIC's ALDO2): the low-battery card, the limit
   card and a site-down alert each play their sound once, when they first show (the battery once more below 10 %),

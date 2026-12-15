@@ -59,7 +59,7 @@ All images below are rendered from the real firmware code with the host simulato
 | Overview | Claude Code sessions | Claude usage |
 |---|---|---|
 | <img src="docs/screens/overview.png" width="240"> | <img src="docs/screens/sessions.png" width="240"> | <img src="docs/screens/usage.png" width="240"> |
-| Clock and weather, the Claude, MR and pipeline tiles, Bliep's status with an activity bar | Each session with its client, title, state, agents, model and context size | 5-hour and weekly limits with the time until they reset |
+| A status card, Termi in his mood, the Claude, MR and pipeline tiles, clock and weather | Each session with its client, title, state, agents, model and context size | 5-hour and weekly limits with the time until they reset |
 
 | My merge requests | Pipelines today | Weather |
 |---|---|---|
@@ -76,7 +76,7 @@ All images below are rendered from the real firmware code with the host simulato
 | Appointment starts | Deploy is live | Deploy failed |
 |---|---|---|
 | <img src="docs/screens/meeting.png" width="240"> | <img src="docs/screens/deploy_success.png" width="240"> | <img src="docs/screens/deploy_failed.png" width="240"> |
-| The whole screen from 5 minutes before until 2 minutes after the start | Disappears by itself after two minutes | Stays until a later deploy on that branch succeeds |
+| The whole screen from 5 minutes before until 2 minutes after the start | Disappears by itself after 30 seconds | Stays until a later deploy on that branch succeeds |
 
 ### Alerts
 
@@ -98,7 +98,7 @@ All images below are rendered from the real firmware code with the host simulato
 | Threads resolved | Señor Code resolved them | |
 |---|---|---|
 | <img src="docs/screens/threads_resolved.png" width="240"> | <img src="docs/screens/senor_resolved.png" width="240"> | |
-| Someone resolved the last of the threads you opened in an open MR (one you commented on in the last 14 days); not when you resolved it yourself. Stays until tapped (opens the MR), until a thread of yours opens again or the MR is merged or closed | The same, when Señor Code (`senorcode`) resolved them | |
+| Someone resolved the last of the threads you opened in an open MR (one you commented on in the last 14 days); not when you resolved it yourself. Leaves after 30 seconds, or when tapped (opens the MR) | The same, when Señor Code (`senorcode`) resolved them | |
 
 | Client comment | Site down | Site back up |
 |---|---|---|
@@ -108,14 +108,14 @@ All images below are rendered from the real firmware code with the host simulato
 | Usage limit | Low battery | Toast |
 |---|---|---|
 | <img src="docs/screens/limit.png" width="240"> | <img src="docs/screens/battery.png" width="240"> | <img src="docs/screens/toast.png" width="240"> |
-| At 80 % of a limit and again at 95 % | Below 20 % and again below 10 % | A session or agent started |
+| At 80 % of a limit and again at 95 % | Below 20 % and again below 10 % | A session or agent started; a swipe on it sends it away |
 
 ### Bliep at rest
 
 | Rest | Bored | Night |
 |---|---|---|
 | <img src="docs/screens/rest.png" width="240"> | <img src="docs/screens/bored.png" width="240"> | <img src="docs/screens/night.png" width="240"> |
-| After 10 quiet minutes, or a swipe up on the overview; Bliep looks around, whistles, bounces, dozes | After 30 quiet minutes | Outside work hours, dimmed to 3 % |
+| After 10 quiet minutes, or a swipe up on the overview; Termi looks around, whistles, bounces, dozes | After 30 quiet minutes | Outside work hours, dimmed to 3 % |
 
 | Webcam on | |
 |---|---|
@@ -127,7 +127,7 @@ All images below are rendered from the real firmware code with the host simulato
 | Searching | Connected | Connection lost |
 |---|---|---|
 | <img src="docs/screens/connect.png" width="240"> | <img src="docs/screens/connected.png" width="240"> | <img src="docs/screens/connect_lost.png" width="240"> |
-| The Bluetooth sign spins away into Bliep with a magnifying glass, and back (also while pairing) | A happy Bliep for a moment | The broken sign spins into an angry Bliep, and back |
+| Radar rings around the tile; the Bluetooth sign spins away into Termi, and back (also while pairing) | The whole screen in lime with a happy Termi, for a moment | The broken sign spins into a worried Termi, and back |
 
 | Firmware update | Update done | Update failed |
 |---|---|---|
@@ -142,7 +142,7 @@ All images below are rendered from the real firmware code with the host simulato
 | Overview | swipe left → right | my merge requests |
 | Overview | swipe top → bottom | Claude usage |
 | Overview | swipe bottom → top | rest screen (until a tap, a swipe or a new alert) |
-| Overview | tap a tile | weather tile → weather, Claude tile → sessions, MR tile → MRs, pipeline tile → pipelines, Bliep → the screen behind its mood |
+| Overview | tap a tile | weather tile → weather, Claude tile → sessions, MR tile → MRs, pipeline tile → pipelines, Termi → the screen behind his mood |
 | Overview | tap the deploy tile | opens the pipeline on your laptop |
 | Overview | tap the appointment | "Meet" opens the call, elsewhere dismisses it from the overview |
 | Sessions, MRs, usage, pipelines, weather | any swipe | back to the overview (also by itself after 60 s) |
@@ -159,14 +159,15 @@ The low-battery card (again below 10 %), the usage-limit card and a site-down al
 sounds mark the Bluetooth link coming and going (at most once a minute each). Not at night; switch them off in the
 companion. The buttons on the side of the board set the volume: **KEY** louder, **BOOT** softer.
 
-New alerts pulse the brightness (more pulses for more urgent ones). The whole picture shifts a few pixels every 20
+New alerts slide in and pulse the brightness (more pulses for more urgent ones). Good news (Claude done, approved,
+passed, live, threads resolved, back up) leaves after 30 seconds; what asks something of you stays until it is dealt with. The whole picture shifts a few pixels every 20
 seconds to keep the AMOLED from burning in.
 
 ### Easter egg: Snake
 
 <img src="docs/screens/snake.png" width="240" align="right">
 
-Tap five times quickly on the overview, next to the tiles (the clock is easiest): Bliep turns into a game of Snake.
+Tap five times quickly on the overview, next to the tiles (the clock is easiest): the board turns into a game of Snake.
 Swipe to steer; the snake gets faster with every bite. Now and then a yellow bonus shows up for 6 seconds (it blinks before it goes): 3 points and 3 cells longer. The high score is kept on the board. After a game over a tap
 plays another round, otherwise the overview comes back after 4 seconds. A new alert ends the game.
 
