@@ -116,7 +116,7 @@ LV_FONT_DECLARE(wi_52);
 #define VOLUME_TRACK 0xE4DEF5 /* the empty part of the bar */
 #define NIGHT_BRIGHTNESS 3
 #define REST_BRIGHTNESS_PCT 50
-#define CAMERA_AGENDA_H 64 /* the next appointment at the bottom of the camera screen */
+#define CAMERA_AGENDA_H 84 /* the next appointment at the bottom of the camera screen */
 #define ATTENTION_BRIGHTNESS 100
 #define PULSE_MS 600
 #define PULSE_STEP_MS 40
@@ -2033,28 +2033,27 @@ static void rec_cb(void *obj, int32_t value)
 static void build_camera_agenda(lv_obj_t *root)
 {
     ui.cm_agenda = tile(root, PAD, SCREEN_SIZE - PAD - CAMERA_AGENDA_H, SCREEN_SIZE - 2 * PAD, CAMERA_AGENDA_H);
-    lv_obj_set_style_pad_hor(ui.cm_agenda, 16, 0);
-    lv_obj_set_style_pad_ver(ui.cm_agenda, 10, 0);
-    lv_obj_set_style_border_color(ui.cm_agenda, lv_color_hex(COLOR_EVENT), 0);
+    lv_obj_set_style_pad_hor(ui.cm_agenda, 18, 0);
+    lv_obj_set_style_pad_ver(ui.cm_agenda, 12, 0);
+    lv_obj_set_flex_flow(ui.cm_agenda, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(ui.cm_agenda, 2, 0);
     caps(ui.cm_agenda, "VOLGENDE AFSPRAAK");
-    ui.cm_ag_line = label(ui.cm_agenda, &mono_14, COLOR_EVENT);
-    lv_obj_align(ui.cm_ag_line, LV_ALIGN_TOP_RIGHT, 0, -2);
-    ui.cm_ag_title = label(ui.cm_agenda, &orb_22, COLOR_WHITE);
-    at_most(ui.cm_ag_title, SCREEN_SIZE - 2 * PAD - 32);
-    lv_obj_align(ui.cm_ag_title, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    ui.cm_ag_title = label(ui.cm_agenda, &outfit_20, COLOR_WHITE);
+    one_line(ui.cm_ag_title, SCREEN_SIZE - 2 * PAD - 36);
+    ui.cm_ag_line = label(ui.cm_agenda, &nunito7_14, COLOR_LABEL);
     lv_obj_set_hidden(ui.cm_agenda, true);
 }
 
 static void build_camera(void)
 {
     lv_obj_t *root = ui.views[VIEW_CAMERA] = view(COLOR_BG);
-    ui.cm_face = view_face(root, TERMI_SIZE_BORED);
-    lv_obj_align(termi_obj(ui.cm_face), LV_ALIGN_CENTER, 0, 4);
+    ui.cm_face = view_face(root, TERMI_SIZE_FAILED); /* clear of the REC line and the appointment under him */
+    lv_obj_align(termi_obj(ui.cm_face), LV_ALIGN_TOP_MID, 0, PAD + BAR_H + 24);
     ui.cm_rec = dot(root, 12);
     set_bg(ui.cm_rec, COLOR_RED);
     loop_anim(ui.cm_rec, rec_cb, 0, 100, 1000, false);
-    ui.cm_since = label(root, &mono_13, COLOR_LABEL);
-    ui.cm_hint = label(root, &mono_13, COLOR_DIM);
+    ui.cm_since = label(root, &nunito7_15, COLOR_LABEL);
+    ui.cm_hint = label(root, &nunito7_13, COLOR_DIM);
     lv_label_set_text(ui.cm_hint, "tik voor overzicht");
     lv_obj_align(ui.cm_hint, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
     build_camera_agenda(root);
@@ -2074,15 +2073,15 @@ static void render_camera_agenda(void)
     }
     char line[64];
     snprintf(line, sizeof(line), "%s · %s", ui.frame.agenda.when, ui.frame.agenda.in);
-    set_upper(ui.cm_ag_title, ui.frame.agenda.title);
+    set_text(ui.cm_ag_title, ui.frame.agenda.title);
     set_text(ui.cm_ag_line, line);
 }
 
 static void render_camera(void)
 {
     char since[40];
-    style_bar(PAD_WIDE, COLOR_RED, COLOR_DIM, "CAMERA//LIVE"); /* a red battery would read as an empty one */
-    snprintf(since, sizeof(since), "REC · CAMERA AAN SINDS %s", ui.frame.camera_since);
+    style_bar(PAD_WIDE, COLOR_RED, COLOR_DIM, "CAMERA · LIVE"); /* a red battery would read as an empty one */
+    snprintf(since, sizeof(since), "Camera aan sinds %s", ui.frame.camera_since);
     set_text(ui.cm_since, since);
     render_camera_agenda();
     termi_set(ui.cm_face, TERMI_IDLE);
