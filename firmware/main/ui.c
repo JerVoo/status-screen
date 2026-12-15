@@ -75,6 +75,7 @@ LV_FONT_DECLARE(wi_52);
 #define COLOR_BORDER COLOR_TRACK
 #define COLOR_OFF COLOR_TRACK
 #define COLOR_LIME 0xC6F432
+#define COLOR_BORED_CLOCK 0x2A1C5C /* the big time behind Termi when he is bored */
 #define COLOR_VIOLET 0x8B5CF6
 #define COLOR_BLACK 0x000000
 #define COLOR_IDLE 0x00F0FF
@@ -128,6 +129,8 @@ LV_FONT_DECLARE(wi_52);
 #define ALERT_PILL_Y (PAD + 30) /* allow/deny and the button: from the bottom, above the footer */
 #define ALERT_PILL_H 36
 #define ALERT_FOOT_H 19
+#define REST_CLOCK_Y 77
+#define BORED_CLOCK_Y 168
 #define ALERT_FOOT_OPA 178 /* the right of the footer on a full-colour alert: .7 */
 #define SLIDE_MS 260
 /* Overview: status card, Termi, three tiles and the clock tile; x, y, w, h also for the taps. */
@@ -195,7 +198,7 @@ typedef struct {
     uint8_t grow;    /* percent above 100 */
 } act_step_t;
 
-/* Timing and moves from steps() in design/screens/Verveeld.dc.html */
+/* Timing and moves from steps() in the rest screen design */
 static const act_step_t ACT_LOOK[] = {
     {TERMI_IDLE, 0, 0, 0, 0}, {TERMI_LOOK_LEFT, -12, 0, 0, 0}, {TERMI_LOOK_RIGHT, 12, 0, 0, 0},
     {TERMI_BLINK, 0, 0, 0, 0}, {TERMI_IDLE, 0, 0, 0, 0},
@@ -217,10 +220,10 @@ typedef struct {
 } act_t;
 
 static const act_t ACTS[] = {
-    {"Bliep kijkt rond", ACT_LOOK, sizeof(ACT_LOOK) / sizeof(ACT_LOOK[0])},
-    {"Bliep fluit een deuntje", ACT_WHISTLE, sizeof(ACT_WHISTLE) / sizeof(ACT_WHISTLE[0])},
-    {"Bliep stuitert", ACT_BOUNCE, sizeof(ACT_BOUNCE) / sizeof(ACT_BOUNCE[0])},
-    {"Bliep dut in", ACT_DOZE, sizeof(ACT_DOZE) / sizeof(ACT_DOZE[0])},
+    {"Termi kijkt rond", ACT_LOOK, sizeof(ACT_LOOK) / sizeof(ACT_LOOK[0])},
+    {"Termi fluit een deuntje", ACT_WHISTLE, sizeof(ACT_WHISTLE) / sizeof(ACT_WHISTLE[0])},
+    {"Termi stuitert", ACT_BOUNCE, sizeof(ACT_BOUNCE) / sizeof(ACT_BOUNCE[0])},
+    {"Termi dut in", ACT_DOZE, sizeof(ACT_DOZE) / sizeof(ACT_DOZE[0])},
 };
 #define ACT_COUNT (int)(sizeof(ACTS) / sizeof(ACTS[0]))
 
@@ -432,9 +435,7 @@ static struct {
     lv_obj_t *al_confetti[CONFETTI_COUNT];
 
     /* rest, bored, night */
-    chroma_t rs_clock;
-    lv_obj_t *rs_frame;
-    lv_obj_t *rs_cursor;
+    lv_obj_t *rs_clock;
     lv_obj_t *rs_date;
     lv_obj_t *rs_wx_icon;
     lv_obj_t *rs_wx_temp;
@@ -2046,62 +2047,43 @@ static void render_alert(void)
 
 /* --- rest, bored, night ---------------------------------------------------------------- */
 
-static void ring_cb(void *obj, int32_t value);
-static void brackets_draw(lv_event_t *event);
 
 static void build_rest(void)
 {
     lv_obj_t *root = ui.views[VIEW_REST] = view(COLOR_BG);
-    /* HUD frame with corner brackets around the clock; its border opacity breathes */
-    ui.rs_frame = box(root);
-    lv_obj_set_size(ui.rs_frame, SCREEN_SIZE - 2 * PAD_WIDE, 178);
-    lv_obj_set_pos(ui.rs_frame, PAD_WIDE, 58);
-    lv_obj_set_style_border_color(ui.rs_frame, lv_color_hex(COLOR_SKY), 0);
-    lv_obj_add_event_cb(ui.rs_frame, brackets_draw, LV_EVENT_DRAW_MAIN_END, NULL);
-    loop_anim(ui.rs_frame, ring_cb, 60, 200, 2400, true);
-    lv_obj_t *mode = label(ui.rs_frame, &mono_12, COLOR_MAGENTA);
-    lv_obj_set_style_text_letter_space(mode, 2, 0);
-    lv_label_set_text(mode, "STANDBY_MODE // IDLE");
-    lv_obj_align(mode, LV_ALIGN_TOP_MID, 0, 14);
-    chroma_create(&ui.rs_clock, ui.rs_frame, &orb_96, COLOR_IDLE);
-    lv_obj_align(ui.rs_clock.box, LV_ALIGN_CENTER, 0, 0);
-    ui.rs_date = label(ui.rs_frame, &mono_16, COLOR_SECONDARY);
-    lv_obj_set_style_text_letter_space(ui.rs_date, 2, 0);
-    lv_obj_align(ui.rs_date, LV_ALIGN_BOTTOM_MID, 0, -14);
+    ui.rs_clock = label(root, &outfit_108, COLOR_WHITE);
+    lv_obj_set_style_text_letter_space(ui.rs_clock, -2, 0);
+    lv_obj_set_pos(ui.rs_clock, PAD_WIDE, REST_CLOCK_Y);
+    ui.rs_date = label(root, &nunito7_20, COLOR_LABEL);
+    lv_obj_set_pos(ui.rs_date, PAD_WIDE, REST_CLOCK_Y + 110);
+    lv_obj_t *wx = row(root, 8);
+    lv_obj_set_pos(wx, PAD_WIDE, REST_CLOCK_Y + 151);
+    ui.rs_wx_icon = label(wx, &wi_21, COLOR_LIME);
+    ui.rs_wx_temp = label(wx, &outfit_22, COLOR_WHITE);
+    ui.rs_wx_text = label(wx, &nunito7_17, COLOR_LABEL);
+    at_most(ui.rs_wx_text, SCREEN_SIZE - 2 * PAD_WIDE - 90);
 
-    lv_obj_t *wx = row(root, 10);
-    lv_obj_set_pos(wx, PAD_WIDE, 254);
-    ui.rs_wx_icon = label(wx, &wi_34, COLOR_MAGENTA);
-    ui.rs_wx_temp = label(wx, &orb_19, COLOR_WHITE);
-    ui.rs_wx_text = label(wx, &mono_14, COLOR_LABEL);
-    lv_obj_set_style_text_letter_space(ui.rs_wx_text, 1, 0);
-
-    lv_obj_t *term = column(root, 5);
-    lv_obj_align(term, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -(PAD_WIDE + 6));
-    ui.rs_since = label(term, &mono_13, COLOR_LABEL);
-    lv_obj_t *quiet = label(term, &mono_13, COLOR_DIM);
-    lv_label_set_text(quiet, "> GEEN SESSIES OF MELDINGEN");
-    lv_obj_t *act = row(term, 0);
-    ui.rs_act = label(act, &mono_13, COLOR_SKY);
-    ui.rs_cursor = cursor(act, COLOR_SKY);
-    for (int i = 0; i < 3; i++) {
-        lv_obj_set_style_text_letter_space(lv_obj_get_child(term, i), 1, 0);
-    }
+    lv_obj_t *quiet = column(root, 4);
+    lv_obj_align(quiet, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -(PAD_WIDE + 12));
+    ui.rs_since = label(quiet, &nunito_13, COLOR_DIM);
+    lv_obj_set_style_text_letter_space(ui.rs_since, 1, 0);
+    lv_label_set_text(label(quiet, &nunito7_13, COLOR_DIM), "geen actieve sessies of meldingen");
+    ui.rs_act = label(quiet, &nunito7_13, COLOR_LABEL);
     ui.rs_face = view_face(root, TERMI_SIZE_REST);
-    lv_obj_align(termi_obj(ui.rs_face), LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE + 6, -PAD_WIDE + 6);
+    lv_obj_align(termi_obj(ui.rs_face), LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
 }
 
 static void build_bored(void)
 {
     lv_obj_t *root = ui.views[VIEW_BORED] = view(COLOR_BG);
-    ui.bd_clock = label(root, &orb_118, 0x1E1538);
+    ui.bd_clock = label(root, &outfit_130, COLOR_BORED_CLOCK);
     lv_obj_set_style_text_letter_space(ui.bd_clock, -2, 0);
-    lv_obj_align(ui.bd_clock, LV_ALIGN_TOP_MID, 0, 160);
+    lv_obj_align(ui.bd_clock, LV_ALIGN_TOP_MID, 0, BORED_CLOCK_Y);
     ui.bd_face = view_face(root, TERMI_SIZE_BORED);
-    lv_obj_align(termi_obj(ui.bd_face), LV_ALIGN_CENTER, 0, 4);
-    ui.bd_act = label(root, &mono_13, COLOR_LABEL);
+    lv_obj_align(termi_obj(ui.bd_face), LV_ALIGN_CENTER, 0, 0);
+    ui.bd_act = label(root, &nunito7_13, COLOR_LABEL);
     lv_obj_align(ui.bd_act, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -PAD_WIDE);
-    lv_obj_t *hint = label(root, &mono_13, COLOR_DIM);
+    lv_obj_t *hint = label(root, &nunito7_13, COLOR_DIM);
     lv_label_set_text(hint, "tik om wakker te maken");
     lv_obj_align(hint, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
 }
@@ -2426,19 +2408,17 @@ static void render_rest(void)
 {
     char clock[8];
     char since[32];
-    char act[40];
     format_clock(clock, sizeof(clock));
-    style_bar(PAD_WIDE, COLOR_DIM, COLOR_DIM, "SYS://STANDBY");
-    chroma_set(&ui.rs_clock, clock);
-    set_upper(ui.rs_date, ui.frame.rest.date);
+    style_bar(PAD_WIDE, COLOR_DIM, COLOR_DIM, "RUSTSCHERM");
+    set_text(ui.rs_clock, clock);
+    set_text(ui.rs_date, ui.frame.rest.date);
     const char *glyph = ui.frame.weather.valid ? weather_glyph(ui.frame.weather.icon) : NULL;
     set_text(ui.rs_wx_icon, glyph != NULL ? glyph : "");
     set_text(ui.rs_wx_temp, ui.frame.weather.valid ? ui.frame.weather.temp : "");
-    set_upper(ui.rs_wx_text, ui.frame.rest.weather);
-    snprintf(since, sizeof(since), "> IDLE SINDS %s", ui.frame.rest.since);
+    set_text(ui.rs_wx_text, ui.frame.rest.weather);
+    snprintf(since, sizeof(since), "STIL SINDS %s", ui.frame.rest.since);
     set_text(ui.rs_since, since);
-    snprintf(act, sizeof(act), "> %s", ui.act >= 0 ? ACTS[ui.act].name : "STANDBY");
-    set_upper(ui.rs_act, act);
+    set_text(ui.rs_act, ui.act >= 0 ? ACTS[ui.act].name : "");
     if (ui.act < 0) {
         termi_set(ui.rs_face, TERMI_IDLE);
     }
@@ -2448,7 +2428,7 @@ static void render_bored(void)
 {
     char clock[8];
     format_clock(clock, sizeof(clock));
-    style_bar(PAD_WIDE, COLOR_DIM, COLOR_DIM, "BLIEP VERVEELT ZICH");
+    style_bar(PAD_WIDE, COLOR_DIM, COLOR_DIM, "VERVEELD");
     set_text(ui.bd_clock, clock);
     set_text(ui.bd_act, ui.act >= 0 ? ACTS[ui.act].name : "");
     if (ui.act < 0) {
