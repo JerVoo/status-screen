@@ -21,6 +21,9 @@ log = logging.getLogger("bliep.gitlab")
 
 FIRST_POLL_WINDOW = 15 * 60
 EVENT_RETENTION = 24 * 3600
+# A client comment goes after a day and is then dropped: well before a tap on it is forgotten (store.ACK_TTL),
+# so it never comes back.
+CLIENT_COMMENT_SECONDS = 24 * 3600
 LABEL_APPROVED = "Code review::approved"
 LABEL_DENIED = "Code review::denied"
 DEVELOPER_ACCESS = 30
@@ -588,7 +591,7 @@ class Poller(poller.Poller):
             for event in new_events:
                 events.setdefault(event["id"], event)
             for event in events.values():
-                self._update_active(event, active_changes, recovered)
+                self._update_active(event, active_changes, recovered, now)
             gitlab["events"] = [e for e in events.values() if e["active"] or now - e["at"] < EVENT_RETENTION]
             summary["pipelines_failed"] = sum(
                 1 for e in gitlab["events"] if e["kind"] in FAILED_KINDS and e["active"])
@@ -607,9 +610,11 @@ class Poller(poller.Poller):
             self.store.changed(significant=before != after)
 
     @staticmethod
-    def _update_active(event: dict, active_changes: set[str], recovered: set) -> None:
+    def _update_active(event: dict, active_changes: set[str], recovered: set, now: float) -> None:
         if not event["active"]:
             return
+        if event["kind"] == "client_comment":
+            event["active"] = now - event["at"] < CLIENT_COMMENT_SECONDS
         if event["kind"] == "mr_changes_requested" or event["kind"] in THREAD_KINDS:
             event["active"] = event["id"] in active_changes
         if event["kind"] not in FAILED_KINDS:

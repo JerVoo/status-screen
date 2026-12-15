@@ -134,6 +134,18 @@ class PollerTest(unittest.TestCase):
         self.assertEqual(events[0]["kind"], "client_comment")
         self.assertEqual(events[0]["body"], "acme/magento2 · #1234 · Sanne\nPrijzen ontbreken")
 
+    def test_client_comment_goes_after_a_day(self) -> None:
+        self.poll()
+        self.client.issues[0]["updated_at"] = "i2"
+        self.client.issue_notes = [{"id": 6, "system": False, "author": {"id": 9, "name": "Sanne", "username": "sanne"}}]
+        events = self.poll()
+        self.assertEqual([e["kind"] for e in events], ["client_comment"])
+        events[0]["at"] -= gitlab.CLIENT_COMMENT_SECONDS - 60
+        self.assertEqual(len(self.poll()), 1)  # still there just before the day is over
+        events[0]["at"] -= 120
+        self.poll()
+        self.assertEqual(self.store.data["gitlab"]["events"], [])  # off and dropped: it cannot come back
+
     def test_colleague_comment_is_ignored(self) -> None:
         self.poll()
         self.client.issues[0]["updated_at"] = "i2"
