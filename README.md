@@ -315,7 +315,7 @@ make -C tools/sim
 - **Termi**: `design/termi/*.svg` (body and a face per mood), rendered by `tools/gen_termi.py`.
 - **Sounds**: `tools/gen_sounds.py` synthesises the warning sounds (battery low, Claude limit, site down) into
   `design/sounds/*.wav`; the companion's **Bordje** tab plays them and the firmware embeds them.
-- **Fonts**: `tools/gen_fonts.sh` converts Orbitron, Share Tech Mono and Weather Icons with `lv_font_conv`.
+- **Fonts**: `tools/gen_fonts.sh` converts Outfit, Nunito Sans and Weather Icons with `lv_font_conv`.
 - **Simulator**: `tools/sim` builds the real `ui.c`, `frame.c` and `termi.c` with LVGL for the host and renders frames
   from `bridge/bliep/demo.py` to images.
 
@@ -333,5 +333,5 @@ make -C tools/sim
 
 ## Fonts and licences
 
-Orbitron, Share Tech Mono and Weather Icons (Erik Flowers) are licensed under the SIL Open Font License 1.1; the
+Outfit, Nunito Sans and Weather Icons (Erik Flowers) are licensed under the SIL Open Font License 1.1; the
 licences are in [`tools/fonts/`](tools/fonts). The firmware embeds converted subsets of them.

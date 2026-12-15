@@ -15,13 +15,10 @@
   files). Each sound is layered from a few small instruments (FM bell, wooden tick, gliding tone, crackle) with an echo
   and a high-pass for the small speaker; the output is deterministic.
 - `gen_fonts.sh` (needs `npx`, uses `lv_font_conv@1.5.2`): converts the fonts in `tools/fonts/` to LVGL fonts.
-  Put these OFL fonts in `tools/fonts/` first (from Fontsource, e.g. `https://cdn.jsdelivr.net/npm/@fontsource/orbitron/files/`):
-  `orbitron-latin-900-normal.woff`, `share-tech-mono-latin-400-normal.woff`, and
-  `weathericons-regular-webfont.ttf` (https://erikflowers.github.io/weather-icons/). Their licences are next to them
-  (`*-OFL.txt`). Orbitron lacks a few Latin-1 characters (· « » © Ø ...); those come from Share Tech Mono. Large
-  Orbitron sizes hold digits only to save flash; a new weather icon must be added to `WI` here and to
-  `WEATHER_ICONS` in `firmware/main/ui.c`.
+  Put these OFL fonts in `tools/fonts/` first; their licences are next to them (`*-OFL.txt`). Weather Icons:
+  `weathericons-regular-webfont.ttf` (https://erikflowers.github.io/weather-icons/); a new weather icon must be added
+  to `WI` here and to `WEATHER_ICONS` in `firmware/main/ui.c`.
   The Termi design uses Outfit (`outfit-latin-700/800-normal.woff`, `outfit_*`/`outfit7_*`) and Nunito Sans
   (`nunito-sans-latin-700/800-normal.woff`, `nunito_*`/`nunito7_*`) from Fontsource
   (`https://cdn.jsdelivr.net/fontsource/fonts/<family>@5/latin-<weight>-normal.woff`, saved under the name above), in
-  the sizes of the screen designs (`design/screens`); Outfit 22, 30, 38, 46, 108 and 130 hold numbers only.
+  the sizes of the screen designs; Outfit 22, 30, 38, 46, 108 and 130 hold numbers only.

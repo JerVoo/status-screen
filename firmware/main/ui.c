@@ -9,20 +9,7 @@
 #include "termi.h"
 #include "snake.h"
 
-/* Fonts (tools/gen_fonts.sh): Orbitron Black (orb_) is digits-only at 19 and from 42 up; Share Tech Mono (mono_). */
-LV_FONT_DECLARE(orb_17);
-LV_FONT_DECLARE(orb_19);
-LV_FONT_DECLARE(orb_22);
-LV_FONT_DECLARE(orb_24);
-LV_FONT_DECLARE(orb_29);
-LV_FONT_DECLARE(orb_42);
-LV_FONT_DECLARE(orb_45);
-LV_FONT_DECLARE(orb_96);
-LV_FONT_DECLARE(orb_118);
-LV_FONT_DECLARE(mono_12);
-LV_FONT_DECLARE(mono_13);
-LV_FONT_DECLARE(mono_14);
-LV_FONT_DECLARE(mono_16);
+/* Fonts (tools/gen_fonts.sh) */
 LV_FONT_DECLARE(wi_21);
 LV_FONT_DECLARE(wi_34);
 /* Outfit (outfit_ 800, outfit7_ 700) for time, headings and numbers; Nunito Sans (nunito_ 800, nunito7_ 700) for the
@@ -70,24 +57,16 @@ LV_FONT_DECLARE(wi_52);
 #define COLOR_TRACK 0x33246B
 #define COLOR_WHITE 0xF4F0FF
 #define COLOR_LABEL 0xA99BD6
-#define COLOR_SECONDARY 0xA99BD6
 #define COLOR_DIM 0x6E62A0
 #define COLOR_BORDER COLOR_TRACK
-#define COLOR_OFF COLOR_TRACK
 #define COLOR_LIME 0xC6F432
 #define COLOR_BORED_CLOCK 0x2A1C5C /* the big time behind Termi when he is bored */
 #define COLOR_VIOLET 0x8B5CF6
 #define COLOR_BLACK 0x000000
-#define COLOR_IDLE 0x00F0FF
 #define COLOR_RED 0xFF4D5E
 #define COLOR_ORANGE 0xFFA23A
 #define COLOR_YELLOW 0xFFD03A
 #define COLOR_CYAN 0x7FE3F0 /* Bluetooth (same as CYAN in the bridge) */
-#define COLOR_SKY 0x00F0FF
-#define COLOR_BLUE 0x00C8FF
-#define COLOR_MAGENTA 0xFF2A6D
-#define COLOR_EVENT 0x4D7CFF /* appointments (same as EVENT in the bridge) */
-#define COLOR_SUN 0xF9F002
 
 #define TICK_MS 1000
 #define LINK_GRACE_S 15
@@ -95,7 +74,7 @@ LV_FONT_DECLARE(wi_52);
 #define WAKE_MS 60000
 #define LONG_PRESS_MS 3000
 #define MAX_AHEAD_MS 600000 /* no "next ..." moment is planned further ahead: one that is, is stale (wraparound) */
-#define BLINK_MS 4000       /* Bliep blinks every 4 to 8 s */
+#define BLINK_MS 4000       /* Termi blinks every 4 to 8 s */
 #define ACT_START_MS 3000   /* first idle act this long after the rest or bored screen appears */
 #define ACT_PAUSE_MS 20000  /* then one every 20 to 40 s */
 #define OVERLAY_W 360
@@ -2363,13 +2342,13 @@ typedef enum {
     CONNECT_OK,
 } connect_mode_t;
 
-#define CONNECT_MORPH_MS 800 /* Bluetooth sign to Bliep, and back */
+#define CONNECT_MORPH_MS 800 /* Bluetooth sign to Termi, and back */
 #define CONNECT_HOLD_MS 1400
 #define MORPH_STEPS 1000
 #define MORPH_RUNE_END 600   /* of MORPH_STEPS: the sign is gone */
-#define MORPH_FACE_START 400 /* Bliep starts to grow while the sign still spins away */
+#define MORPH_FACE_START 400 /* Termi starts to grow while the sign still spins away */
 #define MORPH_SPIN 180       /* degrees the sign turns as it goes */
-#define MORPH_BUMP 32        /* overshoot as Bliep pops up, of 256 */
+#define MORPH_BUMP 32        /* overshoot as Termi pops up, of 256 */
 #define MORPH_PEAK 750       /* of the face's stage: largest here, then it settles */
 #define RUNE_BOX 98          /* room for the sign to turn in */
 #define RUNE_CX 27           /* centre of BT_BIG */
@@ -2580,7 +2559,7 @@ static void morph_rune(int32_t gone)
     lv_obj_set_style_opa(ui.cn_rune_box, (lv_opa_t)(LV_OPA_COVER - LV_OPA_COVER * gone / MORPH_STEPS), 0);
 }
 
-/* Grows past its size up to MORPH_PEAK, then settles: Bliep pops up. */
+/* Grows past its size up to MORPH_PEAK, then settles: Termi pops up. */
 static void morph_face(int32_t grown)
 {
     int32_t top = 256 + MORPH_BUMP;
@@ -2593,8 +2572,8 @@ static void morph_face(int32_t grown)
     lv_obj_set_style_opa(ui.cn_face_box, (lv_opa_t)(LV_OPA_COVER * shown / MORPH_STEPS), 0);
 }
 
-/* Bluetooth sign and Bliep take turns in the disc: the sign spins and shrinks away while Bliep pops up from the
- * middle, overshooting a little. Played backwards Bliep shrinks and the sign spins back. */
+/* Bluetooth sign and Termi take turns in the tile: the sign spins and shrinks away while Termi pops up from the
+ * middle, overshooting a little. Played backwards Termi shrinks and the sign spins back. */
 static void morph_cb(void *obj, int32_t value)
 {
     LV_UNUSED(obj);
@@ -2618,7 +2597,7 @@ static void start_morphing(void)
     lv_anim_start(&anim);
 }
 
-/* Look of each state: colour, Bliep's mood, broken sign, texts. Set once per change of state. */
+/* Look of each state: colour, Termi's mood, broken sign, texts. Set once per change of state. */
 static void style_connect(connect_mode_t mode)
 {
     static const struct {
@@ -3439,7 +3418,7 @@ static void open_view(view_t target, lv_dir_t from)
     ui.slide_from = LV_DIR_NONE; /* no view switch happened: do not animate a later, frame-driven one */
 }
 
-/* Bliep opens the screen behind what it says: a red pipeline, a denied MR, high usage, otherwise the sessions. */
+/* Termi opens the screen behind what it says: a red pipeline, a denied MR, high usage, otherwise the sessions. */
 static view_t bliep_target(void)
 {
     static const struct {
@@ -3878,7 +3857,7 @@ void ui_set_link(const ui_link_t *link)
     }
     bool found = !ui.link.connected && link->connected && ui.view == VIEW_CONNECT;
     if (found) {
-        ui.celebrate_until = now_ms() + CELEBRATE_MS; /* a happy Bliep before the overview takes over */
+        ui.celebrate_until = now_ms() + CELEBRATE_MS; /* a happy Termi before the overview takes over */
     }
     ui.link = *link;
     render();
