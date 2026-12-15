@@ -591,12 +591,12 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color)
     return obj;
 }
 
-/* Upper-case tile label in HUD style: "CLAUDE//" */
+/* Small upper-case name at the top of a tile, e.g. "KOMENDE UREN" */
 static lv_obj_t *caps(lv_obj_t *parent, const char *text)
 {
-    lv_obj_t *obj = label(parent, &mono_12, COLOR_LABEL);
+    lv_obj_t *obj = label(parent, &nunito_12, COLOR_LABEL);
     lv_obj_set_style_text_letter_space(obj, 1, 0);
-    lv_label_set_text_fmt(obj, "%s//", text);
+    lv_label_set_text(obj, text);
     return obj;
 }
 
@@ -1403,10 +1403,10 @@ static void build_hour(lv_obj_t *parent, hour_col_t *h)
 {
     h->col = column(parent, 0);
     lv_obj_set_flex_align(h->col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    h->time = label(h->col, &mono_13, COLOR_LABEL);
-    h->icon = label(h->col, &wi_34, COLOR_SECONDARY);
-    h->temp = label(h->col, &orb_19, COLOR_WHITE);
-    h->chance = label(h->col, &mono_12, COLOR_BLUE);
+    h->time = label(h->col, &nunito7_13, COLOR_LABEL);
+    h->icon = label(h->col, &wi_34, COLOR_WHITE);
+    h->temp = label(h->col, &outfit_22, COLOR_WHITE);
+    h->chance = label(h->col, &nunito_12, COLOR_CYAN);
 }
 
 static void build_weather(void)
@@ -1417,15 +1417,15 @@ static void build_weather(void)
     lv_obj_set_style_pad_hor(now, 18, 0);
     lv_obj_t *big = row(now, 12);
     lv_obj_align(big, LV_ALIGN_LEFT_MID, 0, -6);
-    ui.wx_icon = label(big, &wi_52, COLOR_SUN);
-    ui.wx_temp = label(big, &orb_45, COLOR_WHITE);
+    ui.wx_icon = label(big, &wi_52, COLOR_LIME);
+    ui.wx_temp = label(big, &outfit_46, COLOR_WHITE);
     lv_obj_t *text = column(now, 4);
     lv_obj_align(text, LV_ALIGN_LEFT_MID, 196, 0);
-    ui.wx_text = label(text, &mono_16, COLOR_WHITE);
+    ui.wx_text = label(text, &nunito7_17, COLOR_WHITE);
     one_line(ui.wx_text, 206);
-    ui.wx_range = label(text, &mono_14, COLOR_SECONDARY);
+    ui.wx_range = label(text, &nunito7_14, COLOR_LABEL);
     one_line(ui.wx_range, 206);
-    ui.wx_sun = label(text, &mono_14, COLOR_LABEL);
+    ui.wx_sun = label(text, &nunito7_14, COLOR_DIM);
     one_line(ui.wx_sun, 206);
 
     lv_obj_t *hours = tile(root, PAD, 178, SCREEN_SIZE - 2 * PAD, 152);
@@ -1444,18 +1444,18 @@ static void build_weather(void)
     lv_obj_set_style_pad_hor(rain, 18, 0);
     lv_obj_set_style_pad_ver(rain, 12, 0);
     caps(rain, "NEERSLAG 2 UUR");
-    ui.wx_note = label(rain, &mono_13, COLOR_BLUE);
+    ui.wx_note = label(rain, &nunito7_13, COLOR_CYAN);
     lv_obj_align(ui.wx_note, LV_ALIGN_TOP_RIGHT, 0, -2);
     int gap = (SCREEN_SIZE - 2 * PAD - 36 - FRAME_RAIN * RAIN_BAR_W) / (FRAME_RAIN - 1);
     for (int i = 0; i < FRAME_RAIN; i++) {
-        ui.wx_rain[i] = filled(rain, COLOR_BORDER, 4);
+        ui.wx_rain[i] = filled(rain, COLOR_TRACK, 4);
         lv_obj_set_width(ui.wx_rain[i], RAIN_BAR_W);
         lv_obj_align(ui.wx_rain[i], LV_ALIGN_BOTTOM_LEFT, i * (RAIN_BAR_W + gap), -18);
     }
     static const char *const MARKS[] = {"nu", "+1 u", "+2 u"};
     static const lv_align_t ALIGNS[] = {LV_ALIGN_BOTTOM_LEFT, LV_ALIGN_BOTTOM_MID, LV_ALIGN_BOTTOM_RIGHT};
     for (int i = 0; i < 3; i++) {
-        lv_obj_t *mark = label(rain, &mono_12, COLOR_LABEL);
+        lv_obj_t *mark = label(rain, &nunito7_13, COLOR_DIM);
         lv_label_set_text(mark, MARKS[i]);
         lv_obj_align(mark, ALIGNS[i], 0, 0);
     }
@@ -1492,7 +1492,7 @@ static void render_weather_detail(void)
         int value = i < wx->rain_count ? wx->rain[i] : 0;
         int height = (value > RAIN_FULL ? RAIN_FULL : value) * RAIN_BAR_H / RAIN_FULL;
         lv_obj_set_height(ui.wx_rain[i], height < 4 ? 4 : height);
-        set_bg(ui.wx_rain[i], value > 0 ? COLOR_BLUE : COLOR_BORDER);
+        set_bg(ui.wx_rain[i], value > 0 ? COLOR_CYAN : COLOR_TRACK);
     }
     set_text(ui.wx_note, wx->note);
 }
