@@ -344,12 +344,11 @@ make -C tools/sim
 
 - **Local API** (127.0.0.1 only): `GET /status`, `/state`, `/frame`; `POST /demo {"screen": "…"}`, `/ack`, `/pair`,
   `/reload`, `/gitlab/poll`, `/firmware {"path": "…"}`, `/firmware/abort`. See [bridge/README.md](bridge/README.md).
-- **Faces**: `design/faces/*.svg` and `design/accessories/*.svg`, rendered by `tools/gen_faces.py` into blocky pixel
-  art with a soft glow.
+- **Termi**: `design/termi/*.svg` (body and a face per mood), rendered by `tools/gen_termi.py`.
 - **Sounds**: `tools/gen_sounds.py` synthesises the warning sounds (battery low, Claude limit, site down) into
   `design/sounds/*.wav`; the companion's **Bordje** tab plays them and the firmware embeds them.
 - **Fonts**: `tools/gen_fonts.sh` converts Orbitron, Share Tech Mono and Weather Icons with `lv_font_conv`.
-- **Simulator**: `tools/sim` builds the real `ui.c`, `frame.c` and `face.c` with LVGL for the host and renders frames
+- **Simulator**: `tools/sim` builds the real `ui.c`, `frame.c` and `termi.c` with LVGL for the host and renders frames
   from `bridge/bliep/demo.py` to images.
 
 ## Repository layout

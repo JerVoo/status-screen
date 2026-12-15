@@ -7,7 +7,7 @@
 #include <sys/time.h>
 #include <time.h>
 
-#include "face.h"
+#include "termi.h"
 #include "snake.h"
 
 /* Cyberpunk fonts (tools/gen_fonts.sh): Orbitron Black (orb_) is digits-only at 13, 19 and from 31 up; Share Tech Mono (mono_). */
@@ -51,8 +51,6 @@ LV_FONT_DECLARE(wi_52);
 #define COLOR_OFF 0x2E2450
 #define COLOR_BLACK 0x000000
 #define COLOR_IDLE 0x00F0FF
-#define COLOR_REST_FACE 0x6FD6E2
-#define COLOR_SLEEP 0x7B5CFF
 #define COLOR_RED 0xFF2E63
 #define COLOR_ORANGE 0xFF8A00
 #define COLOR_YELLOW 0xF9F002
@@ -125,7 +123,7 @@ LV_FONT_DECLARE(wi_52);
 #define HAZARD_H 12
 #define HAZARD_STRIPE 12 /* black stripe width; yellow gap of the same width */
 #define SEGMENTS 20 /* activity bar in the Bliep tile */
-#define XP_W (SCREEN_SIZE - 2 * PAD - FACE_SIZE_TILE - 32) /* XP bar in the Bliep tile, under the text */
+#define XP_W (SCREEN_SIZE - 2 * PAD - TERMI_SIZE_ALERT - 32) /* XP bar in the Bliep tile, under the text */
 #define UPDATE_SEGMENTS 24
 #define DEPLOY_SEGMENTS 30
 #define GRID_STEP 24
@@ -161,7 +159,7 @@ static const struct {
 } SWIPES[] = {{LV_DIR_LEFT, VIEW_SESSIONS}, {LV_DIR_RIGHT, VIEW_MRS}, {LV_DIR_BOTTOM, VIEW_USAGE}};
 
 typedef struct {
-    face_id_t mood;
+    termi_mood_t mood;
     int8_t dx;
     int8_t dy;
     int8_t rotation; /* degrees */
@@ -170,17 +168,17 @@ typedef struct {
 
 /* Timing and moves from steps() in design/screens/Verveeld.dc.html */
 static const act_step_t ACT_LOOK[] = {
-    {FACE_IDLE, 0, 0, 0, 0}, {FACE_LOOK_LEFT, -12, 0, 0, 0}, {FACE_LOOK_RIGHT, 12, 0, 0, 0},
-    {FACE_BLINK, 0, 0, 0, 0}, {FACE_IDLE, 0, 0, 0, 0},
+    {TERMI_IDLE, 0, 0, 0, 0}, {TERMI_LOOK_LEFT, -12, 0, 0, 0}, {TERMI_LOOK_RIGHT, 12, 0, 0, 0},
+    {TERMI_BLINK, 0, 0, 0, 0}, {TERMI_IDLE, 0, 0, 0, 0},
 };
 static const act_step_t ACT_WHISTLE[] = {
-    {FACE_WHISTLE, 0, -6, -5, 0}, {FACE_WHISTLE, 0, 0, 5, 0}, {FACE_WHISTLE, 0, -6, -5, 0}, {FACE_WHISTLE, 0, 0, 5, 0},
+    {TERMI_WHISTLE, 0, -6, -5, 0}, {TERMI_WHISTLE, 0, 0, 5, 0}, {TERMI_WHISTLE, 0, -6, -5, 0}, {TERMI_WHISTLE, 0, 0, 5, 0},
 };
 static const act_step_t ACT_BOUNCE[] = {
-    {FACE_HAPPY, 0, -40, 0, 0}, {FACE_HAPPY, 0, 0, 0, 0}, {FACE_HAPPY, 0, -22, 0, 0}, {FACE_HAPPY, 0, 0, 0, 0},
+    {TERMI_HAPPY, 0, -40, 0, 0}, {TERMI_HAPPY, 0, 0, 0, 0}, {TERMI_HAPPY, 0, -22, 0, 0}, {TERMI_HAPPY, 0, 0, 0, 0},
 };
 static const act_step_t ACT_DOZE[] = {
-    {FACE_YAWN, 0, 0, 0, 6}, {FACE_BLINK, 0, 0, 0, 0}, {FACE_SLEEP, 0, 0, 0, 0}, {FACE_SLEEP, 0, 0, 0, 0},
+    {TERMI_YAWN, 0, 0, 0, 6}, {TERMI_BLINK, 0, 0, 0, 0}, {TERMI_SLEEP, 0, 0, 0, 0}, {TERMI_SLEEP, 0, 0, 0, 0},
 };
 
 typedef struct {
@@ -351,7 +349,7 @@ static struct {
     lv_obj_t *ov_ag_title;
     lv_obj_t *ov_ag_line;
     lv_obj_t *ov_ag_meet; /* a tap here opens the Meet, elsewhere on the tile dismisses the appointment */
-    face_t *ov_face;
+    termi_t *ov_face;
     lv_obj_t *ov_title;
     lv_obj_t *ov_name; /* "BLIEP.EXE // LVL 03" */
     lv_obj_t *ov_xp;   /* thin XP bar along the bottom of the Bliep tile */
@@ -381,11 +379,11 @@ static struct {
     /* usage */
     usage_bar_t us_bars[2];
     lv_obj_t *us_box;
-    face_t *us_face;
+    termi_t *us_face;
     lv_obj_t *us_msg;
 
     /* alert */
-    face_t *al_face;
+    termi_t *al_face;
     lv_obj_t *al_tag;
     lv_obj_t *al_ago;
     alert_card_t al_cards[FRAME_CARDS];
@@ -415,18 +413,18 @@ static struct {
     lv_obj_t *rs_wx_text;
     lv_obj_t *rs_since;
     lv_obj_t *rs_act;
-    face_t *rs_face;
+    termi_t *rs_face;
     lv_obj_t *bd_clock;
     lv_obj_t *bd_act;
-    face_t *bd_face;
-    face_t *nt_face;
+    termi_t *bd_face;
+    termi_t *nt_face;
     lv_obj_t *cm_rec;
     lv_obj_t *cm_since;
     lv_obj_t *cm_hint;
     lv_obj_t *cm_agenda; /* the next appointment, when it is within 30 minutes */
     lv_obj_t *cm_ag_title;
     lv_obj_t *cm_ag_line;
-    face_t *cm_face;
+    termi_t *cm_face;
 
     /* connection */
     lv_obj_t *cn_ring;
@@ -441,7 +439,7 @@ static struct {
     lv_obj_t *cn_face_box;
     lv_obj_t *cn_crack;
     lv_obj_t *cn_badge;
-    face_t *cn_face;
+    termi_t *cn_face;
     int cn_mode; /* connect_mode_t shown, -1 = none yet */
     uint32_t celebrate_until;
 
@@ -467,7 +465,7 @@ static struct {
     segbar_t up_bar;
     chroma_t up_pct;
     lv_obj_t *up_note;
-    face_t *up_face;
+    termi_t *up_face;
     bool updating;
     ui_update_t update_state;
     int update_pct;
@@ -481,7 +479,7 @@ static struct {
     lv_obj_t *volume_cells[UI_VOLUME_STEPS];
     lv_timer_t *volume_timer;
 
-    face_t *faces[2]; /* faces of the visible view, freed when it is replaced */
+    termi_t *faces[2]; /* faces of the visible view, freed when it is replaced */
     int face_count;
 
     frame_t frame;
@@ -499,8 +497,7 @@ static struct {
     bool long_press_done;
     int act;
     int act_step;
-    face_t *act_face;
-    uint32_t act_color;
+    termi_t *act_face;
     lv_timer_t *act_timer;
     uint32_t next_act_at;
     uint32_t next_blink_at;
@@ -983,44 +980,13 @@ static lv_obj_t *view(uint32_t bg)
     return obj;
 }
 
-/* Bliep wears today's accessory everywhere, on an alert in the alert's ink so it shows on the colour. An alert with
- * accessories of its own (Señor Code's sombrero and moustache) puts those on instead, in their own colours. */
-_Static_assert(FRAME_ALERT_ACCS <= FACE_ACC_SLOTS, "an alert wears at most FACE_ACC_SLOTS accessories");
-
-static bool searching(void);
-
-static void wear(face_t *face)
-{
-    if (face == ui.cm_face) {
-        face_wear(face, 0, "webcam", COLOR_RED);
-        face_wear(face, 1, NULL, 0);
-        return;
-    }
-    if (face == ui.cn_face && searching()) {
-        face_wear(face, 0, "magnifier", COLOR_MAGENTA);
-        face_wear(face, 1, NULL, 0);
-        return;
-    }
-    bool alert = face == ui.al_face;
-    if (alert && ui.frame.alert.acc_count > 0) {
-        for (int slot = 0; slot < FACE_ACC_SLOTS; slot++) {
-            const frame_acc_t *acc = slot < ui.frame.alert.acc_count ? &ui.frame.alert.accs[slot] : NULL;
-            face_wear(face, slot, acc ? acc->name : NULL, acc ? acc->color : 0);
-        }
-        return;
-    }
-    face_wear(face, 0, ui.frame.overview.acc, alert ? ui.frame.alert.ink : ui.frame.overview.acc_color);
-    face_wear(face, 1, NULL, 0);
-}
-
-static face_t *view_face(lv_obj_t *parent, int size)
+static termi_t *view_face(lv_obj_t *parent, int size)
 {
     if (ui.face_count >= (int)(sizeof(ui.faces) / sizeof(ui.faces[0]))) {
         LV_LOG_ERROR("a view has at most two faces");
         abort(); /* a bug in a builder: a face that is not tracked would never be freed */
     }
-    face_t *face = face_create(parent, size);
-    wear(face);
+    termi_t *face = termi_create(parent, size);
     ui.faces[ui.face_count++] = face;
     return face;
 }
@@ -1300,16 +1266,16 @@ static void build_overview(void)
     lv_obj_t *bliep = ui.ov_bliep = tile(root, PAD, BLIEP_Y, SCREEN_SIZE - 2 * PAD, BLIEP_H);
     lv_obj_set_style_border_color(bliep, lv_color_hex(0x1F6F80), 0);
     lv_obj_set_style_pad_all(bliep, 0, 0);
-    ui.ov_face = view_face(bliep, FACE_SIZE_TILE);
-    lv_obj_align(face_obj(ui.ov_face), LV_ALIGN_LEFT_MID, 6, 0);
+    ui.ov_face = view_face(bliep, TERMI_SIZE_ALERT);
+    lv_obj_align(termi_obj(ui.ov_face), LV_ALIGN_LEFT_MID, 6, 0);
     lv_obj_t *text = column(bliep, 5);
-    lv_obj_align(text, LV_ALIGN_LEFT_MID, FACE_SIZE_TILE + 16, 0);
+    lv_obj_align(text, LV_ALIGN_LEFT_MID, TERMI_SIZE_ALERT + 16, 0);
     lv_obj_t *name = ui.ov_name = label(text, &mono_12, COLOR_MAGENTA);
     lv_obj_set_style_text_letter_space(name, 1, 0);
     lv_label_set_text(name, "BLIEP.EXE // STATUS");
     lv_obj_t *xp_track = filled(bliep, COLOR_BORDER, 0);
     lv_obj_set_size(xp_track, XP_W, 3);
-    lv_obj_align(xp_track, LV_ALIGN_BOTTOM_LEFT, FACE_SIZE_TILE + 16, -8);
+    lv_obj_align(xp_track, LV_ALIGN_BOTTOM_LEFT, TERMI_SIZE_ALERT + 16, -8);
     ui.ov_xp = filled(xp_track, COLOR_MAGENTA, 0);
     lv_obj_set_size(ui.ov_xp, 0, 3);
     ui.ov_title = label(text, &orb_22, COLOR_WHITE);
@@ -1460,12 +1426,12 @@ static void render_overview(void)
         render_tile(&ui.ov_tiles[1], &ui.frame.overview.mrs);
         render_tile(&ui.ov_tiles[2], &ui.frame.overview.pipes);
     }
-    face_id_t mood = face_id_from_name(ui.frame.overview.mood);
-    face_set(ui.ov_face, mood, ui.frame.overview.color);
+    termi_mood_t mood = termi_mood_from_name(ui.frame.overview.mood);
+    termi_set(ui.ov_face, mood);
     set_upper(ui.ov_title, ui.frame.overview.title);
     set_upper(ui.ov_sub, ui.frame.overview.sub);
     render_level();
-    render_segments(mood == FACE_WORKING || mood == FACE_WAITING);
+    render_segments(mood == TERMI_WORKING || mood == TERMI_WAITING);
 }
 
 /* --- sessions ------------------------------------------------------------------------ */
@@ -1783,7 +1749,7 @@ static void build_usage(void)
     lv_obj_set_flex_flow(ui.us_box, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(ui.us_box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(ui.us_box, 16, 0);
-    ui.us_face = view_face(ui.us_box, FACE_SIZE_USAGE);
+    ui.us_face = view_face(ui.us_box, TERMI_SIZE_USAGE);
     ui.us_msg = label(ui.us_box, &mono_16, COLOR_SECONDARY);
     lv_obj_set_flex_grow(ui.us_msg, 1);
     lv_label_set_long_mode(ui.us_msg, LV_LABEL_LONG_MODE_WRAP);
@@ -1810,7 +1776,7 @@ static void render_usage(void)
     bool sweat = strcmp(ui.frame.usage.mood, "sweat") == 0;
     set_bg(ui.us_box, sweat ? 0x1F0D00 : COLOR_TILE);
     set_border_color(ui.us_box, sweat ? COLOR_ORANGE : COLOR_BORDER);
-    face_set(ui.us_face, face_id_from_name(ui.frame.usage.mood), sweat ? COLOR_ORANGE : COLOR_IDLE);
+    termi_set(ui.us_face, termi_mood_from_name(ui.frame.usage.mood));
     set_text(ui.us_msg, ui.frame.usage.msg);
     set_color(ui.us_msg, sweat ? 0xFFC680 : COLOR_SECONDARY);
 }
@@ -1905,7 +1871,7 @@ static void build_alert(void)
     lv_obj_t *content = column(root, 12);
     lv_obj_set_pos(content, PAD_WIDE, PAD_WIDE + BAR_H + 10);
     lv_obj_t *top = row(content, 10);
-    ui.al_face = view_face(top, FACE_SIZE_ALERT);
+    ui.al_face = view_face(top, TERMI_SIZE_OVERVIEW);
     lv_obj_t *head = column(top, 6);
     ui.al_tag = label(head, &mono_12, COLOR_RED);
     lv_obj_set_style_text_letter_space(ui.al_tag, 1, 0);
@@ -2039,8 +2005,7 @@ static void render_alert(void)
     snprintf(head, sizeof(head), "// ALERT %s", clock);
     style_bar(PAD_WIDE, bg, bg, head); /* the bar is black, so it takes the alert's bright colour */
     set_bg(ui.views[VIEW_ALERT], bg);
-    face_set(ui.al_face, face_id_from_name(ui.frame.alert.mood), ui.frame.alert.face);
-    wear(ui.al_face);
+    termi_set(ui.al_face, termi_mood_from_name(ui.frame.alert.mood));
     set_upper(ui.al_tag, ui.frame.alert.tag);
     set_color(ui.al_tag, bg);
     set_bg(ui.al_tag, ink);
@@ -2121,8 +2086,8 @@ static void build_rest(void)
     for (int i = 0; i < 3; i++) {
         lv_obj_set_style_text_letter_space(lv_obj_get_child(term, i), 1, 0);
     }
-    ui.rs_face = view_face(root, FACE_SIZE_REST);
-    lv_obj_align(face_obj(ui.rs_face), LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE + 6, -PAD_WIDE + 6);
+    ui.rs_face = view_face(root, TERMI_SIZE_REST);
+    lv_obj_align(termi_obj(ui.rs_face), LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE + 6, -PAD_WIDE + 6);
 }
 
 static void build_bored(void)
@@ -2131,8 +2096,8 @@ static void build_bored(void)
     ui.bd_clock = label(root, &orb_118, 0x1E1538);
     lv_obj_set_style_text_letter_space(ui.bd_clock, -2, 0);
     lv_obj_align(ui.bd_clock, LV_ALIGN_TOP_MID, 0, 160);
-    ui.bd_face = view_face(root, FACE_SIZE_BORED);
-    lv_obj_align(face_obj(ui.bd_face), LV_ALIGN_CENTER, 0, 4);
+    ui.bd_face = view_face(root, TERMI_SIZE_BORED);
+    lv_obj_align(termi_obj(ui.bd_face), LV_ALIGN_CENTER, 0, 4);
     ui.bd_act = label(root, &mono_13, COLOR_LABEL);
     lv_obj_align(ui.bd_act, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -PAD_WIDE);
     lv_obj_t *hint = label(root, &mono_13, COLOR_DIM);
@@ -2140,7 +2105,7 @@ static void build_bored(void)
     lv_obj_align(hint, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
 }
 
-/* The webcam is on: Bliep wears one too, with a blinking REC light, until the camera goes off. */
+/* The webcam is on: a blinking REC light until the camera goes off. */
 static void rec_cb(void *obj, int32_t value)
 {
     lv_opa_t opa = value > 50 ? LV_OPA_COVER : LV_OPA_TRANSP;
@@ -2167,8 +2132,8 @@ static void build_camera_agenda(lv_obj_t *root)
 static void build_camera(void)
 {
     lv_obj_t *root = ui.views[VIEW_CAMERA] = view(0x000000);
-    ui.cm_face = view_face(root, FACE_SIZE_BORED);
-    lv_obj_align(face_obj(ui.cm_face), LV_ALIGN_CENTER, 0, 4);
+    ui.cm_face = view_face(root, TERMI_SIZE_BORED);
+    lv_obj_align(termi_obj(ui.cm_face), LV_ALIGN_CENTER, 0, 4);
     ui.cm_rec = dot(root, 12);
     set_bg(ui.cm_rec, COLOR_RED);
     loop_anim(ui.cm_rec, rec_cb, 0, 100, 1000, false);
@@ -2204,8 +2169,7 @@ static void render_camera(void)
     snprintf(since, sizeof(since), "REC · CAMERA AAN SINDS %s", ui.frame.camera_since);
     set_text(ui.cm_since, since);
     render_camera_agenda();
-    face_set(ui.cm_face, FACE_IDLE, COLOR_IDLE);
-    wear(ui.cm_face); /* view_face put on today's accessory before ui.cm_face pointed at it */
+    termi_set(ui.cm_face, TERMI_IDLE);
 }
 
 /* --- snake (hidden: five taps on the overview) ------------------------------------------ */
@@ -2454,8 +2418,8 @@ static void build_night(void)
 {
     lv_obj_t *root = ui.views[VIEW_NIGHT] = view(0x000000);
     lv_obj_remove_event_cb(root, grid_draw); /* pitch black at night: AMOLED pixels off */
-    ui.nt_face = view_face(root, FACE_SIZE_REST);
-    lv_obj_center(face_obj(ui.nt_face));
+    ui.nt_face = view_face(root, TERMI_SIZE_REST);
+    lv_obj_center(termi_obj(ui.nt_face));
 }
 
 static void render_rest(void)
@@ -2476,7 +2440,7 @@ static void render_rest(void)
     snprintf(act, sizeof(act), "> %s", ui.act >= 0 ? ACTS[ui.act].name : "STANDBY");
     set_upper(ui.rs_act, act);
     if (ui.act < 0) {
-        face_set(ui.rs_face, FACE_IDLE, COLOR_REST_FACE);
+        termi_set(ui.rs_face, TERMI_IDLE);
     }
 }
 
@@ -2488,7 +2452,7 @@ static void render_bored(void)
     set_text(ui.bd_clock, clock);
     set_text(ui.bd_act, ui.act >= 0 ? ACTS[ui.act].name : "");
     if (ui.act < 0) {
-        face_set(ui.bd_face, FACE_IDLE, COLOR_IDLE);
+        termi_set(ui.bd_face, TERMI_IDLE);
     }
 }
 
@@ -2507,12 +2471,6 @@ typedef enum {
     CONNECT_LOST,
     CONNECT_OK,
 } connect_mode_t;
-
-/* Still looking for the laptop: Bliep holds a magnifying glass. */
-static bool searching(void)
-{
-    return ui.cn_mode == CONNECT_SEARCH || ui.cn_mode == CONNECT_UNPAIRED || ui.cn_mode == CONNECT_PAIR;
-}
 
 #define CONNECT_MORPH_MS 800 /* Bluetooth sign to Bliep, and back */
 #define CONNECT_HOLD_MS 1400
@@ -2596,8 +2554,8 @@ static void build_update(void)
     lv_obj_set_pos(head, PAD, PAD);
     ui.up_title = label(root, &orb_17, COLOR_WHITE);
     lv_obj_align(ui.up_title, LV_ALIGN_TOP_RIGHT, -PAD, PAD - 2);
-    ui.up_face = view_face(root, FACE_SIZE_BORED);
-    lv_obj_align(face_obj(ui.up_face), LV_ALIGN_TOP_MID, 0, 52);
+    ui.up_face = view_face(root, TERMI_SIZE_BORED);
+    lv_obj_align(termi_obj(ui.up_face), LV_ALIGN_TOP_MID, 0, 52);
     segbar_create(&ui.up_bar, root, UPDATE_SEGMENTS, 14, 14, 4);
     lv_obj_align(ui.up_bar.obj, LV_ALIGN_TOP_MID, 0, 330);
     chroma_create(&ui.up_pct, root, &orb_42, COLOR_WHITE);
@@ -2626,14 +2584,14 @@ static void render_update(void)
         [UI_UPDATE_FAILED] = "> DE HUIDIGE VERSIE BLIJFT DRAAIEN",
     };
     int value = ui.update_pct < 0 ? 0 : ui.update_pct > 100 ? 100 : ui.update_pct;
-    face_id_t mood = value >= UPDATE_HAPPY_PCT ? FACE_HAPPY : FACE_WORKING;
+    termi_mood_t mood = value >= UPDATE_HAPPY_PCT ? TERMI_HAPPY : TERMI_WORKING;
     uint32_t color = COLOR_SKY;
     if (ui.update_state == UI_UPDATE_DONE) {
-        mood = FACE_PARTY;
+        mood = TERMI_PARTY;
         color = COLOR_GREEN;
     }
     if (ui.update_state == UI_UPDATE_FAILED) {
-        mood = FACE_FAILED;
+        mood = TERMI_FAILED;
         color = COLOR_RED;
     }
     char pct[8];
@@ -2642,7 +2600,7 @@ static void render_update(void)
     set_color(ui.up_title, color);
     chroma_set(&ui.up_pct, pct);
     set_text(ui.up_note, NOTES[ui.update_state]);
-    face_set(ui.up_face, mood, color);
+    termi_set(ui.up_face, mood);
     segbar_set(&ui.up_bar, value * UPDATE_SEGMENTS / 100, color);
 }
 
@@ -2693,12 +2651,11 @@ static void build_connect(void)
     lv_obj_set_style_line_rounded(ui.cn_crack, false, 0);
     /* The face gets its own box: the face animates its own opacity, the morph fades this box. */
     ui.cn_face_box = box(disc);
-    lv_obj_set_size(ui.cn_face_box, FACE_SIZE_ALERT, FACE_SIZE_ALERT);
+    lv_obj_set_size(ui.cn_face_box, TERMI_SIZE_OVERVIEW, TERMI_SIZE_OVERVIEW);
     lv_obj_center(ui.cn_face_box);
-    ui.cn_face = view_face(ui.cn_face_box, FACE_SIZE_ALERT);
-    /* The pop-up overshoots its size: let it, and its glow, past the boxes. */
+    ui.cn_face = view_face(ui.cn_face_box, TERMI_SIZE_OVERVIEW);
+    /* The pop-up overshoots its size: let it past the boxes. */
     lv_obj_set_overflow_visible(ui.cn_face_box, true);
-    lv_obj_set_overflow_visible(face_obj(ui.cn_face), true);
     /* Bluetooth badge on the happy face once connected */
     ui.cn_badge = filled(root, COLOR_GREEN, 0);
     lv_obj_set_size(ui.cn_badge, 40, 40);
@@ -2796,7 +2753,7 @@ static void morph_face(int32_t grown)
     if (grown > MORPH_PEAK) {
         zoom = 256 + MORPH_BUMP * (MORPH_STEPS - grown) / (MORPH_STEPS - MORPH_PEAK);
     }
-    face_zoom(ui.cn_face, zoom);
+    termi_zoom(ui.cn_face, zoom);
     int32_t shown = grown * 3 > MORPH_STEPS ? MORPH_STEPS : grown * 3; /* fully there within its first third */
     lv_obj_set_style_opa(ui.cn_face_box, (lv_opa_t)(LV_OPA_COVER * shown / MORPH_STEPS), 0);
 }
@@ -2831,19 +2788,19 @@ static void style_connect(connect_mode_t mode)
 {
     static const struct {
         uint32_t color;
-        face_id_t mood;
+        termi_mood_t mood;
         const char *title;
         const char *body;
     } MODES[] = {
-        [CONNECT_SEARCH] = {COLOR_BLUE, FACE_WAITING, "Verbinden…", "Bliep zoekt via Bluetooth naar de Bliep-app op je laptop"},
-        [CONNECT_UNPAIRED] = {COLOR_BLUE, FACE_WAITING, "Nog niet gekoppeld", "Houd het scherm 3 seconden vast om te koppelen met je laptop"},
-        [CONNECT_PAIR] = {COLOR_YELLOW, FACE_WAITING, "Koppelen", "Kies Bliep in de Bliep-app op je laptop en klik op Koppelen"},
-        [CONNECT_LOST] = {COLOR_RED, FACE_ANGRY, "Verbinding kwijt", "Bliep probeert opnieuw te verbinden met je laptop"},
-        [CONNECT_OK] = {COLOR_GREEN, FACE_HAPPY, "Verbonden!", "Even wachten op de eerste gegevens"},
+        [CONNECT_SEARCH] = {COLOR_BLUE, TERMI_WAITING, "Verbinden…", "Bliep zoekt via Bluetooth naar de Bliep-app op je laptop"},
+        [CONNECT_UNPAIRED] = {COLOR_BLUE, TERMI_WAITING, "Nog niet gekoppeld", "Houd het scherm 3 seconden vast om te koppelen met je laptop"},
+        [CONNECT_PAIR] = {COLOR_YELLOW, TERMI_WAITING, "Koppelen", "Kies Bliep in de Bliep-app op je laptop en klik op Koppelen"},
+        [CONNECT_LOST] = {COLOR_RED, TERMI_WORRIED, "Verbinding kwijt", "Bliep probeert opnieuw te verbinden met je laptop"},
+        [CONNECT_OK] = {COLOR_GREEN, TERMI_HAPPY, "Verbonden!", "Even wachten op de eerste gegevens"},
     };
     ui.cn_mode = mode;
     uint32_t color = MODES[mode].color;
-    face_set(ui.cn_face, MODES[mode].mood, color);
+    termi_set(ui.cn_face, MODES[mode].mood);
     set_upper(ui.cn_title, MODES[mode].title);
     set_text(ui.cn_body, MODES[mode].body);
     set_line_color(ui.cn_rune, color);
@@ -2851,7 +2808,6 @@ static void style_connect(connect_mode_t mode)
     lv_obj_invalidate(ui.cn_ring); /* the brackets take the new colour */
     set_hidden(ui.cn_crack, mode != CONNECT_LOST);
     set_hidden(ui.cn_badge, mode != CONNECT_OK);
-    wear(ui.cn_face); /* searching: with a magnifying glass */
     lv_anim_delete(ui.cn_rune_box, morph_cb);
     if (mode == CONNECT_OK) { /* connected: only the happy face, with the badge */
         morph_cb(NULL, MORPH_STEPS);
@@ -3178,8 +3134,8 @@ static void cancel_act(void)
 static void stop_act(void)
 {
     if (ui.act_face != NULL) {
-        face_move(ui.act_face, 0, 0, 0, 256);
-        face_set(ui.act_face, FACE_IDLE, ui.act_color);
+        termi_move(ui.act_face, 0, 0, 0, 256);
+        termi_set(ui.act_face, TERMI_IDLE);
     }
     cancel_act();
 }
@@ -3193,16 +3149,15 @@ static void act_step(lv_timer_t *timer)
         return;
     }
     const act_step_t *step = &act->steps[ui.act_step++];
-    face_set(ui.act_face, step->mood, ui.act_color);
-    face_move(ui.act_face, step->dx, step->dy, step->rotation * 10, 256 + step->grow * 256 / 100);
+    termi_set(ui.act_face, step->mood);
+    termi_move(ui.act_face, step->dx, step->dy, step->rotation * 10, 256 + step->grow * 256 / 100);
 }
 
-static void start_act(face_t *face, uint32_t color)
+static void start_act(termi_t *face)
 {
     ui.act = rand() % ACT_COUNT;
     ui.act_step = 0;
     ui.act_face = face;
-    ui.act_color = color;
     ui.act_timer = lv_timer_create(act_step, STEP_MS, NULL);
     act_step(ui.act_timer);
 }
@@ -3471,7 +3426,7 @@ static void switch_view(view_t next)
     cancel_act();
     if (ui.view < VIEW_COUNT) {
         for (int i = 0; i < ui.face_count; i++) {
-            face_destroy(ui.faces[i]);
+            termi_destroy(ui.faces[i]);
         }
         lv_obj_delete(ui.views[ui.view]);
         ui.views[ui.view] = NULL;
@@ -3518,7 +3473,7 @@ static void render(void)
         render_bored();
         break;
     case VIEW_NIGHT:
-        face_set(ui.nt_face, FACE_SLEEP, COLOR_SLEEP);
+        termi_set(ui.nt_face, TERMI_SLEEP);
         break;
     case VIEW_CAMERA:
         render_camera();
@@ -3551,7 +3506,7 @@ static void render(void)
 
 /* --- periodic work ------------------------------------------------------------------- */
 
-static face_t *active_face(void)
+static termi_t *active_face(void)
 {
     switch (ui.view) {
     case VIEW_OVERVIEW:
@@ -3596,15 +3551,15 @@ static void tick(lv_timer_t *timer)
         stop_snake();
     }
     render();
-    face_t *face = active_face();
+    termi_t *face = active_face();
     if (face != NULL && due(ui.next_blink_at)) {
-        face_blink(face);
+        termi_blink(face);
         ui.next_blink_at = now + BLINK_MS + (uint32_t)(rand() % BLINK_MS);
     }
     bool resting = ui.view == VIEW_REST || ui.view == VIEW_BORED;
     if (resting && ui.act < 0 && due(ui.next_act_at)) {
         bool bored = ui.view == VIEW_BORED;
-        start_act(bored ? ui.bd_face : ui.rs_face, bored ? COLOR_IDLE : COLOR_REST_FACE);
+        start_act(bored ? ui.bd_face : ui.rs_face);
     }
     if (due(ui.next_shift_at)) {
         shift_stage();
@@ -3889,9 +3844,9 @@ static void on_tap(const lv_point_t *point)
     if (!can_ack) {
         send("{\"t\":\"touch\"}");
     }
-    face_t *face = active_face();
+    termi_t *face = active_face();
     if (face != NULL) {
-        face_blink(face);
+        termi_blink(face);
     }
 }
 
@@ -4095,18 +4050,15 @@ void ui_apply_frame(const frame_t *frame)
         ui.resting = false; /* a new alert or limit card, or the night, ends the rest screen */
     }
     ui.frame = *frame;
-    for (int i = 0; i < ui.face_count; i++) {
-        wear(ui.faces[i]);
-    }
     if (screen_changed) {
         ui.swipe_view = VIEW_COUNT;
     }
     render();
     maybe_pulse(frame);
     maybe_sound(frame);
-    face_t *face = active_face();
+    termi_t *face = active_face();
     if (woke && face != NULL) {
-        face_blink(face);
+        termi_blink(face);
     }
 }
 

@@ -56,8 +56,9 @@ image's own (`git describe` at build time).
   from 5 minutes before the start it gets the whole screen with an "Open Meet" button.
 - The screen follows the orientation of the board (IMU), dims when idle/asleep, shifts up to 3 px every 20 s against burn-in,
   and gets a short burst of static now and then (dashboards and rest screen about every minute, alerts every few
-  seconds; not at night). Bliep has a neon glow: a small blurred copy of each face (`tools/gen_faces.py`) stretched
-  behind it.
+  seconds; not at night).
+- Termi (`termi.c`): his body as one image with the face for his mood on its screen; a mood change flickers over in
+  140 ms, he blinks now and then and moves, turns and grows as a whole in the idle acts.
 - Rest screen: a HUD frame with the clock, date, weather and terminal lines; updates show Bliep big with a segmented
   progress bar and the percentage under it.
 - Battery icon in the header of every screen (hidden without a battery).
@@ -72,9 +73,9 @@ image's own (`git describe` at build time).
 ## Layout
 
 - `components/board/`: board support (based on Waveshare's examples), own LVGL port with software rotation.
-- `main/`: `ble_link.c` (NimBLE), `frame.c` (JSON → struct), `ui.c` (screens, idle acts), `face.c` (Bliep),
+- `main/`: `ble_link.c` (NimBLE), `frame.c` (JSON → struct), `ui.c` (screens, idle acts), `termi.c` (Termi),
   `ota.c` (updates over Bluetooth), `audio.c` (sounds and volume).
-- `main/assets/`: generated fonts and faces — regenerate with `tools/gen_fonts.sh` and `tools/gen_faces.py`.
+- `main/assets/`: generated fonts and Termi — regenerate with `tools/gen_fonts.sh` and `tools/gen_termi.py`.
 
 Memory: the C6 has ~180 KB of usable RAM shared with NimBLE. The LVGL pool is 64 KB (`CONFIG_LV_MEM_SIZE`);
 larger pools starve the BLE controller. That is why only the visible screen is built: switching screens deletes
