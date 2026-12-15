@@ -32,12 +32,7 @@ public:
     void DisplayPort_TouchInit(void);
     void Set_Backlight(uint8_t brightness);
 
-    spi_host_device_t Get_SpiHost() { return spihost_; }
     esp_lcd_panel_handle_t Get_PanelHandle() { return panel_handle; }
     esp_lcd_panel_io_handle_t Get_IoHandle() { return io_handle; }
-    int Get_Width() { return width_; }
-    int Get_Height() { return height_; }
     esp_lcd_touch_handle_t Get_TouchHandle() { return ret_touch; }
-    bool Get_TouchInitialized() { return is_touchinitialized_; }
-    uint8_t Get_Brightness() { return brightness_; }
 };

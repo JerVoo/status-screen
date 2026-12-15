@@ -7,6 +7,6 @@ void Custom_PmicRegisterInit(void);
 
 void Axp2101_SetAldo3(uint8_t vol);
 void Axp2101_SetAldo2(bool on);
-void Axp2101_ReadBattery(bool *present, bool *charging, bool *usb, int *percent, int *millivolt);
+void Axp2101_ReadBattery(bool *present, bool *charging, bool *usb, int *percent);
 
 

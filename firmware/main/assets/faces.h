@@ -64,11 +64,6 @@ extern const lv_image_dsc_t *const face_glows_60[FACE_COUNT];
 extern const lv_image_dsc_t *const acc_images_60[ACC_COUNT];
 extern const lv_image_dsc_t *const acc_glows_60[ACC_COUNT];
 extern const lv_image_dsc_t face_drop_60;
-extern const lv_image_dsc_t *const face_images_30[FACE_COUNT];
-extern const lv_image_dsc_t *const face_glows_30[FACE_COUNT];
-extern const lv_image_dsc_t *const acc_images_30[ACC_COUNT];
-extern const lv_image_dsc_t *const acc_glows_30[ACC_COUNT];
-extern const lv_image_dsc_t face_drop_30;
 
 #define FACE_NAMES {"idle", "working", "waiting", "happy", "party", "worried", "failed", "sleep", "look_left", "look_right", "blink", "yawn", "whistle", "sweat", "angry", "wink", "smirk"}
 #define ACC_NAMES {"cap", "shades", "headphones", "antenna", "scarf", "crown", "sombrero", "moustache", "webcam", "magnifier"}

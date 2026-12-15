@@ -15,7 +15,6 @@ typedef struct face face_t;
 #define FACE_SIZE_ALERT 116
 #define FACE_SIZE_TILE 104
 #define FACE_SIZE_USAGE 60
-#define FACE_SIZE_TINY 30
 
 face_t *face_create(lv_obj_t *parent, int size);
 lv_obj_t *face_obj(face_t *face);

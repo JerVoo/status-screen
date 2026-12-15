@@ -13,7 +13,6 @@ typedef struct {
     bool charging;
     bool usb;
     int percent;
-    int millivolt;
 } board_battery_t;
 
 void board_init(void);

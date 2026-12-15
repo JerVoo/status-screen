@@ -5,11 +5,11 @@
 #include <esp_log.h>
 #include <esp_sleep.h>
 #include "power_bsp.h"
-#include "XPowersLib.h"
+#include "XPowersAXP2101.tpp"
 
 static const char *TAG = "axp2101";
 
-static XPowersPMU axp2101;
+static XPowersAXP2101 axp2101;
 
 static I2cMasterBus           *i2cbus_   = NULL;
 static i2c_master_dev_handle_t i2cPMICdev = NULL;
@@ -98,12 +98,11 @@ void Custom_PmicRegisterInit(void) {
     axp2101.enableVbusVoltageMeasure();
 }
 
-void Axp2101_ReadBattery(bool *present, bool *charging, bool *usb, int *percent, int *millivolt) {
+void Axp2101_ReadBattery(bool *present, bool *charging, bool *usb, int *percent) {
     *present = axp2101.isBatteryConnect();
     *charging = axp2101.isCharging();
     *usb = axp2101.isVbusIn();
     *percent = *present ? axp2101.getBatteryPercent() : -1;
-    *millivolt = *present ? axp2101.getBattVoltage() : 0;
 }
 
 void Axp2101_SetAldo2(bool on) {

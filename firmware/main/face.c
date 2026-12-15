@@ -93,7 +93,6 @@ static const face_variant_t VARIANTS[] = {
     {FACE_SIZE_ALERT, face_images_116, face_glows_116, &face_drop_116, acc_images_116, acc_glows_116},
     {FACE_SIZE_TILE, face_images_104, face_glows_104, &face_drop_104, acc_images_104, acc_glows_104},
     {FACE_SIZE_USAGE, face_images_60, face_glows_60, &face_drop_60, acc_images_60, acc_glows_60},
-    {FACE_SIZE_TINY, face_images_30, face_glows_30, &face_drop_30, acc_images_30, acc_glows_30},
 };
 
 static void face_variant(face_t *face, int size)

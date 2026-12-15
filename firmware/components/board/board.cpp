@@ -62,7 +62,7 @@ extern "C" void board_set_brightness(uint8_t percent)
 
 extern "C" void board_read_battery(board_battery_t *out)
 {
-    Axp2101_ReadBattery(&out->present, &out->charging, &out->usb, &out->percent, &out->millivolt);
+    Axp2101_ReadBattery(&out->present, &out->charging, &out->usb, &out->percent);
 }
 
 extern "C" void board_set_rotation(int quarter_turns)

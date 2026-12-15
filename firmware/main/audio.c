@@ -245,11 +245,6 @@ void audio_play(ui_sound_t sound)
     xQueueSend(s_queue, &sound, 0); /* a full queue drops the sound rather than block the caller */
 }
 
-int audio_volume(void)
-{
-    return s_volume;
-}
-
 int audio_step_volume(int steps)
 {
     int level = s_volume + steps;
