@@ -494,6 +494,7 @@ static struct {
     frame_t frame;
     ui_link_t link;
     uint32_t link_lost_at;
+    uint32_t link_sound_at[2]; /* when the disconnected [0] and connected [1] sounds last played */
     board_battery_t bat;
     view_t view;
     int brightness;
@@ -2532,6 +2533,7 @@ static bool searching(void)
 #define RUNE_CX 27           /* centre of BT_BIG */
 #define RUNE_CY 39
 #define CELEBRATE_MS 2500
+#define LINK_SOUND_GAP_MS 60000 /* each link sound at most once a minute: a flapping link stays bearable */
 
 #define RUNE_GHOST 3   /* px the magenta and cyan runes sit beside the main one */
 #define BRACKET_LEN 26 /* corner brackets around the connection tile */
@@ -4115,14 +4117,24 @@ void ui_apply_frame(const frame_t *frame)
     }
 }
 
+static void link_sound(bool connected)
+{
+    uint32_t *last = &ui.link_sound_at[connected ? 1 : 0];
+    uint32_t now = now_ms();
+    if (*last != 0 && now - *last < LINK_SOUND_GAP_MS) {
+        return;
+    }
+    *last = now;
+    play_sound(connected ? UI_SOUND_CONNECTED : UI_SOUND_DISCONNECTED);
+}
+
 void ui_set_link(const ui_link_t *link)
 {
     if (ui.link.connected && !link->connected) {
         ui.link_lost_at = now_ms();
-        play_sound(UI_SOUND_DISCONNECTED);
     }
-    if (!ui.link.connected && link->connected) {
-        play_sound(UI_SOUND_CONNECTED); /* silent after a restart: no frame yet */
+    if (ui.link.connected != link->connected) {
+        link_sound(link->connected); /* silent after a restart: no frame yet */
     }
     bool found = !ui.link.connected && link->connected && ui.view == VIEW_CONNECT;
     if (found) {

@@ -24,7 +24,7 @@
 #define DMA_BUFFERS 3
 #define PA_SETTLE_MS 20    /* the amplifier needs a moment after power-up, or the start is cut off */
 #define TAIL_SAMPLES 1024  /* silence after a sound, so the amplifier goes off on silence: no pop */
-#define QUEUE_LENGTH 4      /* warnings that arrive together play one after the other */
+#define QUEUE_LENGTH 4     /* warnings that arrive together play one after the other */
 #define TASK_STACK 3072
 #define TASK_PRIORITY 3    /* below the BLE host */
 #define VOLUME_NAMESPACE "audio"
@@ -173,7 +173,8 @@ static void write_sound(codec_t *c, ui_sound_t sound)
     esp_codec_dev_set_out_vol(c->dev, VOLUME_CURVE[s_volume]);
     s_cut = false;
     s_playing = sound;
-    for (size_t done = 0; done < count && !s_cut; done += CHUNK_SAMPLES) {
+    bool blip = sound == UI_SOUND_VOLUME; /* a late cut meant for an earlier blip must not stop a warning */
+    for (size_t done = 0; done < count && !(blip && s_cut); done += CHUNK_SAMPLES) {
         size_t n = count - done < CHUNK_SAMPLES ? count - done : CHUNK_SAMPLES;
         for (size_t i = 0; i < n; i++) {
             s_frames[2 * i] = samples[done + i];

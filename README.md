@@ -183,8 +183,9 @@ the day it is unlocked and a different one every day after. XP is kept in the br
 | Anywhere but Snake | hold 3 s | opens pairing mode for 2 minutes |
 | Overview | tap the clock 5× quickly | a hidden game of Snake (see below) |
 
-The low-battery card, the usage-limit card and a site-down alert also play a sound once, and short sounds mark the
-Bluetooth link coming and going (not at night; switch them off in the companion). The buttons on the side of the board set the volume: **KEY** louder, **BOOT** softer.
+The low-battery card (again below 10 %), the usage-limit card and a site-down alert also play a sound once, and short
+sounds mark the Bluetooth link coming and going (at most once a minute each). Not at night; switch them off in the
+companion. The buttons on the side of the board set the volume: **KEY** louder, **BOOT** softer.
 
 New alerts pulse the brightness (more pulses for more urgent ones) and come in with a short burst of static. Now and
 then static rolls over the dashboards (more often on alerts), and the whole picture shifts a few pixels every 20

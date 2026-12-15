@@ -63,11 +63,11 @@ image's own (`git describe` at build time).
 - Battery icon in the header of every screen (hidden without a battery).
 - Sounds (`audio.c`, ES8311 codec over I2S, speaker amplifier on the PMIC's ALDO2): the low-battery card, the limit
   card and a site-down alert each play their sound once, when they first show (the battery once more below 10 %),
-  and short sounds mark the Bluetooth link coming and going (`design/sounds/*.wav`, embedded). Warnings queue up
-  behind each other. Silent until the first frame after a restart, at night, during an update and when the companion
-  switched sounds off (`sn` in the frame). The codec and the I2S channel only exist while a sound plays. Volume
-  buttons: KEY (GPIO18) louder, BOOT (GPIO9) softer, 5 steps and silent; the level is kept in NVS and a small bar
-  shows it.
+  and short sounds mark the Bluetooth link coming and going, each at most once a minute (`design/sounds/*.wav`,
+  embedded). Warnings queue up behind each other. Silent until the first frame after a restart, at night, during an
+  update and when the companion switched sounds off (`sn` in the frame). The codec and the I2S channel only exist
+  while a sound plays. Volume buttons: KEY (GPIO18) louder, BOOT (GPIO9) softer, 5 steps and silent; the level is kept
+  in NVS and a small bar shows it.
 
 ## Layout
 
