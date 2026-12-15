@@ -108,8 +108,10 @@ LV_FONT_DECLARE(wi_52);
 #define STEP_MS 900
 #define TOAST_MS 6000
 #define VOLUME_SHOW_MS 1500 /* the volume bar after a button press */
-#define VOLUME_CELL_W 22
-#define VOLUME_CELL_H 14
+#define VOLUME_BAR_W 180
+#define VOLUME_BAR_H 14
+#define VOLUME_EDGE 6        /* the black edge under the white card, like a shadow */
+#define VOLUME_TRACK 0xE4DEF5 /* the empty part of the bar */
 #define NIGHT_BRIGHTNESS 3
 #define REST_BRIGHTNESS_PCT 50
 #define CAMERA_AGENDA_H 64 /* the next appointment at the bottom of the camera screen */
@@ -507,7 +509,7 @@ static struct {
     char alert_sounded[96];   /* ack id of the alert that already played its sound */
     lv_obj_t *volume;
     lv_obj_t *volume_title;
-    lv_obj_t *volume_cells[UI_VOLUME_STEPS];
+    lv_obj_t *volume_fill;
     lv_timer_t *volume_timer;
 
     termi_t *faces[2]; /* faces of the visible view, freed when it is replaced */
@@ -3070,22 +3072,25 @@ static bool dismiss_battery(void)
 
 /* --- volume ------------------------------------------------------------------------------ */
 
-/* A small bar at the bottom after a volume button: "VOLUME" and a cell per level. */
+/* After a volume button, at the bottom: a white card on a black edge, with the level as a solid green bar. */
 static void build_volume_overlay(void)
 {
-    ui.volume = tile(lv_layer_top(), 0, 0, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_border_color(ui.volume, lv_color_hex(COLOR_SKY), 0);
-    lv_obj_set_style_pad_hor(ui.volume, 18, 0);
-    lv_obj_set_style_pad_ver(ui.volume, 12, 0);
+    ui.volume = filled(lv_layer_top(), 0xFFFFFF, TILE_RADIUS);
+    lv_obj_set_size(ui.volume, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_border_side(ui.volume, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_width(ui.volume, VOLUME_EDGE, 0);
+    lv_obj_set_style_border_color(ui.volume, lv_color_black(), 0);
+    lv_obj_set_style_pad_hor(ui.volume, 20, 0);
+    lv_obj_set_style_pad_top(ui.volume, 14, 0);
+    lv_obj_set_style_pad_bottom(ui.volume, 14 + VOLUME_EDGE, 0);
     lv_obj_set_flex_flow(ui.volume, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(ui.volume, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(ui.volume, 6, 0);
-    ui.volume_title = label(ui.volume, &mono_16, COLOR_WHITE);
-    lv_obj_set_style_margin_right(ui.volume_title, 8, 0);
-    for (int i = 0; i < UI_VOLUME_STEPS; i++) {
-        ui.volume_cells[i] = filled(ui.volume, COLOR_OFF, 0);
-        lv_obj_set_size(ui.volume_cells[i], VOLUME_CELL_W, VOLUME_CELL_H);
-    }
+    lv_obj_set_style_pad_column(ui.volume, 14, 0);
+    ui.volume_title = label(ui.volume, &nunito_16, COLOR_INK);
+    lv_obj_t *track = filled(ui.volume, VOLUME_TRACK, LV_RADIUS_CIRCLE);
+    lv_obj_set_size(track, VOLUME_BAR_W, VOLUME_BAR_H);
+    ui.volume_fill = filled(track, COLOR_LIME, LV_RADIUS_CIRCLE);
+    lv_obj_set_height(ui.volume_fill, VOLUME_BAR_H);
     lv_obj_align(ui.volume, LV_ALIGN_BOTTOM_MID, 0, -40);
     lv_obj_set_hidden(ui.volume, true);
 }
@@ -3099,18 +3104,17 @@ static void hide_volume(lv_timer_t *timer)
 
 void ui_volume_changed(int level)
 {
-    const char *title = "VOLUME";
+    const char *title = "Volume";
     if (ui.frame.valid && !ui.frame.sound) {
-        title = "UIT IN DE APP";
+        title = "Uit in de app";
     } else if (ui.frame.idle == IDLE_NIGHT || ui.view == VIEW_NIGHT) {
-        title = "NACHT: STIL";
+        title = "Nacht: stil";
     } else if (level == 0) {
-        title = "STIL";
+        title = "Stil";
     }
     set_text(ui.volume_title, title);
-    for (int i = 0; i < UI_VOLUME_STEPS; i++) {
-        set_bg(ui.volume_cells[i], i < level ? COLOR_SKY : COLOR_OFF);
-    }
+    set_hidden(ui.volume_fill, level <= 0);
+    lv_obj_set_width(ui.volume_fill, VOLUME_BAR_W * level / UI_VOLUME_STEPS);
     set_hidden(ui.volume, false);
     lv_obj_move_foreground(ui.volume);
     if (ui.volume_timer != NULL) {
