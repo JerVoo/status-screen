@@ -1353,16 +1353,16 @@ static void build_list(view_t index)
         list_card_t *c = &ui.ls_cards[i];
         lv_obj_t *head;
         c->card = list_card(list, &head);
-        c->big = label(head, &orb_17, COLOR_WHITE);
+        c->big = label(head, &outfit_20, COLOR_WHITE);
         at_most(c->big, HEAD_BIG_MAX);
         c->tag = head_text(head);
         c->badge = badge(head);
-        c->line = label(c->card, &mono_14, COLOR_SECONDARY);
+        c->line = label(c->card, &nunito7_14, COLOR_LABEL);
         one_line(c->line, SCREEN_SIZE - 2 * LIST_PAD - 28);
     }
-    ui.ls_empty = label(root, &mono_16, COLOR_LABEL);
+    ui.ls_empty = label(root, &nunito7_15, COLOR_LABEL);
     lv_obj_align(ui.ls_empty, LV_ALIGN_CENTER, 0, 0);
-    ui.ls_foot = label(root, &mono_13, COLOR_LABEL);
+    ui.ls_foot = label(root, &nunito7_13, COLOR_LABEL);
     lv_obj_align(ui.ls_foot, LV_ALIGN_BOTTOM_LEFT, LIST_PAD, -LIST_PAD);
 }
 
@@ -1386,7 +1386,7 @@ static void render_list(const frame_list_t *list, const char *empty)
             continue;
         }
         const frame_row_t *r = &list->rows[i];
-        set_upper(c->big, r->big);
+        set_text(c->big, r->big);
         set_text(c->tag, r->tag);
         set_text(c->badge, r->badge);
         set_bg(c->badge, r->badge_color);
