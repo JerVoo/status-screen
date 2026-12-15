@@ -548,7 +548,7 @@ static struct {
     lv_obj_t *sn_board;
     int food_glow; /* 0..LV_OPA_COVER: the pulse around the food */
     lv_obj_t *sn_over;
-    lv_obj_t *sn_hint;
+    lv_obj_t *sn_result;
     bool resting;      /* rest screen chosen by a swipe up: until a tap, a swipe or a new alert */
     char rest_ack[96]; /* alert or limit card that was there already when the rest screen was chosen */
 } ui;
@@ -2186,18 +2186,15 @@ static void send(const char *json);
 
 #define SNAKE_TAPS 5
 #define SNAKE_TAP_GAP_MS 600 /* taps further apart start counting again */
-#define SNAKE_CELL 20
+#define SNAKE_CELL 19
 #define SNAKE_GAP 2         /* between the cells: each one stays a block of its own */
-#define SNAKE_BORDER 1      /* the tile's border around the board */
-#define SNAKE_FOOD_RADIUS 4
-#define SNAKE_BODY_RADIUS 2
-#define SNAKE_OVER_Y (-10)  /* "GAME OVER", and the hint below it */
-#define SNAKE_HINT_Y 36
-#define SNAKE_BOARD_Y 58
+#define SNAKE_INSET 5       /* board edge to the cells: the corner cells stay inside the rounded corners */
+#define SNAKE_RADIUS 16     /* of the board */
+#define SNAKE_BODY_RADIUS 5
+#define SNAKE_BOARD_Y (PAD + BAR_H + 12)
 #define SNAKE_OVER_MS 4000  /* game over, then back to the overview unless tapped */
-#define SNAKE_TAIL_OPA 40   /* the tail fades to this */
-#define SNAKE_CYCLE_MS 6000 /* once through all colours of the snake */
-#define SNAKE_HEAD_TINT 110 /* of 255: how much white lightens the head */
+#define SNAKE_TAIL_OPA 60   /* the tail fades to this */
+#define SNAKE_HEAD_TINT 120 /* of 255: how much white lightens the head */
 #define FOOD_PULSE_MS 700   /* the glow around the food swells and fades in this */
 #define FOOD_GLOW_RINGS 3   /* soft rings around the food */
 #define FOOD_RING_MIN 2     /* px between the rings at the smallest of the pulse */
@@ -2208,8 +2205,8 @@ static void send(const char *json);
 
 static lv_area_t cell_area(const lv_area_t *board, snake_cell_t cell)
 {
-    int x = board->x1 + SNAKE_BORDER + cell.x * SNAKE_CELL + SNAKE_GAP / 2;
-    int y = board->y1 + SNAKE_BORDER + cell.y * SNAKE_CELL + SNAKE_GAP / 2;
+    int x = board->x1 + SNAKE_INSET + cell.x * SNAKE_CELL + SNAKE_GAP / 2;
+    int y = board->y1 + SNAKE_INSET + cell.y * SNAKE_CELL + SNAKE_GAP / 2;
     return (lv_area_t){x, y, x + SNAKE_CELL - SNAKE_GAP - 1, y + SNAKE_CELL - SNAKE_GAP - 1};
 }
 
@@ -2242,17 +2239,6 @@ static void food_glow_cb(void *obj, int32_t value)
     }
 }
 
-/* The whole snake slowly runs through the palette, blending from one colour into the next (the food keeps magenta). */
-static lv_color_t snake_color(void)
-{
-    static const uint32_t COLORS[] = {COLOR_SKY, COLOR_EVENT, COLOR_GREEN, COLOR_YELLOW, COLOR_ORANGE};
-    const int count = sizeof(COLORS) / sizeof(COLORS[0]);
-    uint32_t at = now_ms() % SNAKE_CYCLE_MS * (uint32_t)count; /* in colours, times SNAKE_CYCLE_MS */
-    int from = (int)(at / SNAKE_CYCLE_MS);
-    lv_opa_t mix = (lv_opa_t)(at % SNAKE_CYCLE_MS * LV_OPA_COVER / SNAKE_CYCLE_MS);
-    return lv_color_mix(lv_color_hex(COLORS[(from + 1) % count]), lv_color_hex(COLORS[from]), mix);
-}
-
 /* Food with a pulsing glow: rings that swell and brighten, fainter further out. */
 static void draw_food(lv_layer_t *layer, const lv_area_t *board, snake_cell_t cell, uint32_t color)
 {
@@ -2267,11 +2253,11 @@ static void draw_food(lv_layer_t *layer, const lv_area_t *board, snake_cell_t ce
     for (int ring = FOOD_GLOW_RINGS; ring > 0; ring--) {
         lv_area_t area = food;
         lv_area_increase(&area, ring * step, ring * step);
-        dsc.radius = SNAKE_FOOD_RADIUS + ring * step;
+        dsc.radius = LV_RADIUS_CIRCLE;
         dsc.bg_opa = (lv_opa_t)((LV_OPA_20 + (FOOD_RING_OPA - LV_OPA_20) * ui.food_glow / LV_OPA_COVER) / ring);
         lv_draw_rect(layer, &dsc, &area);
     }
-    dsc.radius = SNAKE_FOOD_RADIUS;
+    dsc.radius = LV_RADIUS_CIRCLE;
     dsc.bg_opa = LV_OPA_COVER;
     lv_draw_rect(layer, &dsc, &food);
 }
@@ -2294,12 +2280,12 @@ static void snake_draw(lv_event_t *event)
     lv_obj_get_coords(lv_event_get_target_obj(event), &board);
     lv_draw_rect_dsc_t dsc;
     lv_draw_rect_dsc_init(&dsc);
-    draw_food(layer, &board, ui.snake.food, COLOR_MAGENTA);
+    draw_food(layer, &board, ui.snake.food, COLOR_VIOLET);
     if (bonus_visible()) {
         draw_food(layer, &board, ui.snake.bonus, COLOR_YELLOW);
     }
     dsc.radius = SNAKE_BODY_RADIUS;
-    lv_color_t color = ui.snake.alive ? snake_color() : lv_color_hex(COLOR_RED);
+    lv_color_t color = lv_color_hex(ui.snake.alive ? COLOR_LIME : COLOR_RED);
     dsc.bg_color = color;
     int length = ui.snake.length;
     for (int i = length - 1; i > 0; i--) { /* head last: on top; less intense towards the tail */
@@ -2314,25 +2300,38 @@ static void snake_draw(lv_event_t *event)
 static void build_snake(void)
 {
     lv_obj_t *root = ui.views[VIEW_SNAKE] = view(COLOR_BG);
-    int size = SNAKE_COLS * SNAKE_CELL + 2 * SNAKE_BORDER;
-    ui.sn_board = tile(root, (SCREEN_SIZE - size) / 2, SNAKE_BOARD_Y, size, size);
+    int size = SNAKE_COLS * SNAKE_CELL + 2 * SNAKE_INSET;
+    ui.sn_board = filled(root, COLOR_TILE, SNAKE_RADIUS);
+    lv_obj_set_size(ui.sn_board, size, size);
+    lv_obj_set_pos(ui.sn_board, (SCREEN_SIZE - size) / 2, SNAKE_BOARD_Y);
     lv_obj_add_event_cb(ui.sn_board, snake_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     loop_anim(ui.sn_board, food_glow_cb, 0, LV_OPA_COVER, FOOD_PULSE_MS, true);
-    ui.sn_over = label(root, &orb_29, COLOR_RED);
-    lv_label_set_text(ui.sn_over, "GAME OVER");
-    lv_obj_align(ui.sn_over, LV_ALIGN_CENTER, 0, SNAKE_OVER_Y);
-    ui.sn_hint = label(root, &mono_14, COLOR_WHITE);
-    lv_label_set_text(ui.sn_hint, "> TIK VOOR NOG EEN POTJE_");
-    lv_obj_align(ui.sn_hint, LV_ALIGN_CENTER, 0, SNAKE_HINT_Y);
+
+    /* Game over: a card over the board with the score and how to play again */
+    ui.sn_over = filled(root, COLOR_BG, ALERT_FULL_RADIUS);
+    lv_obj_set_size(ui.sn_over, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(ui.sn_over, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(ui.sn_over, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(ui.sn_over, 4, 0);
+    lv_obj_set_style_pad_hor(ui.sn_over, 28, 0);
+    lv_obj_set_style_pad_ver(ui.sn_over, 18, 0);
+    lv_obj_align(ui.sn_over, LV_ALIGN_CENTER, 0, SNAKE_BOARD_Y / 2);
+    lv_label_set_text(label(ui.sn_over, &outfit_36, COLOR_WHITE), "Game over");
+    ui.sn_result = label(ui.sn_over, &nunito7_15, COLOR_LABEL);
+    lv_obj_t *again = pill(ui.sn_over, COLOR_LIME, COLOR_INK, "Tik voor nog een potje", NULL);
+    lv_obj_set_style_margin_top(again, 10, 0);
 }
 
 static void render_snake(void)
 {
     char text[40];
-    snprintf(text, sizeof(text), "SNAKE//%d · HI %d", ui.snake.score, ui.snake_high);
+    snprintf(text, sizeof(text), "SNAKE · %d · RECORD %d", ui.snake.score, ui.snake_high);
     style_bar(PAD, COLOR_LABEL, COLOR_LIME, text);
     set_hidden(ui.sn_over, ui.snake.alive);
-    set_hidden(ui.sn_hint, ui.snake.alive);
+    if (!ui.snake.alive) {
+        snprintf(text, sizeof(text), "%d punten · record %d", ui.snake.score, ui.snake_high);
+        set_text(ui.sn_result, text);
+    }
 }
 
 static void record_high(void)
@@ -3324,7 +3323,7 @@ static void forget_view(void)
     ui.cm_face = NULL;
     ui.sn_board = NULL;
     ui.sn_over = NULL;
-    ui.sn_hint = NULL;
+    ui.sn_result = NULL;
     ui.cn_face = NULL;
     ui.up_face = NULL;
     ui.al_confetti[0] = NULL;
@@ -3620,6 +3619,7 @@ static view_t tile_at(const lv_point_t *point)
     bool inside = x % (TILE_W + TILE_GAP) < TILE_W && index < 3;
     return inside ? TARGETS[index] : VIEW_COUNT;
 }
+
 /* Whether a point on the screen lies on an object (by its coordinates on the screen) */
 static bool point_on(lv_obj_t *obj, const lv_point_t *point)
 {
@@ -3627,7 +3627,6 @@ static bool point_on(lv_obj_t *obj, const lv_point_t *point)
     lv_obj_get_coords(obj, &a);
     return point->x >= a.x1 && point->x <= a.x2 && point->y >= a.y1 && point->y <= a.y2;
 }
-
 
 static bool tapped_on(lv_obj_t *obj, const lv_point_t *point)
 {
@@ -3791,6 +3790,7 @@ static bool is_detail_view(view_t view)
     return view == VIEW_SESSIONS || view == VIEW_USAGE || view == VIEW_MRS || view == VIEW_PIPES ||
            view == VIEW_WEATHER;
 }
+
 /* A swipe that starts on the toast swipes it away; nothing else happens. */
 static bool dismiss_toast(void)
 {
@@ -3806,7 +3806,6 @@ static bool dismiss_toast(void)
     return true;
 }
 
-
 static void on_gesture(void)
 {
     /* LVGL still reports a click on release after a quick swipe: a swipe must never count as a tap. */
@@ -3814,9 +3813,9 @@ static void on_gesture(void)
     if (ui.view == VIEW_SNAKE) {
         snake_swipe(lv_indev_get_gesture_dir(lv_indev_active()));
         return;
+    }
     if (dismiss_toast()) {
         return;
-    }
     }
     if (dismiss_battery() || dismiss_limit()) {
         return; /* a card over the screen goes first, as with a tap: nothing changes underneath */
@@ -3857,8 +3856,8 @@ static void on_touch(lv_event_t *event)
     }
     lv_event_code_t code = lv_event_get_code(event);
     if (code == LV_EVENT_PRESSED) {
-        lv_indev_get_point(lv_indev_active(), &ui.press_point);
         ui.press_start = now_ms();
+        lv_indev_get_point(lv_indev_active(), &ui.press_point);
         ui.long_press_done = false;
     }
     bool holding = code == LV_EVENT_PRESSING && !ui.long_press_done && ui.view != VIEW_SNAKE;
