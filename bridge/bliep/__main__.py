@@ -42,6 +42,7 @@ class Bridge:
         self.updater = ota.Updater(self.link.write_update, self.link.packet_size, lambda: self.link.connected)
         self.demo_name = ""
         self.demo_until = 0.0
+        self.demo_started = 0.0
         self.last_payload = b""
         self.last_sent = 0.0
         self.dirty = False
@@ -58,7 +59,7 @@ class Bridge:
     def frame(self) -> dict:
         now = time.time()
         if self.demo_name and now < self.demo_until:
-            return demo.frame_for(self.demo_name, self.cfg, now)
+            return demo.frame_for(self.demo_name, self.cfg, now, self.demo_started)
         self.demo_name = ""
         return build_frame(self.store.snapshot(), self.cfg, now)
 
@@ -229,7 +230,8 @@ class Bridge:
         if name and name not in demo.SCREENS:
             raise ValueError(f"onbekend demo-scherm: {name}")
         self.demo_name = name
-        self.demo_until = time.time() + int(payload.get("seconds", 120))
+        self.demo_started = time.time()
+        self.demo_until = self.demo_started + int(payload.get("seconds", 120))
         GLib.idle_add(self.push, True)
         return {"ok": True, "screens": demo.SCREENS}
 

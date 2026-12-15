@@ -157,7 +157,7 @@ def _gitlab_events(name: str, now: float) -> list[dict]:
     return []
 
 
-def state_for(name: str, now: float) -> dict:
+def state_for(name: str, now: float, started: float = 0.0) -> dict:
     state = _base(now)
     state["gitlab"]["events"] = _gitlab_events(name, now)
     if name == "pipeline_failed":
@@ -205,14 +205,15 @@ def state_for(name: str, now: float) -> dict:
     if name == "webcam":
         state["desk"] = {"camera": True, "camera_since": now - 12 * 60}
     if name == "toast":
-        state["toasts"] = [{"kind": "agent", "sid": "b", "name": "general-purpose", "at": now - 1}]
+        # From the demo's start: a new moment on every frame would be a new toast every time
+        state["toasts"] = [{"kind": "agent", "sid": "b", "name": "general-purpose", "at": started or now - 1}]
     if name in {"rest", "bored"}:
         state["last_change"] = now - 25 * 60
     return state
 
 
-def frame_for(name: str, cfg: dict, now: float) -> dict:
-    frame = build_frame(state_for(name, now), cfg, now)
+def frame_for(name: str, cfg: dict, now: float, started: float = 0.0) -> dict:
+    frame = build_frame(state_for(name, now, started), cfg, now)
     levels = {"rest": IDLE_REST, "bored": IDLE_BORED, "night": IDLE_NIGHT, "webcam": IDLE_CAMERA}
     frame["idle"] = levels.get(name, IDLE_NONE)
     if name in {"sessions", "mrs", "pipes", "weather", "usage"}:
