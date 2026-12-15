@@ -107,6 +107,7 @@ LV_FONT_DECLARE(wi_52);
 #define SHIFT_IDLE_S 5
 #define STEP_MS 900
 #define TOAST_MS 6000
+#define TOAST_OUT_MS 220     /* a toast swiped away flies off in the swipe's direction */
 #define ALERT_IN_MS 420      /* a new alert: the hero drops in from above, the cards rise from below */
 #define ALERT_IN_STAGGER 70
 #define VOLUME_SHOW_MS 1500 /* the volume bar after a button press */
@@ -2902,17 +2903,14 @@ static void build_toast(void)
     lv_obj_set_hidden(ui.toast, true);
 }
 
-static void toast_cb(void *obj, int32_t value)
-{
-    lv_obj_set_style_translate_y((lv_obj_t *)obj, value, 0);
-}
-
 static void render_toast(void)
 {
     const char *id = ui.frame.toast.id;
     bool fresh = id[0] != '\0' && strcmp(id, ui.toast_id) != 0;
     if (fresh) {
         strlcpy(ui.toast_id, id, sizeof(ui.toast_id));
+        lv_anim_delete(ui.toast, NULL); /* one that was still flying off */
+        lv_obj_set_style_translate_x(ui.toast, 0, 0);
         set_text(ui.toast_title, ui.frame.toast.title);
         set_text(ui.toast_text, ui.frame.toast.text);
         set_hidden(ui.toast, false);
@@ -2920,7 +2918,7 @@ static void render_toast(void)
         lv_anim_t anim;
         lv_anim_init(&anim);
         lv_anim_set_var(&anim, ui.toast);
-        lv_anim_set_exec_cb(&anim, toast_cb);
+        lv_anim_set_exec_cb(&anim, slide_y_cb);
         lv_anim_set_values(&anim, -(OV_CARD_Y + OV_CARD_H), 0); /* slides in from above the screen */
         lv_anim_set_duration(&anim, 350);
         lv_anim_set_path_cb(&anim, lv_anim_path_overshoot);
@@ -3843,8 +3841,16 @@ static bool is_detail_view(view_t view)
            view == VIEW_WEATHER;
 }
 
-/* A swipe that starts on the toast swipes it away; nothing else happens. */
-static bool dismiss_toast(void)
+static void toast_gone(lv_anim_t *anim)
+{
+    lv_obj_t *toast = anim->var;
+    set_hidden(toast, true);
+    lv_obj_set_style_translate_x(toast, 0, 0);
+    lv_obj_set_style_translate_y(toast, 0, 0);
+}
+
+/* A swipe that starts on the toast swipes it away, off the screen in the swipe's direction; nothing else happens. */
+static bool dismiss_toast(lv_dir_t dir)
 {
     if (lv_obj_is_hidden(ui.toast)) {
         return false;
@@ -3852,9 +3858,20 @@ static bool dismiss_toast(void)
     if (!point_on(ui.toast, &ui.press_point)) {
         return false;
     }
-    lv_anim_delete(ui.toast, toast_cb);
-    lv_obj_set_style_translate_y(ui.toast, 0, 0);
-    set_hidden(ui.toast, true);
+    lv_anim_delete(ui.toast, NULL);
+    bool horizontal = dir == LV_DIR_LEFT || dir == LV_DIR_RIGHT;
+    bool back = dir == LV_DIR_LEFT || dir == LV_DIR_TOP;
+    int32_t far = dir == LV_DIR_TOP ? OV_CARD_Y + OV_CARD_H : SCREEN_SIZE;
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, ui.toast);
+    lv_anim_set_exec_cb(&anim, horizontal ? slide_x_cb : slide_y_cb);
+    lv_anim_set_values(&anim, horizontal ? lv_obj_get_style_translate_x(ui.toast, 0) : lv_obj_get_style_translate_y(ui.toast, 0),
+                       back ? -far : far);
+    lv_anim_set_duration(&anim, TOAST_OUT_MS);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_in);
+    lv_anim_set_completed_cb(&anim, toast_gone);
+    lv_anim_start(&anim);
     return true;
 }
 
@@ -3866,7 +3883,7 @@ static void on_gesture(void)
         snake_swipe(lv_indev_get_gesture_dir(lv_indev_active()));
         return;
     }
-    if (dismiss_toast()) {
+    if (dismiss_toast(lv_indev_get_gesture_dir(lv_indev_active()))) {
         return;
     }
     if (dismiss_battery() || dismiss_limit()) {
