@@ -123,7 +123,6 @@ LV_FONT_DECLARE(wi_52);
 #define HAZARD_H 12
 #define HAZARD_STRIPE 12 /* black stripe width; yellow gap of the same width */
 #define SEGMENTS 20 /* activity bar in the Bliep tile */
-#define XP_W (SCREEN_SIZE - 2 * PAD - TERMI_SIZE_ALERT - 32) /* XP bar in the Bliep tile, under the text */
 #define UPDATE_SEGMENTS 24
 #define DEPLOY_SEGMENTS 30
 #define GRID_STEP 24
@@ -351,8 +350,6 @@ static struct {
     lv_obj_t *ov_ag_meet; /* a tap here opens the Meet, elsewhere on the tile dismisses the appointment */
     termi_t *ov_face;
     lv_obj_t *ov_title;
-    lv_obj_t *ov_name; /* "BLIEP.EXE // LVL 03" */
-    lv_obj_t *ov_xp;   /* thin XP bar along the bottom of the Bliep tile */
     lv_obj_t *ov_sub;
 
     /* sessions */
@@ -1270,14 +1267,9 @@ static void build_overview(void)
     lv_obj_align(termi_obj(ui.ov_face), LV_ALIGN_LEFT_MID, 6, 0);
     lv_obj_t *text = column(bliep, 5);
     lv_obj_align(text, LV_ALIGN_LEFT_MID, TERMI_SIZE_ALERT + 16, 0);
-    lv_obj_t *name = ui.ov_name = label(text, &mono_12, COLOR_MAGENTA);
+    lv_obj_t *name = label(text, &mono_12, COLOR_MAGENTA);
     lv_obj_set_style_text_letter_space(name, 1, 0);
     lv_label_set_text(name, "BLIEP.EXE // STATUS");
-    lv_obj_t *xp_track = filled(bliep, COLOR_BORDER, 0);
-    lv_obj_set_size(xp_track, XP_W, 3);
-    lv_obj_align(xp_track, LV_ALIGN_BOTTOM_LEFT, TERMI_SIZE_ALERT + 16, -8);
-    ui.ov_xp = filled(xp_track, COLOR_MAGENTA, 0);
-    lv_obj_set_size(ui.ov_xp, 0, 3);
     ui.ov_title = label(text, &orb_22, COLOR_WHITE);
     one_line(ui.ov_title, 300);
     segbar_create(&ui.ov_activity, text, SEGMENTS, 11, 6, 3);
@@ -1400,18 +1392,6 @@ static void render_middle_row(void)
     set_hidden(ui.ov_ag_meet, !ui.frame.agenda.meet);
 }
 
-/* Level next to Bliep's name, and the XP towards the next level as a thin bar. */
-static void render_level(void)
-{
-    int level = ui.frame.overview.level;
-    char name[32];
-    snprintf(name, sizeof(name), level > 0 ? "BLIEP.EXE // LVL %02d" : "BLIEP.EXE // STATUS", level);
-    set_text(ui.ov_name, name);
-    int pct = ui.frame.overview.xp_pct < 0 ? 0 : ui.frame.overview.xp_pct > 100 ? 100 : ui.frame.overview.xp_pct;
-    lv_obj_set_width(ui.ov_xp, level > 0 ? XP_W * pct / 100 : 0);
-    set_hidden(lv_obj_get_parent(ui.ov_xp), level <= 0);
-}
-
 static void render_overview(void)
 {
     char clock[8];
@@ -1430,7 +1410,6 @@ static void render_overview(void)
     termi_set(ui.ov_face, mood);
     set_upper(ui.ov_title, ui.frame.overview.title);
     set_upper(ui.ov_sub, ui.frame.overview.sub);
-    render_level();
     render_segments(mood == TERMI_WORKING || mood == TERMI_WAITING);
 }
 

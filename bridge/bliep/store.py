@@ -33,7 +33,6 @@ def empty_state() -> dict:
         "toasts": [],
         "day": {},  # the working day: start, sessions, files
         "streak": {},  # time since the last break
-        "level": {},  # Bliep's XP and level
         "acked": {},
         "last_change": time.time(),
         "last_touch": 0,

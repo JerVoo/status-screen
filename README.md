@@ -40,7 +40,6 @@ alerts when something needs you, and nothing at all when nothing happens.
 | **Oh Dear** | A red alert when one of your sites goes down, a green one when it is back |
 | **Your working day** (GNOME idle time + Claude Code) | Bliep yawns after 90 minutes without a break and suggests one after two hours; 8 hours after your first Claude prompt of the day (from `work.start` on) it says "Klaar voor vandaag" with what the day held |
 | **Your desk** (GNOME screen lock, `/dev/video*`) | The rest screen as soon as your screen locks or blanks; Bliep's camera screen while your webcam is on (alerts and cards still come through) |
-| **Bliep's level** (all of the above) | XP for deploys, approved MRs, passed pipelines, breaks and finished Claude turns; every level unlocks an accessory or an expression |
 | **Open-Meteo** | Weather now, the next six hours, rain for the next two hours in 15-minute steps, and a warning when it rains during lunch |
 | **The board itself** | Battery level (cells running up with a lightning bolt while charging), Bluetooth link state, firmware update progress |
 
@@ -100,7 +99,7 @@ All images below are rendered from the real firmware code with the host simulato
 | Threads resolved | Señor Code resolved them | |
 |---|---|---|
 | <img src="docs/screens/threads_resolved.png" width="240"> | <img src="docs/screens/senor_resolved.png" width="240"> | |
-| Someone resolved the last of the threads you opened in an open MR (one you commented on in the last 14 days); not when you resolved it yourself. Stays until tapped (opens the MR), until a thread of yours opens again or the MR is merged or closed | The same, when Señor Code (`senorcode`) resolved them: Bliep wears his sombrero and moustache | |
+| Someone resolved the last of the threads you opened in an open MR (one you commented on in the last 14 days); not when you resolved it yourself. Stays until tapped (opens the MR), until a thread of yours opens again or the MR is merged or closed | The same, when Señor Code (`senorcode`) resolved them | |
 
 | Client comment | Site down | Site back up |
 |---|---|---|
@@ -126,29 +125,10 @@ All images below are rendered from the real firmware code with the host simulato
 | <img src="docs/screens/tired.png" width="240"> | <img src="docs/screens/break.png" width="240"> | <img src="docs/screens/day_done.png" width="240"> |
 | 90 minutes without a break | After every two hours without a break, for 15 minutes | 8 hours after the first Claude prompt from `work.start` on, for an hour |
 
-### Bliep levels up
-
-| Level on the overview | Level up |
-|---|---|
-| <img src="docs/screens/level.png" width="240"> | <img src="docs/screens/level_up.png" width="240"> |
-| Level next to Bliep's name, a thin XP bar, today's accessory; unlocked expressions take turns with the calm face | For 10 minutes, with what the new level unlocked |
-
 | Webcam on | |
 |---|---|
 | <img src="docs/screens/webcam.png" width="240"> | |
-| While a program of yours uses the webcam: Bliep wears one too, with a blinking REC light, since when and your next appointment when it is near. Alerts still show; a tap shows the overview for a while | |
-
-| Earns | XP |
-|---|---|
-| Deploy live on production | 50 |
-| MR approved | 30 |
-| Break after 90 minutes or more of work | 10 |
-| Your pipeline passed | 5 |
-| Claude finished a turn | 1 |
-
-Every level costs 100 XP more than the one before (level 2 at 100 XP, level 3 at 300, level 4 at 600 …). Unlocks:
-2 cap, 3 sunglasses, 4 headphones, 5 antenna, 6 scarf, 7 wink, 8 crown, 9 smirk. Bliep wears the newest accessory on
-the day it is unlocked and a different one every day after. XP is kept in the bridge's `state.json`.
+| While a program of yours uses the webcam: a blinking REC light, since when and your next appointment when it is near. Alerts still show; a tap shows the overview for a while | |
 
 ### Connection and updates
 

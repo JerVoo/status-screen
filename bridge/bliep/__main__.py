@@ -11,7 +11,7 @@ import time
 
 from gi.repository import GLib
 
-from . import agenda, claude, config, demo, desk, gitlab, level, links, ohdear, ota, permission, weather, workday
+from . import agenda, claude, config, demo, desk, gitlab, links, ohdear, ota, permission, weather, workday
 from .agents import Scanner
 from .ble import BleLink
 from . import screen
@@ -51,7 +51,6 @@ class Bridge:
         self.permissions = permission.Permissions(self.store, lambda: self.cfg["work"]["start"])
         self.last_idle_check = 0.0
         self.last_camera_check = 0.0
-        self.levelled_poll = None  # the GitLab poll whose events earned XP already
         self.screen_lock = desk.ScreenLock(lambda locked: self.set_desk("locked", locked))
         self.store.on_change(self.schedule_push)
 
@@ -158,10 +157,6 @@ class Bridge:
         claude.prune(self.store)
         claude.refresh_agents(self.store, self.scanner)
         now = time.time()
-        with self.store.lock:
-            earned, self.levelled_poll = level.from_poll(self.store.data, now, self.levelled_poll)
-        if earned:
-            self.store.changed()
         if now - self.last_camera_check >= CAMERA_EVERY:
             self.last_camera_check = now
             self.set_desk("camera", desk.camera_in_use())
@@ -221,7 +216,6 @@ class Bridge:
             "agenda": {k: snapshot.get("calendar", {}).get(k) for k in ("ok", "error", "configured", "events")},
             "ohdear": {k: snapshot.get("ohdear", {}).get(k) for k in ("ok", "error", "configured", "sites", "down")},
             "day": snapshot.get("day", {}) | {"worked": round(workday.work_streak(snapshot, time.time()))},
-            "level": dict(zip(("level", "xp", "need"), level.current(snapshot))),
             "frame": {k: frame.get(k) for k in ("ack", "ov", "ss", "us", "ev", "to", "mr", "pl", "wx", "wd", "lm")},
         }
 

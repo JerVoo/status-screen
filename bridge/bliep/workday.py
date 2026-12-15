@@ -12,13 +12,12 @@ from datetime import datetime
 
 from gi.repository import Gio, GLib
 
-from . import level
 from .store import Store
 
 log = logging.getLogger("bliep.workday")
 
 BREAK_GAP = 10 * 60
-LONG_STRETCH = 90 * 60  # a break after this much work earns XP; Bliep yawns from here
+LONG_STRETCH = 90 * 60  # Bliep yawns after this much work without a break
 CHECK_EVERY = 30
 IDLE_TIMEOUT_MS = 2000
 
@@ -80,11 +79,8 @@ def check(store: Store, idle: float, now: float) -> None:
         before = store.data.get("streak") or {}
         after = next_streak(before, idle, now)
         store.data["streak"] = after
-        ended = before.get("since") and before["since"] != after["since"]
-        earned = ended and before.get("seen", 0) - before["since"] >= LONG_STRETCH
-        leveled = earned and level.award(store.data, f"break-{int(before['since'])}", "break", now)
     if before.get("since") != after["since"]:
-        store.changed(significant=bool(leveled))
+        store.changed(significant=False)
 
 
 class IdleMonitor:

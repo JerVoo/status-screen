@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import PurePosixPath
 from zoneinfo import ZoneInfo
 
-from . import clients, level, workday
+from . import clients, workday
 from .config import posix_tz
 from .text import shorten
 
@@ -35,15 +35,12 @@ PURPLE = "B36BFF"
 MAGENTA = "FF2A6D"
 EVENT = "4D7CFF"  # appointments: electric blue, not a colour of danger
 VIOLET = "7B5CFF"
-SAND = "F7C873"  # Señor Code's alert: a warm desert yellow, so his orange sombrero and dark moustache show
-SOMBRERO = "E84A0A"
-MOUSTACHE = "54463F"
+SAND = "F7C873"  # Señor Code's alert: a warm desert yellow
 MOOD_COLOR = {
     "idle": SKY, "sweat": ORANGE, "blink": SKY, "whistle": SKY, "yawn": SKY,
     "working": BLUE, "waiting": YELLOW, "happy": MAGENTA, "party": GREEN, "worried": ORANGE, "failed": RED,
-    "sleep": VIOLET, "wink": SKY, "smirk": SKY,
+    "sleep": VIOLET,
 }
-CALM_MOODS = {"idle", "wink", "smirk"}
 MODEL_COLOR = {"Opus": PURPLE, "Sonnet": BLUE, "Haiku": GREEN}
 
 
@@ -57,8 +54,6 @@ class AlertStyle:
     priority: int  # lower wins
     pulses: int  # brightness pulses on the board: more for more urgent alerts
     effect: str = ""
-    wear: tuple[tuple[str, str], ...] = ()  # accessories (name, colour) Bliep wears on this alert instead of today's
-    face: str = ""  # Bliep's colour on this alert; empty = the ink
 
 
 ALERTS = {
@@ -67,8 +62,7 @@ ALERTS = {
     "client_comment": AlertStyle(PURPLE, "14062A", "waiting", "TICKET//CLIENT_REPLY", "Klant\nreageert", 2, 2),
     "claude_waiting": AlertStyle(YELLOW, "1A1A00", "waiting", "CLAUDE//INPUT_REQUIRED", "Wacht\nop jou", 3, 2),
     "threads_resolved": AlertStyle(BLUE, "001A20", "happy", "MR//THREADS_RESOLVED", "Threads\nopgelost", 3, 2),
-    "senor_resolved": AlertStyle(SAND, "2B1A10", "idle", "SENOR_CODE//RESOLVED", "¡Opgelost,\namigo!", 3, 2, "",
-                                 (("sombrero", SOMBRERO), ("moustache", MOUSTACHE)), SOMBRERO),
+    "senor_resolved": AlertStyle(SAND, "2B1A10", "idle", "SENOR_CODE//RESOLVED", "¡Opgelost,\namigo!", 3, 2),
     "mr_approved": AlertStyle(GREEN, "00200F", "party", "MR//APPROVED", "Goed-\ngekeurd!", 4, 1, "confetti"),
     "claude_done": AlertStyle(SKY, "001A20", "happy", "CLAUDE//DONE", "Klaar!", 5, 1),
     "pipeline_success": AlertStyle(GREEN, "00200F", "happy", "PIPELINE//PASSED", "Pipeline\ngeslaagd", 5, 1),
@@ -79,7 +73,6 @@ ALERTS = {
     "deploy_success": AlertStyle(GREEN, "00200F", "party", "DEPLOY//LIVE", "Live op\nproductie", 4, 2, "confetti"),
     "break": AlertStyle(VIOLET, "0A0420", "yawn", "BLIEP//PAUZE", "Tijd voor\npauze", 5, 1),
     "day_done": AlertStyle(MAGENTA, "1A0010", "party", "SHIFT//COMPLETE", "Klaar voor\nvandaag", 6, 1, "confetti"),
-    "level_up": AlertStyle(GREEN, "00200F", "party", "BLIEP//LEVEL_UP", "Level\nup!", 6, 2, "confetti"),
 }
 AFTER_HOURS_KINDS = {"break", "day_done"}  # also shown outside work hours, over the night screen
 AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success", "deploy_success"}
@@ -118,10 +111,6 @@ RAIN_SLOTS = 8  # two hours of 15-minute slots
 BREAK_AFTER = 120 * 60  # work without a break this long and Bliep suggests one, again after every next stretch
 BREAK_SHOWN = 15 * 60
 TIRED_AFTER = workday.LONG_STRETCH  # Bliep yawns on the overview from here
-LEVEL_UP_SHOWN = 10 * 60
-EXPRESSION_EVERY = 5 * 60  # an unlocked expression takes turns with the idle face
-ACCESSORY_COLOR = {"cap": MAGENTA, "shades": YELLOW, "headphones": MAGENTA, "antenna": YELLOW, "scarf": MAGENTA,
-                   "crown": YELLOW}
 DAY_LENGTH = 8 * 3600  # "klaar voor vandaag" this long after the first Claude prompt of the day
 DAY_DONE_SHOWN = 60 * 60
 
@@ -445,25 +434,6 @@ def _day_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
     return [Alert("day_done", shown_at, event_id, cards, ago=date, until=shown_at + DAY_DONE_SHOWN, shown_for=DAY_DONE_SHOWN)]
 
 
-def _level_alerts(state: dict, now: float) -> list[Alert]:
-    up = (state.get("level") or {}).get("up") or {}
-    if not up.get("level") or now >= up["at"] + LEVEL_UP_SHOWN or f"level-{up['level']}" in state["acked"]:
-        return []
-    current, xp, need = level.current(state)
-    cards = [_card(f"Level {up['level']}", level.reward_text(up["level"])),
-             _card(f"{xp}/{need} XP", f"naar level {current + 1}")]
-    return [Alert("level_up", up["at"], f"level-{up['level']}", cards, until=up["at"] + LEVEL_UP_SHOWN,
-                  shown_for=LEVEL_UP_SHOWN)]
-
-
-def _level_block(state: dict, now: float, tz: ZoneInfo) -> dict:
-    """Level and XP on the Bliep tile, and the accessory Bliep wears today."""
-    current, xp, need = level.current(state)
-    block = {"lv": current, "xp": xp * 100 // need}
-    worn = level.worn(state, now, tz)
-    return {**block, "acc": [worn, ACCESSORY_COLOR.get(worn, MAGENTA)]} if worn else block
-
-
 # --- deploys -----------------------------------------------------------------------------------------------
 
 
@@ -481,7 +451,7 @@ def _deploy_block(state: dict, cfg: dict) -> dict:
 def pick(state: dict, cfg: dict, now: float) -> Alert | None:
     tz = ZoneInfo(cfg["work"]["tz"])
     alerts = (_gitlab_alerts(state, cfg, now) + _claude_alerts(state, cfg, now) + _calendar_alerts(state, now, tz)
-              + _site_alerts(state, now, tz) + _break_alerts(state, now, tz) + _day_alerts(state, now, tz) + _level_alerts(state, now))
+              + _site_alerts(state, now, tz) + _break_alerts(state, now, tz) + _day_alerts(state, now, tz))
     if not alerts:
         return None
     return min(alerts, key=lambda a: (a.style.priority, -a.at))
@@ -518,10 +488,6 @@ def _alert_block(alert: Alert, now: float) -> dict:
         block["q"] = alert.question
     if alert.permission:
         block["pm"] = alert.permission
-    if style.wear:
-        block["acc"] = [list(item) for item in style.wear]
-    if style.face:
-        block["fc"] = style.face
     if alert.kind in ALERT_SOUNDS:
         block["snd"] = ALERT_SOUNDS[alert.kind]
     return block
@@ -717,13 +683,12 @@ def _bliep(state: dict, counts: dict[str, int], now: float) -> tuple[str, str, s
         return "working", "Druk aan het werk", sub + (f" · {agents} agents bezig" if agents else "")
     if usage_high:
         return "sweat", "Rustig aan", "usage boven 80%"
-    faces = ["idle"] + level.unlocked(level.current(state)[0], "face")
-    return faces[int(now // EXPRESSION_EVERY) % len(faces)], "Alles rustig", "geen actieve sessies"
+    return "idle", "Alles rustig", "geen actieve sessies"
 
 
-def _overview(state: dict, counts: dict[str, int], now: float, tz: ZoneInfo) -> dict:
+def _overview(state: dict, counts: dict[str, int], now: float) -> dict:
     mood, title, sub = _bliep(state, counts, now)
-    calm = "alles rustig" if mood in CALM_MOODS else "aan het werk" if mood == "working" else "let op"
+    calm = "alles rustig" if mood == "idle" else "aan het werk" if mood == "working" else "let op"
     return {
         "cl": calm,
         "c": _claude_tile(counts),
@@ -733,7 +698,6 @@ def _overview(state: dict, counts: dict[str, int], now: float, tz: ZoneInfo) -> 
         "col": MOOD_COLOR[mood],
         "ti": title,
         "su": sub,
-        **_level_block(state, now, tz),
     }
 
 
@@ -953,7 +917,7 @@ def build_frame(state: dict, cfg: dict, now: float) -> dict:
         "s": "overview",
         "ack": "",
         "al": 0,
-        "ov": _overview(state, counts, now, tz),
+        "ov": _overview(state, counts, now),
         "us": _usage_block(state, now, tz),
         "ss": _sessions_block(state, cfg),
         "mr": _mr_block(state, cfg),

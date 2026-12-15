@@ -71,11 +71,6 @@ static void parse_overview(const cJSON *ov, frame_t *out)
     out->overview.color = parse_color(get(ov, "col"));
     COPY(out->overview.title, get(ov, "ti"));
     COPY(out->overview.sub, get(ov, "su"));
-    out->overview.level = parse_int(get(ov, "lv"), 0);
-    out->overview.xp_pct = clamp(parse_int(get(ov, "xp"), 0), 0, 100);
-    const cJSON *acc = get(ov, "acc");
-    COPY(out->overview.acc, at(acc, 0));
-    out->overview.acc_color = parse_color(at(acc, 1));
 }
 
 static void parse_weather(const cJSON *wx, frame_t *out)
@@ -192,7 +187,6 @@ static void parse_alert(const cJSON *ev, frame_t *out)
 {
     out->alert.bg = parse_color(get(ev, "bg"));
     out->alert.ink = parse_color(get(ev, "ink"));
-    out->alert.face = cJSON_IsString(get(ev, "fc")) ? parse_color(get(ev, "fc")) : out->alert.ink;
     COPY(out->alert.mood, get(ev, "mood"));
     COPY(out->alert.tag, get(ev, "tag"));
     COPY(out->alert.title, get(ev, "ti"));
@@ -214,12 +208,6 @@ static void parse_alert(const cJSON *ev, frame_t *out)
     COPY(out->alert.question, get(ev, "q"));
     COPY(out->alert.permission, get(ev, "pm"));
     COPY(out->alert.sound, get(ev, "snd"));
-    const cJSON *accs = get(ev, "acc");
-    out->alert.acc_count = clamp_count(accs, FRAME_ALERT_ACCS);
-    for (int i = 0; i < out->alert.acc_count; i++) {
-        COPY(out->alert.accs[i].name, at(at(accs, i), 0));
-        out->alert.accs[i].color = parse_color(at(at(accs, i), 1));
-    }
 }
 
 /* {t: project, r: ref, pct, st: stage, j: job, id} */
