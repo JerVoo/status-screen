@@ -162,9 +162,6 @@ LV_FONT_DECLARE(wi_52);
 #define COLOR_DONE_LINE 0x4A3B85
 #define COLOR_SWEAT_BG 0x3A2412
 #define COLOR_SWEAT_TEXT 0xFFE1C2
-#define HAZARD_STRIPE 12 /* black stripe width; yellow gap of the same width */
-#define UPDATE_SEGMENTS 24
-#define CHROMA 2 /* px offset of the magenta and cyan ghosts behind big text */
 #define RAIN_BAR_W 40
 #define RAIN_BAR_H 50
 #define RAIN_FULL 20 /* 2 mm in 15 minutes fills a bar */
@@ -268,24 +265,6 @@ static const struct {
 };
 #define CONFETTI_COUNT (int)(sizeof(CONFETTI) / sizeof(CONFETTI[0]))
 #define CONFETTI_BOB 6 /* px up and down */
-
-/* Bar of square segments, drawn by one object instead of one object per segment (saves LVGL memory) */
-typedef struct {
-    lv_obj_t *obj;
-    int count;
-    int width;
-    int gap;
-    int lit;
-    uint32_t color;
-} segbar_t;
-
-/* Big text with a magenta and a cyan ghost behind it: the chromatic look of the cyberpunk design */
-typedef struct {
-    lv_obj_t *box;
-    lv_obj_t *red;
-    lv_obj_t *cyan;
-    lv_obj_t *main;
-} chroma_t;
 
 typedef struct {
     lv_obj_t *root;
@@ -498,9 +477,10 @@ static struct {
     lv_obj_t *limit_text;
 
     /* firmware update */
-    lv_obj_t *up_title;
-    segbar_t up_bar;
-    chroma_t up_pct;
+    lv_obj_t *up_state; /* the state in a pill, top right */
+    lv_obj_t *up_state_text;
+    lv_obj_t *up_fill;
+    lv_obj_t *up_pct;
     lv_obj_t *up_note;
     termi_t *up_face;
     bool updating;
@@ -651,23 +631,6 @@ static void loop_anim(lv_obj_t *obj, lv_anim_exec_xcb_t exec, int32_t from, int3
     lv_anim_start(&anim);
 }
 
-/* Blinking "_": the animation ticks every frame, the cursor only changes twice a second */
-static void cursor_cb(void *obj, int32_t value)
-{
-    lv_opa_t opa = value > 50 ? LV_OPA_COVER : LV_OPA_TRANSP;
-    if (lv_obj_get_style_text_opa((lv_obj_t *)obj, 0) != opa) {
-        lv_obj_set_style_text_opa((lv_obj_t *)obj, opa, 0);
-    }
-}
-
-static lv_obj_t *cursor(lv_obj_t *parent, uint32_t color)
-{
-    lv_obj_t *obj = label(parent, &mono_13, color);
-    lv_label_set_text(obj, "_");
-    loop_anim(obj, cursor_cb, 0, 100, 1000, false);
-    return obj;
-}
-
 static uintptr_t text_hash(const char *text)
 {
     uint32_t hash = 2166136261u; /* FNV-1a */
@@ -801,111 +764,6 @@ static void set_upper(lv_obj_t *obj, const char *text)
     char upper[128];
     to_upper(upper, sizeof(upper), text);
     set_text(obj, upper);
-}
-
-static void chroma_create(chroma_t *c, lv_obj_t *parent, const lv_font_t *font, uint32_t color)
-{
-    c->box = box(parent);
-    lv_obj_set_size(c->box, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    c->red = label(c->box, font, COLOR_MAGENTA);
-    c->cyan = label(c->box, font, COLOR_SKY);
-    lv_obj_set_pos(c->cyan, 2 * CHROMA, 0);
-    c->main = label(c->box, font, color);
-    lv_obj_set_pos(c->main, CHROMA, 0);
-}
-
-static void chroma_set(chroma_t *c, const char *text)
-{
-    char upper[64];
-    to_upper(upper, sizeof(upper), text);
-    set_text(c->red, upper);
-    set_text(c->cyan, upper);
-    set_text(c->main, upper);
-}
-
-static void segbar_draw(lv_event_t *event)
-{
-    const segbar_t *bar = lv_event_get_user_data(event);
-    lv_layer_t *layer = lv_event_get_layer(event);
-    lv_area_t a;
-    lv_obj_get_coords(bar->obj, &a);
-    lv_draw_rect_dsc_t dsc;
-    lv_draw_rect_dsc_init(&dsc);
-    for (int i = 0; i < bar->count; i++) {
-        int x = a.x1 + i * (bar->width + bar->gap);
-        lv_area_t cell = {x, a.y1, x + bar->width - 1, a.y2};
-        dsc.bg_color = lv_color_hex(i < bar->lit ? bar->color : COLOR_OFF);
-        lv_draw_rect(layer, &dsc, &cell);
-    }
-}
-
-static void segbar_create(segbar_t *bar, lv_obj_t *parent, int count, int width, int height, int gap)
-{
-    bar->obj = box(parent);
-    bar->count = count;
-    bar->width = width;
-    bar->gap = gap;
-    bar->lit = -1;
-    lv_obj_set_size(bar->obj, count * (width + gap) - gap, height);
-    lv_obj_add_event_cb(bar->obj, segbar_draw, LV_EVENT_DRAW_MAIN_END, bar);
-}
-
-static void segbar_set(segbar_t *bar, int lit, uint32_t color)
-{
-    if (lit == bar->lit && color == bar->color) {
-        return;
-    }
-    bar->lit = lit;
-    bar->color = color;
-    lv_obj_invalidate(bar->obj);
-}
-
-/* The area being redrawn. _clip_area is LVGL-internal (set per object in lv_refr.c, 9.6), there is no getter:
- * check it again on an LVGL upgrade. */
-static const lv_area_t *redraw_area(const lv_layer_t *layer)
-{
-    return &layer->_clip_area;
-}
-
-/* Every shape is a draw task: shapes outside the area being redrawn are skipped */
-static bool in_redraw(const lv_layer_t *layer, int32_t x1, int32_t x2, int32_t y1, int32_t y2)
-{
-    const lv_area_t *clip = redraw_area(layer);
-    return x2 >= clip->x1 && x1 <= clip->x2 && y2 >= clip->y1 && y1 <= clip->y2;
-}
-
-static void parallelogram(lv_layer_t *layer, lv_color_t color, int x, int y1, int y2, int width)
-{
-    int slant = y2 - y1;
-    lv_draw_triangle_dsc_t dsc;
-    lv_draw_triangle_dsc_init(&dsc);
-    dsc.color = color;
-    dsc.p[0] = (lv_point_precise_t){x, y2};
-    dsc.p[1] = (lv_point_precise_t){x + width, y2};
-    dsc.p[2] = (lv_point_precise_t){x + width + slant, y1};
-    lv_draw_triangle(layer, &dsc);
-    dsc.p[1] = (lv_point_precise_t){x + slant, y1};
-    lv_draw_triangle(layer, &dsc);
-}
-
-static void hazard_stripe(lv_layer_t *layer, int x, const lv_area_t *a)
-{
-    int slant = a->y2 - a->y1;
-    if (in_redraw(layer, x, x + HAZARD_STRIPE + slant, a->y1, a->y2)) {
-        parallelogram(layer, lv_color_black(), x, a->y1, a->y2, HAZARD_STRIPE);
-    }
-}
-
-/* Yellow and black hazard stripes */
-static void hazard_draw(lv_event_t *event)
-{
-    lv_obj_t *obj = lv_event_get_target_obj(event);
-    lv_layer_t *layer = lv_event_get_layer(event);
-    lv_area_t a;
-    lv_obj_get_coords(obj, &a);
-    for (int x = a.x1 - (a.y2 - a.y1); x < a.x2; x += 2 * HAZARD_STRIPE) {
-        hazard_stripe(layer, x, &a);
-    }
 }
 
 /* Only the visible view exists: the C6 has too little RAM to keep every screen built. */
@@ -2597,65 +2455,63 @@ static void brackets_draw(lv_event_t *event)
 
 #define UPDATE_FAILED_MS 5000
 #define UPDATE_HAPPY_PCT 90
+#define UPDATE_BAR_Y 300
+#define UPDATE_BAR_H 18
+#define UPDATE_BAR_W (SCREEN_SIZE - 2 * PAD)
 
-/* Bliep big in the middle, the segmented progress bar under him, the percentage under that. */
+/* Termi big in the middle, a progress bar under him and the percentage under that; the state in a pill */
 static void build_update(void)
 {
     lv_obj_t *root = ui.views[VIEW_UPDATE] = view(COLOR_BG);
-    lv_obj_t *head = label(root, &mono_13, COLOR_MAGENTA);
-    lv_obj_set_style_text_letter_space(head, 2, 0);
-    lv_label_set_text(head, "// FIRMWARE_UPDATE");
-    lv_obj_set_pos(head, PAD, PAD);
-    ui.up_title = label(root, &orb_17, COLOR_WHITE);
-    lv_obj_align(ui.up_title, LV_ALIGN_TOP_RIGHT, -PAD, PAD - 2);
-    ui.up_face = view_face(root, TERMI_SIZE_BORED);
-    lv_obj_align(termi_obj(ui.up_face), LV_ALIGN_TOP_MID, 0, 52);
-    segbar_create(&ui.up_bar, root, UPDATE_SEGMENTS, 14, 14, 4);
-    lv_obj_align(ui.up_bar.obj, LV_ALIGN_TOP_MID, 0, 330);
-    chroma_create(&ui.up_pct, root, &orb_42, COLOR_WHITE);
-    lv_obj_align(ui.up_pct.box, LV_ALIGN_TOP_MID, 0, 356);
-    lv_obj_t *foot = row(root, 0);
-    lv_obj_align(foot, LV_ALIGN_TOP_LEFT, PAD, 420);
-    ui.up_note = label(foot, &mono_13, COLOR_SKY);
-    lv_obj_set_style_text_letter_space(ui.up_note, 1, 0);
-    cursor(foot, COLOR_SKY);
-    lv_obj_t *hazard = filled(root, COLOR_YELLOW, 0);
-    lv_obj_set_size(hazard, SCREEN_SIZE - 2 * PAD, 10);
-    lv_obj_set_pos(hazard, PAD, SCREEN_SIZE - PAD - 10);
-    lv_obj_add_event_cb(hazard, hazard_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    lv_obj_t *head = label(root, &nunito_13, COLOR_LABEL);
+    lv_obj_set_style_text_letter_space(head, 1, 0);
+    lv_label_set_text(head, "FIRMWARE-UPDATE");
+    lv_obj_set_pos(head, PAD, PAD + 4);
+    ui.up_state = pill(root, COLOR_VIOLET, COLOR_INK, "", &ui.up_state_text);
+    lv_obj_align(ui.up_state, LV_ALIGN_TOP_RIGHT, -PAD, PAD - 6);
+    ui.up_face = view_face(root, TERMI_SIZE_FAILED);
+    lv_obj_align(termi_obj(ui.up_face), LV_ALIGN_TOP_MID, 0, 64);
+    lv_obj_t *track = filled(root, COLOR_TRACK, LV_RADIUS_CIRCLE);
+    lv_obj_set_size(track, UPDATE_BAR_W, UPDATE_BAR_H);
+    lv_obj_set_pos(track, PAD, UPDATE_BAR_Y);
+    ui.up_fill = filled(track, COLOR_VIOLET, LV_RADIUS_CIRCLE);
+    lv_obj_set_height(ui.up_fill, UPDATE_BAR_H);
+    ui.up_pct = label(root, &outfit_46, COLOR_WHITE);
+    lv_obj_align(ui.up_pct, LV_ALIGN_TOP_MID, 0, UPDATE_BAR_Y + 34);
+    ui.up_note = label(root, &nunito7_17, COLOR_LABEL);
+    lv_obj_align(ui.up_note, LV_ALIGN_TOP_MID, 0, UPDATE_BAR_Y + 100);
 }
 
 static void render_update(void)
 {
-    static const char *const TITLES[] = {
-        [UI_UPDATE_RUNNING] = "BIJWERKEN",
-        [UI_UPDATE_DONE] = "KLAAR",
-        [UI_UPDATE_FAILED] = "MISLUKT",
-    };
-    static const char *const NOTES[] = {
-        [UI_UPDATE_RUNNING] = "> LAAT DE COMPUTER AAN EN DICHTBIJ",
-        [UI_UPDATE_DONE] = "> BLIEP START OPNIEUW",
-        [UI_UPDATE_FAILED] = "> DE HUIDIGE VERSIE BLIJFT DRAAIEN",
+    static const struct {
+        uint32_t color;
+        const char *title;
+        const char *note;
+    } STATES[] = {
+        [UI_UPDATE_RUNNING] = {COLOR_VIOLET, "Bijwerken", "Laat de computer aan en dichtbij"},
+        [UI_UPDATE_DONE] = {COLOR_LIME, "Klaar", "Bliep start opnieuw"},
+        [UI_UPDATE_FAILED] = {COLOR_RED, "Mislukt", "De huidige versie blijft draaien"},
     };
     int value = ui.update_pct < 0 ? 0 : ui.update_pct > 100 ? 100 : ui.update_pct;
     termi_mood_t mood = value >= UPDATE_HAPPY_PCT ? TERMI_HAPPY : TERMI_WORKING;
-    uint32_t color = COLOR_SKY;
     if (ui.update_state == UI_UPDATE_DONE) {
         mood = TERMI_PARTY;
-        color = COLOR_GREEN;
     }
     if (ui.update_state == UI_UPDATE_FAILED) {
         mood = TERMI_FAILED;
-        color = COLOR_RED;
     }
+    uint32_t color = STATES[ui.update_state].color;
     char pct[8];
     snprintf(pct, sizeof(pct), "%d%%", value);
-    set_text(ui.up_title, TITLES[ui.update_state]);
-    set_color(ui.up_title, color);
-    chroma_set(&ui.up_pct, pct);
-    set_text(ui.up_note, NOTES[ui.update_state]);
+    set_bg(ui.up_state, color);
+    set_text(ui.up_state_text, STATES[ui.update_state].title);
+    set_text(ui.up_pct, pct);
+    set_text(ui.up_note, STATES[ui.update_state].note);
     termi_set(ui.up_face, mood);
-    segbar_set(&ui.up_bar, value * UPDATE_SEGMENTS / 100, color);
+    set_bg(ui.up_fill, color);
+    set_hidden(ui.up_fill, value == 0);
+    lv_obj_set_width(ui.up_fill, LV_MAX(UPDATE_BAR_W * value / 100, UPDATE_BAR_H)); /* never narrower than round */
 }
 
 static void stop_act(void);
