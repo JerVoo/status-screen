@@ -825,17 +825,18 @@ def camera_on(state: dict) -> bool:
 
 def idle_level(state: dict, cfg: dict, now: float, busy: bool, alerting: bool = False) -> int:
     """Rest screen after 10 quiet minutes, bored after 30, then they swap every 5 minutes. A locked screen means I am
-    away: the rest screen straight away; my webcam on: the camera screen. Not over an alert or a card."""
+    away: the rest screen straight away; my webcam on: the camera screen, also when the screen locks during a call.
+    Not over an alert or a card."""
     if now - state.get("last_touch", 0) < TOUCH_AWAKE:
         return IDLE_NONE
     if not in_work_hours(cfg["work"], now):
         return IDLE_NIGHT
     if alerting:
         return IDLE_NONE
-    if (state.get("desk") or {}).get("locked"):
-        return IDLE_REST
     if camera_on(state):
         return IDLE_CAMERA
+    if (state.get("desk") or {}).get("locked"):
+        return IDLE_REST
     if busy:
         return IDLE_NONE
     quiet = now - state.get("last_change", now)

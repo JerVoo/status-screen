@@ -202,10 +202,10 @@ class IdleTest(unittest.TestCase):
         state["gitlab"]["events"] = [gitlab_event("pipeline_failed", WORKTIME)]
         self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["idle"], screen.IDLE_NONE)
 
-    def test_locked_screen_beats_the_camera(self) -> None:
+    def test_camera_beats_the_locked_screen(self) -> None:
         state = state_with(WORKTIME)
         state["desk"] = {"camera": True, "locked": True}
-        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["idle"], screen.IDLE_REST)
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["idle"], screen.IDLE_CAMERA)
 
     def test_night_outside_work_hours(self) -> None:
         self.assertEqual(screen.build_frame(state_with(EVENING), CFG, EVENING)["idle"], screen.IDLE_NIGHT)

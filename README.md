@@ -39,7 +39,7 @@ alerts when something needs you, and nothing at all when nothing happens.
 | **Google Calendar** (secret iCal address) | Your next appointment 30 minutes ahead in the overview, the whole screen 5 minutes ahead, with a button that opens its Google Meet on your laptop |
 | **Oh Dear** | A red alert when one of your sites goes down, a green one when it is back |
 | **Your working day** (GNOME idle time + Claude Code) | Bliep yawns after 90 minutes without a break and suggests one after two hours; 8 hours after your first Claude prompt of the day (from `work.start` on) it says "Klaar voor vandaag" with what the day held |
-| **Your desk** (GNOME screen lock, `/dev/video*`) | The rest screen as soon as your screen locks or blanks; Bliep's camera screen while your webcam is on (alerts and cards still come through) |
+| **Your desk** (GNOME screen lock, `/dev/video*`) | The rest screen as soon as your screen locks or blanks; Bliep's camera screen while your webcam is on, also when the screen locks (alerts and cards still come through) |
 | **Open-Meteo** | Weather now, the next six hours, rain for the next two hours in 15-minute steps, and a warning when it rains during lunch |
 | **The board itself** | Battery level (cells running up with a lightning bolt while charging), Bluetooth link state, firmware update progress |
 
