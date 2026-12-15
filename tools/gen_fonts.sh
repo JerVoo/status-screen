@@ -44,4 +44,16 @@ conv mono_16 $MONO 16 "-r $TEXT"
 WI="-r 0xF00D,0xF02E,0xF002,0xF086,0xF013,0xF014,0xF008,0xF019,0xF01A,0xF01B,0xF01E,0xF078,0xF050,0xF084"
 conv wi_34 weathericons-regular-webfont.ttf 34 "$WI"
 conv wi_52 weathericons-regular-webfont.ttf 52 "$WI"
+# Termi design: Outfit for time, headings and numbers, Nunito Sans for the rest, in the sizes of
+# the screen designs (design/screens). outfit_/nunito_ are weight 800, outfit7_/nunito7_ weight 700.
+OUT8=outfit-latin-800-normal.woff
+OUT7=outfit-latin-700-normal.woff
+NUN8=nunito-sans-latin-800-normal.woff
+NUN7=nunito-sans-latin-700-normal.woff
+NUMBERS="--symbols 0123456789:%°/-–.,k"
+for size in 13 18 20 26 32 34 36 40; do conv outfit_$size $OUT8 $size "-r $TEXT"; done
+for size in 22 30 38 46 108 130; do conv outfit_$size $OUT8 $size "$NUMBERS"; done
+for size in 15 24; do conv outfit7_$size $OUT7 $size "-r $TEXT"; done
+for size in 11 12 13 14 16; do conv nunito_$size $NUN8 $size "-r $TEXT"; done
+for size in 13 14 15 17 20; do conv nunito7_$size $NUN7 $size "-r $TEXT"; done
 echo "Fonts gegenereerd in $OUT"
