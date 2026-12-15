@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 import gi
@@ -57,9 +59,30 @@ def bridge_request(cfg: dict, path: str, payload: dict | None = None) -> dict:
         return json.loads(response.read())
 
 
+def bridge_error(exc: urllib.error.HTTPError) -> str:
+    """The bridge's own reason for a refusal ({"error": ...}), else the HTTP reason."""
+    try:
+        body = json.loads(exc.read() or b"{}")
+    except (ValueError, OSError):
+        body = None
+    return (body.get("error") if isinstance(body, dict) else "") or str(exc.reason)
+
+
+CLAUDE_SETTINGS = Path.home() / ".claude" / "settings.json"
+
+
 def hooks_installed() -> bool:
-    settings = Path.home() / ".claude" / "settings.json"
-    return settings.exists() and "bliep-hook.sh" in settings.read_text()
+    try:
+        stat = CLAUDE_SETTINGS.stat()
+        return _hooks_in(stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return False
+
+
+@functools.lru_cache(maxsize=1)
+def _hooks_in(_mtime: int, _size: int) -> bool:
+    """Read again only when the file changed (the status refreshes every 2 s)."""
+    return "bliep-hook.sh" in CLAUDE_SETTINGS.read_text()
 
 
 class Window(Adw.ApplicationWindow):
@@ -120,6 +143,26 @@ class Window(Adw.ApplicationWindow):
 
     def toast(self, text: str) -> None:
         self.toasts.add_toast(Adw.Toast(title=text, timeout=4))
+
+    def bridge_action(self, path: str, payload: dict, done: str = "", refused: str = "Mislukt",
+                      failed: Callable[[], None] | None = None) -> None:
+        """Posts to the bridge off the main loop (a hanging bridge would freeze the window) and toasts the outcome."""
+        def work() -> None:
+            message = done
+            try:
+                bridge_request(self.cfg, path, payload)
+            except urllib.error.HTTPError as exc:
+                message = f"{refused}: {bridge_error(exc)}"
+            except (urllib.error.URLError, OSError) as exc:
+                message = f"Bridge niet bereikbaar: {exc}"
+            except Exception as exc:  # noqa: BLE001 - a broken answer: still say so instead of failing silently
+                message = f"{refused}: {exc}"
+            if message is not done and failed:
+                GLib.idle_add(failed)
+            if message:
+                GLib.idle_add(self.toast, message)
+
+        threading.Thread(target=work, daemon=True).start()
 
     # --- status ------------------------------------------------------------------
     def _status_page(self) -> Adw.PreferencesPage:
@@ -242,7 +285,7 @@ class Window(Adw.ApplicationWindow):
     def _show_now(self, status: dict | None) -> None:
         """Rebuilds the overview of what the board knows, only when it changed (no flicker)."""
         frame = (status or {}).get("frame") or {}
-        signature = json.dumps([frame.get(k) for k in ("ss", "mr", "pl", "ev", "lm")] + [(status or {}).get("events")],
+        signature = json.dumps([frame.get(k) for k in ("ss", "mr", "pl", "ev", "lm", "ack")] + [(status or {}).get("events")],
                                sort_keys=True, default=str)
         if signature == self.now_signature:
             return
@@ -302,10 +345,7 @@ class Window(Adw.ApplicationWindow):
         self._now_group("Claude-limiet", [row])
 
     def on_close_limit(self, ack: str) -> None:
-        try:
-            bridge_request(self.cfg, "/ack", {"id": ack})
-        except (urllib.error.URLError, OSError) as exc:
-            self.toast(f"Bridge niet bereikbaar: {exc}")
+        self.bridge_action("/ack", {"id": ack})
 
     def _now_sessions(self, block: dict) -> None:
         rows = []
@@ -345,11 +385,7 @@ class Window(Adw.ApplicationWindow):
 
     def on_demo(self, _button: Gtk.Button) -> None:
         name = self.demo_keys[self.demo_row.get_selected()]
-        try:
-            bridge_request(self.cfg, "/demo", {"screen": name})
-            self.toast(f"Demo: {demo.SCREENS[name]}")
-        except (urllib.error.URLError, OSError) as exc:
-            self.toast(f"Bridge niet bereikbaar: {exc}")
+        self.bridge_action("/demo", {"screen": name}, f"Demo: {demo.SCREENS[name]}")
 
     def systemctl(self, action: str) -> None:
         result = subprocess.run(["systemctl", "--user", action, SERVICE], capture_output=True, text=True)
@@ -468,16 +504,9 @@ class Window(Adw.ApplicationWindow):
         self._show_firmware_file()
 
     def on_update_firmware(self, _button: Gtk.Button) -> None:
-        try:
-            bridge_request(self.cfg, "/firmware", {"path": str(self.firmware_path)})
-        except urllib.error.HTTPError as exc:
-            self.toast(f"Bijwerken kan niet: {json.loads(exc.read() or b'{}').get('error', exc.reason)}")
-            return
-        except (urllib.error.URLError, OSError) as exc:
-            self.toast(f"Bridge niet bereikbaar: {exc}")
-            return
-        self.fw_button.set_sensitive(False)
-        self.toast(f"Firmware {self.firmware_version} wordt verstuurd")
+        self.fw_button.set_sensitive(False)  # at once: a double click would start a second update
+        self.bridge_action("/firmware", {"path": str(self.firmware_path)}, f"Firmware {self.firmware_version} wordt verstuurd",
+                           "Bijwerken kan niet", lambda: self.fw_button.set_sensitive(True))
 
     def _show_update(self, board: dict, update: dict) -> None:
         on_board = board.get("fw") or "onbekend"
@@ -556,11 +585,7 @@ class Window(Adw.ApplicationWindow):
         self.on_save(None)
 
     def on_pair(self, _button: Gtk.Button) -> None:
-        try:
-            bridge_request(self.cfg, "/pair", {})
-            self.toast("Koppelen gestart; bevestig eventueel de melding van je systeem")
-        except (urllib.error.URLError, OSError) as exc:
-            self.toast(f"Bridge niet bereikbaar: {exc}")
+        self.bridge_action("/pair", {}, "Koppelen gestart; bevestig eventueel de melding van je systeem")
 
     # --- GitLab ------------------------------------------------------------------
     def _gitlab_page(self) -> Adw.PreferencesPage:

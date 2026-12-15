@@ -10,6 +10,5 @@ if [[ -s "$original" ]]; then
   printf '%s' "$input" | bash -c "$(cat "$original")"
   exit 0
 fi
-model=$(printf '%s' "$input" | jq -r '.model.display_name // "Claude"' 2>/dev/null)
-dir=$(printf '%s' "$input" | jq -r '.workspace.current_dir // .cwd // ""' 2>/dev/null)
-printf '%s · %s' "$model" "${dir##*/}"
+printf '%s' "$input" | jq -j '(.model.display_name // "Claude") + " · "
+  + ((.workspace.current_dir // .cwd // "") | split("/") | last // "")' 2>/dev/null
