@@ -159,8 +159,9 @@ The low-battery card (again below 10 %), the usage-limit card and a site-down al
 sounds mark the Bluetooth link coming and going (at most once a minute each). Not at night; switch them off in the
 companion. The buttons on the side of the board set the volume: **KEY** louder, **BOOT** softer.
 
-New alerts slide in and pulse the brightness (more pulses for more urgent ones). Good news (Claude done, approved,
-passed, live, threads resolved, back up) leaves after 30 seconds; what asks something of you stays until it is dealt with. The whole picture shifts a few pixels every 20
+New alerts slide in and the screen breathes brighter and dimmer (more breaths for more urgent ones); every other
+change of brightness fades. Good news (Claude done, approved, passed, live, threads resolved, back up) leaves after 30
+seconds; what asks something of you stays until it is dealt with. The whole picture shifts a few pixels every 20
 seconds to keep the AMOLED from burning in.
 
 ### Easter egg: Snake

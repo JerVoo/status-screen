@@ -46,7 +46,8 @@ image's own (`git describe` at build time).
   direction closes any alert without opening; on a permission prompt a swipe right or left answers it.
   Tap on the limit or low-battery card: close it. Tap on a rest screen: wake Termi.
 - Text is 15 px at least and buttons are 72 px high (about 6 mm), for a finger on the small screen.
-- New alerts slide in and pulse the brightness (60 → 100 → 60 …, ending at 100); good news leaves after 30 seconds.
+- New alerts slide in and breathe the brightness (60 → 100 → 60 …, 1.2 s a breath, ending at 100); every other
+  change of brightness fades in 0.5 s. Good news leaves after 30 seconds.
   The overview gets a violet toast in place of its status card when a session or agent starts; a swipe on it sends it
   off the screen.
 - Connection screen while not connected: the Bluetooth sign and Termi take turns in a coloured tile with radar rings

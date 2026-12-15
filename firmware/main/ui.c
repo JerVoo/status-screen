@@ -92,8 +92,9 @@ LV_FONT_DECLARE(wi_52);
 #define REST_BRIGHTNESS_PCT 50
 #define CAMERA_AGENDA_H 84 /* the next appointment at the bottom of the camera screen */
 #define ATTENTION_BRIGHTNESS 100
-#define PULSE_MS 600
-#define PULSE_STEP_MS 40
+#define PULSE_MS 1200 /* one breath of an alert: up and down again */
+#define FADE_MS 500   /* every other change of brightness fades in this */
+#define BRIGHTNESS_STEP_MS 20
 #define BATTERY_LOW 20
 #define BATTERY_CRITICAL 10
 #define BATTERY_RESET 25
@@ -485,7 +486,12 @@ static struct {
     uint32_t link_sound_at[2]; /* when the disconnected [0] and connected [1] sounds last played */
     board_battery_t bat;
     view_t view;
-    int brightness;
+    int brightness; /* the level wanted, -1: set it again */
+    int lit;        /* the level on the panel now, -1: unknown */
+    lv_timer_t *fade_timer;
+    int fade_from;
+    int fade_to;
+    uint32_t fade_start;
     view_t swipe_view; /* VIEW_COUNT: no swipe active */
     lv_dir_t slide_from; /* side the next view slides in from, LV_DIR_NONE = no animation */
     uint32_t swipe_until;
@@ -3114,6 +3120,54 @@ static bool needs_attention(view_t view)
     return view == VIEW_ALERT || !lv_obj_is_hidden(ui.limit);
 }
 
+/* 0 .. 1000 eased in and out over 0 .. span: a smooth start and end (smoothstep). */
+static int ease(uint32_t t, uint32_t span)
+{
+    int64_t x = t >= span ? span : t;
+    int64_t s = span;
+    return (int)(1000 * x * x * (3 * s - 2 * x) / (s * s * s));
+}
+
+static void light(int level)
+{
+    if (level != ui.lit) {
+        ui.lit = level;
+        board_set_brightness((uint8_t)level);
+    }
+}
+
+static void fade_step(lv_timer_t *timer)
+{
+    uint32_t t = now_ms() - ui.fade_start;
+    light(ui.fade_from + (ui.fade_to - ui.fade_from) * ease(t, FADE_MS) / 1000);
+    if (t >= FADE_MS) {
+        lv_timer_delete(timer);
+        ui.fade_timer = NULL;
+    }
+}
+
+static void stop_fade(void)
+{
+    if (ui.fade_timer != NULL) {
+        lv_timer_delete(ui.fade_timer);
+        ui.fade_timer = NULL;
+    }
+}
+
+/* From the level the panel shows now to the new one, gradually; right away when the level now is unknown. */
+static void fade_to(int level)
+{
+    stop_fade();
+    if (ui.lit < 0) {
+        light(level);
+        return;
+    }
+    ui.fade_from = ui.lit;
+    ui.fade_to = level;
+    ui.fade_start = now_ms();
+    ui.fade_timer = lv_timer_create(fade_step, BRIGHTNESS_STEP_MS, NULL);
+}
+
 static void apply_brightness(view_t view)
 {
     if (ui.pulse_timer != NULL) {
@@ -3133,7 +3187,7 @@ static void apply_brightness(view_t view)
     level = level < 1 ? 1 : level;
     if (level != ui.brightness) {
         ui.brightness = level;
-        board_set_brightness((uint8_t)level);
+        fade_to(level);
     }
 }
 
@@ -3343,7 +3397,7 @@ static void tick(lv_timer_t *timer)
 
 /* --- brightness pulses ------------------------------------------------------------------- */
 
-/* base -> 100 -> base ... ending on 100: one pulse per PULSE_MS, more pulses for more urgent alerts. */
+/* base -> 100 -> base ... ending on 100: one smooth breath per PULSE_MS, more for more urgent alerts. */
 static void pulse_step(lv_timer_t *timer)
 {
     uint32_t t = now_ms() - ui.pulse_start;
@@ -3357,7 +3411,7 @@ static void pulse_step(lv_timer_t *timer)
     }
     int phase = (int)(t % PULSE_MS) - PULSE_MS / 2;
     int up = (PULSE_MS / 2) - abs(phase); /* 0 .. PULSE_MS/2 */
-    board_set_brightness((uint8_t)(base + (ATTENTION_BRIGHTNESS - base) * up / (PULSE_MS / 2)));
+    light(base + (ATTENTION_BRIGHTNESS - base) * ease((uint32_t)up, PULSE_MS / 2) / 1000);
 }
 
 /* Pulses once per new alert; a repeated frame with the same ack id stays quiet. */
@@ -3370,8 +3424,9 @@ static void maybe_pulse(const frame_t *frame)
     strlcpy(ui.alert_ack, frame->ack, sizeof(ui.alert_ack));
     ui.pulse_start = now_ms();
     ui.pulse_length = (uint32_t)(frame->pulses * PULSE_MS - PULSE_MS / 2);
+    stop_fade(); /* the pulse takes over */
     if (ui.pulse_timer == NULL) {
-        ui.pulse_timer = lv_timer_create(pulse_step, PULSE_STEP_MS, NULL);
+        ui.pulse_timer = lv_timer_create(pulse_step, BRIGHTNESS_STEP_MS, NULL);
     }
 }
 
@@ -3779,6 +3834,7 @@ void ui_init(const ui_callbacks_t *callbacks)
     ui.view = VIEW_COUNT;
     ui.act = -1;
     ui.brightness = -1;
+    ui.lit = -1;
     ui.swipe_view = VIEW_COUNT;
     ui.snake_high = -1;
     lv_obj_t *screen = lv_screen_active();
