@@ -120,7 +120,7 @@ class PriorityTest(unittest.TestCase):
         state = state_with(WORKTIME)
         state["sessions"]["a"] = session("done", WORKTIME, name="docs", files=["a", "b"])
         ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
-        self.assertEqual((ev["bg"], ev["cd"]), (screen.LILAC, [["Acme", "docs · 2 bestanden"]]))
+        self.assertEqual((ev["bg"], ev["cd"]), (screen.VIOLET, [["Acme", "docs · 2 bestanden"]]))
 
     def test_old_events_without_fields_still_render(self) -> None:
         state = state_with(WORKTIME)

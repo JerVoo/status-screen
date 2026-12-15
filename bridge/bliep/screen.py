@@ -61,7 +61,7 @@ ALERTS = {
     "threads_resolved": AlertStyle(CYAN, "happy", "GITLAB · MIJN MR", "Threads\nopgelost", 3, 2),
     "senor_resolved": AlertStyle(SAND, "idle", "SEÑOR CODE", "¡Opgelost,\namigo!", 3, 2),
     "mr_approved": AlertStyle(LIME, "party", "GITLAB · MIJN MR", "Goed-\ngekeurd!", 4, 1, "full", "confetti"),
-    "claude_done": AlertStyle(LILAC, "happy", "CLAUDE CODE", "Klaar!", 5, 1, "full"),
+    "claude_done": AlertStyle(VIOLET, "happy", "CLAUDE CODE", "Klaar!", 5, 1),
     "pipeline_success": AlertStyle(LIME, "happy", "GITLAB · PIPELINE", "Pipeline\ngeslaagd", 5, 1, "full"),
     "meeting": AlertStyle(CYAN, "waiting", "AGENDA", "Begint\nzo", 0, 2),
     "site_down": AlertStyle(RED, "failed", "OH DEAR", "Site plat", 0, 3, "full"),
