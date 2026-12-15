@@ -117,7 +117,7 @@ class BreakScreenTest(unittest.TestCase):
     def test_break_alert_after_two_hours(self) -> None:
         now = MORNING + 3 * HOUR
         frame = self.frame(state_with(now, worked=2 * HOUR + 60), now)
-        self.assertEqual((frame["s"], frame["ev"]["tag"], frame["ev"]["cd"][0][0]), ("alert", "BLIEP//PAUZE", "2u 01m bezig"))
+        self.assertEqual((frame["s"], frame["ev"]["tag"], frame["ev"]["cd"][0][0]), ("alert", "PAUZE", "2u 01m bezig"))
         self.assertEqual(frame["ack"], f"break-{int(now - 2 * HOUR - 60)}-1")
 
     def test_break_alert_leaves_after_a_while_and_comes_back(self) -> None:
@@ -147,8 +147,8 @@ class DayDoneScreenTest(unittest.TestCase):
     def test_day_done_eight_hours_after_the_first_prompt(self) -> None:
         now = MORNING + 8 * HOUR + 300
         frame = screen.build_frame(self.state(now, MORNING), DEFAULTS, now)
-        self.assertEqual((frame["s"], frame["ev"]["tag"], frame["ack"]), ("alert", "SHIFT//COMPLETE", "dayend-2026-12-08"))
-        self.assertEqual(frame["ev"]["cd"], [["8u 05m gewerkt", "sinds 08:45"], ["2 sessies", "5 bestanden"]])
+        self.assertEqual((frame["s"], frame["ev"]["tag"], frame["ack"]), ("alert", "WERKDAG", "dayend-2026-12-08"))
+        self.assertEqual(frame["ev"]["cd"], [["8u 05m gewerkt", "sinds 08:45", "di 8 dec"], ["2 sessies", "5 bestanden"]])
 
     def test_not_before_eight_hours_nor_long_after(self) -> None:
         for now in (MORNING + 8 * HOUR - 60, MORNING + 8 * HOUR + screen.DAY_DONE_SHOWN):
@@ -177,8 +177,8 @@ class DemoTest(unittest.TestCase):
         for hour in (7, 13):  # before 08:02 the demo day starts yesterday
             now = datetime(2026, 12, 8, hour, 30, tzinfo=TZ).timestamp()
             self.assertEqual(demo.frame_for("tired", DEFAULTS, now)["ov"]["mood"], "yawn")
-            self.assertEqual(demo.frame_for("break", DEFAULTS, now)["ev"]["tag"], "BLIEP//PAUZE")
-            self.assertEqual(demo.frame_for("day_done", DEFAULTS, now)["ev"]["tag"], "SHIFT//COMPLETE")
+            self.assertEqual(demo.frame_for("break", DEFAULTS, now)["ev"]["tag"], "PAUZE")
+            self.assertEqual(demo.frame_for("day_done", DEFAULTS, now)["ev"]["tag"], "WERKDAG")
 
 
 if __name__ == "__main__":

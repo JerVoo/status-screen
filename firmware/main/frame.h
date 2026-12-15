@@ -72,7 +72,15 @@ typedef struct {
 typedef struct {
     char big[32];
     char small[56];
+    char right[16]; /* a time or the approvals; empty = none */
 } frame_card_t;
+
+/* Alert layouts: a coloured card on top of the dark screen, a big Termi in its middle, or the whole screen in colour */
+typedef enum {
+    FRAME_LAYOUT_HERO,
+    FRAME_LAYOUT_CENTER,
+    FRAME_LAYOUT_FULL,
+} frame_layout_t;
 
 /* Row of the MR or pipeline list: [big, tag, line, badge, badge colour] */
 typedef struct {
@@ -158,11 +166,12 @@ typedef struct {
     struct {
         uint32_t bg;
         uint32_t ink;
+        frame_layout_t layout;
         char mood[16];
         char tag[24];
         char title[32];
-        char ago[24];
         frame_card_t cards[FRAME_CARDS];
+        bool numbered; /* number the cards (the waiting sessions) */
         int card_count;
         char foot_left[32];
         char foot_right[32];

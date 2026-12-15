@@ -50,7 +50,7 @@ class PriorityTest(unittest.TestCase):
         frame = screen.build_frame(state, CFG, WORKTIME)
         ev = frame["ev"]
         self.assertEqual((frame["s"], frame["al"], frame["ack"]), ("alert", 3, "pipeline_failed-1"))
-        self.assertEqual((ev["bg"], ev["mood"], ev["fx"], ev["ago"]), (screen.RED, "failed", "tape", "5 min geleden"))
+        self.assertEqual((ev["ly"], ev["bg"], ev["mood"], ev["fx"]), ("center", screen.RED, "failed", ""))
         self.assertEqual(ev["cd"], [["Acme · zoekdienst", "main · unit-tests"]])
         self.assertEqual(ev["ft"], ["Tik om te sluiten", "blijft staan"])
         self.assertEqual(ev["du"], 0)
@@ -60,7 +60,7 @@ class PriorityTest(unittest.TestCase):
         state["gitlab"]["events"] = [gitlab_event("mr_approved", WORKTIME - 30, path="globex/magento2", iid=482,
                                                   title="Caching", ticket=1234, approvals="2/2", mergeable=True)]
         ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
-        self.assertEqual(ev["cd"], [["!482 Caching", "Globex B.V. · #1234 · 2/2 · klaar om te mergen"]])
+        self.assertEqual(ev["cd"], [["!482 Caching", "Globex B.V. · #1234 · klaar om te mergen", "2/2"]])
         self.assertEqual((ev["fx"], ev["at"], ev["du"]), ("confetti", int(WORKTIME - 30), 120))
         self.assertEqual(ev["ft"][1], "verdwijnt over 2 min")
 
@@ -72,7 +72,7 @@ class PriorityTest(unittest.TestCase):
         self.assertEqual(ev["cd"], [["!77 Voorraad", "2 threads · Globex B.V."], ["Sanne", "loste ze op"]])
         state["gitlab"]["events"] = [gitlab_event("senor_resolved", WORKTIME, by="Señor Code", **fields)]
         ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
-        self.assertEqual((ev["tag"], ev["ft"][0]), ("SENOR_CODE//RESOLVED", "Tik om te openen"))
+        self.assertEqual((ev["tag"], ev["ft"][0]), ("SEÑOR CODE", "Tik om te openen"))
 
     def test_waiting_combines_sessions_and_acks_them_together(self) -> None:
         state = state_with(WORKTIME)
@@ -82,8 +82,8 @@ class PriorityTest(unittest.TestCase):
         frame = screen.build_frame(state, CFG, WORKTIME)
         ev = frame["ev"]
         self.assertEqual(ev["q"], "Welke DB?")  # the question of the most recent waiting session
-        self.assertEqual((ev["ti"], ev["ago"], frame["al"]), ("Wacht\nop jou", "2 sessies", 2))
-        self.assertEqual(ev["cd"], [["Globex B.V.", "magento2"], ["Acme", "Prijzen · wil iets"]])
+        self.assertEqual((ev["ti"], ev["n"], frame["al"]), ("Claude wacht\nop jou", True, 2))
+        self.assertEqual(ev["cd"], [["Globex B.V.", "magento2", "zojuist"], ["Acme", "Prijzen · wil iets", "1 min"]])
         self.assertEqual(frame["ack"], f"cwa-bbbbbbbb-{int(WORKTIME)}|cwa-aaaaaaaa-{int(WORKTIME - 60)}")
         for part in frame["ack"].split("|"):
             state["acked"][part] = WORKTIME
@@ -120,7 +120,7 @@ class PriorityTest(unittest.TestCase):
         state = state_with(WORKTIME)
         state["sessions"]["a"] = session("done", WORKTIME, name="docs", files=["a", "b"])
         ev = screen.build_frame(state, CFG, WORKTIME)["ev"]
-        self.assertEqual((ev["bg"], ev["cd"]), (screen.SKY, [["Acme", "docs · 2 bestanden"]]))
+        self.assertEqual((ev["bg"], ev["cd"]), (screen.LILAC, [["Acme", "docs · 2 bestanden"]]))
 
     def test_old_events_without_fields_still_render(self) -> None:
         state = state_with(WORKTIME)

@@ -187,15 +187,21 @@ static void parse_alert(const cJSON *ev, frame_t *out)
 {
     out->alert.bg = parse_color(get(ev, "bg"));
     out->alert.ink = parse_color(get(ev, "ink"));
+    const char *layout = cJSON_GetStringValue(get(ev, "ly"));
+    out->alert.layout = layout == NULL                ? FRAME_LAYOUT_HERO
+                        : strcmp(layout, "center") == 0 ? FRAME_LAYOUT_CENTER
+                        : strcmp(layout, "full") == 0   ? FRAME_LAYOUT_FULL
+                                                        : FRAME_LAYOUT_HERO;
+    out->alert.numbered = cJSON_IsTrue(get(ev, "n"));
     COPY(out->alert.mood, get(ev, "mood"));
     COPY(out->alert.tag, get(ev, "tag"));
     COPY(out->alert.title, get(ev, "ti"));
-    COPY(out->alert.ago, get(ev, "ago"));
     const cJSON *cards = get(ev, "cd");
     out->alert.card_count = clamp_count(cards, FRAME_CARDS);
     for (int i = 0; i < out->alert.card_count; i++) {
         COPY(out->alert.cards[i].big, at(at(cards, i), 0));
         COPY(out->alert.cards[i].small, at(at(cards, i), 1));
+        COPY(out->alert.cards[i].right, at(at(cards, i), 2));
     }
     const cJSON *foot = get(ev, "ft");
     COPY(out->alert.foot_left, at(foot, 0));

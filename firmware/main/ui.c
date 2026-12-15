@@ -76,6 +76,7 @@ LV_FONT_DECLARE(wi_52);
 #define COLOR_BORDER COLOR_TRACK
 #define COLOR_OFF COLOR_TRACK
 #define COLOR_LIME 0xC6F432
+#define COLOR_VIOLET 0x8B5CF6
 #define COLOR_BLACK 0x000000
 #define COLOR_IDLE 0x00F0FF
 #define COLOR_RED 0xFF4D5E
@@ -120,7 +121,15 @@ LV_FONT_DECLARE(wi_52);
 #define BATTERY_CRITICAL 10
 #define BATTERY_RESET 25
 #define CARD_OPA 31 /* rgba(0,0,0,.12) */
-#define CARD_CUT 10 /* cut corners of the black alert cards */
+#define ALERT_HERO_RADIUS 26 /* the coloured card on top of an alert */
+#define ALERT_FULL_RADIUS 22 /* the dark cards on a full-colour alert */
+#define ALERT_NUMBER 34      /* numbered sessions on "Claude wacht op jou" */
+#define ALERT_CHIPS_TEXT (SCREEN_SIZE - 2 * PAD - 8 - 4 * 14) /* text room of both pills: minus gap and padding */
+#define ALERT_QUESTION_PAD 12
+#define ALERT_PILL_Y (PAD + 30) /* allow/deny and the button: from the bottom, above the footer */
+#define ALERT_PILL_H 36
+#define ALERT_FOOT_H 19
+#define ALERT_FOOT_OPA 178 /* the right of the footer on a full-colour alert: .7 */
 #define SLIDE_MS 260
 /* Overview: status card, Termi, three tiles and the clock tile; x, y, w, h also for the taps. */
 #define OV_CARD_Y (PAD + BAR_H + 10)
@@ -241,25 +250,16 @@ static const struct {
 #define GLYPH_WIND "\xEF\x81\x90"     /* U+F050 */
 #define GLYPH_UMBRELLA "\xEF\x82\x84" /* U+F084 */
 
-/* Confetti on "MR goedgekeurd": x, y, w, h, angle (design/screens/MRGoedgekeurd.dc.html); colour index into
- * {ink, white, yellow, sky}. */
+/* Confetti dots on good news (design/screens): x, y, size, colour {violet, ink, white} */
 static const struct {
     int16_t x, y;
-    uint8_t w, h;
-    int16_t angle;
+    uint8_t size;
     uint8_t color;
 } CONFETTI[] = {
-    {260, 117, 12, 4, -47, 0}, {301, 162, 10, 5, -41, 1}, {217, 45, 12, 4, -9, 2},  {434, 114, 10, 5, 42, 3},
-    {256, 173, 7, 7, 8, 0},    {270, 84, 10, 5, 45, 1},   {267, 94, 10, 5, 60, 2},  {412, 106, 7, 7, 42, 3},
-    {249, 82, 7, 7, -21, 0},   {360, 135, 12, 4, -49, 1}, {286, 139, 10, 5, 4, 2},  {245, 103, 7, 7, 0, 3},
-    {222, 180, 7, 7, 47, 0},   {201, 114, 12, 4, 13, 1},
+    {300, 56, 14, 0}, {420, 90, 10, 1}, {380, 330, 18, 0}, {60, 380, 12, 1}, {250, 300, 8, 0}, {440, 260, 12, 2}, {30, 270, 9, 2},
 };
 #define CONFETTI_COUNT (int)(sizeof(CONFETTI) / sizeof(CONFETTI[0]))
-/* Warning tape on "pipeline gefaald": 260x26 at right -40 / top 96, rotated -35 degrees, stripes of 18 px. */
-#define TAPE_LEN 260
-#define TAPE_W 26
-#define TAPE_STRIPE 18
-#define TAPE_STRIPES (TAPE_LEN / (2 * TAPE_STRIPE) + 1)
+#define CONFETTI_BOB 6 /* px up and down */
 
 /* Bar of square segments, drawn by one object instead of one object per segment (saves LVGL memory) */
 typedef struct {
@@ -305,8 +305,11 @@ typedef struct {
 
 typedef struct {
     lv_obj_t *card;
+    lv_obj_t *number; /* "Claude wacht op jou" numbers its sessions */
     lv_obj_t *big;
     lv_obj_t *small;
+    lv_obj_t *right; /* a time, or on a full-colour alert a pill */
+    lv_obj_t *right_text;
 } alert_card_t;
 
 typedef struct {
@@ -402,24 +405,28 @@ static struct {
     lv_obj_t *us_msg;
 
     /* alert */
+    int al_style;          /* layout * 4 + numbered * 2 + compact the view is styled for; -1: not yet */
+    lv_obj_t *al_content;  /* everything under the status bar, in a column */
+    lv_obj_t *al_hero;     /* Termi with tag and title */
     termi_t *al_face;
+    lv_obj_t *al_head;
     lv_obj_t *al_tag;
-    lv_obj_t *al_ago;
+    lv_obj_t *al_title;
+    lv_obj_t *al_chips; /* centre layout: the first card as two pills */
+    lv_obj_t *al_chip_big;
+    lv_obj_t *al_chip_big_text;
+    lv_obj_t *al_chip_small;
+    lv_obj_t *al_chip_small_text;
     alert_card_t al_cards[FRAME_CARDS];
+    lv_obj_t *al_question; /* what Claude asks, under the cards */
+    lv_obj_t *al_question_text;
+    int al_question_key; /* cards and pills the question was measured for */
     lv_obj_t *al_foot_left;
-    chroma_t al_chroma;
+    lv_obj_t *al_foot_right;
     lv_obj_t *al_button;
     lv_obj_t *al_button_text;
     lv_obj_t *al_deny; /* swipe hints on a permission prompt */
-    lv_obj_t *al_deny_text;
     lv_obj_t *al_allow;
-    lv_obj_t *al_allow_text;
-    lv_obj_t *al_cursor;
-    lv_obj_t *al_question; /* black box under the cards with what Claude asks */
-    lv_obj_t *al_question_text;
-    int al_question_lines;
-    lv_obj_t *al_barcode;
-    lv_obj_t *al_tape[TAPE_STRIPES];
     lv_obj_t *al_confetti[CONFETTI_COUNT];
 
     /* rest, bored, night */
@@ -871,49 +878,6 @@ static void hazard_draw(lv_event_t *event)
     for (int x = a.x1 - (a.y2 - a.y1); x < a.x2; x += 2 * HAZARD_STRIPE) {
         hazard_stripe(layer, x, &a);
     }
-}
-
-/* A decorative barcode in the object's text colour */
-static void barcode_draw(lv_event_t *event)
-{
-    static const uint8_t BARS[] = {2, 1, 3, 1, 1, 2, 1, 3, 2, 1, 1, 1, 3, 2, 1, 2, 1, 1, 3, 1, 2, 1, 1, 2, 3, 1};
-    lv_obj_t *obj = lv_event_get_target_obj(event);
-    lv_layer_t *layer = lv_event_get_layer(event);
-    lv_area_t a;
-    lv_obj_get_coords(obj, &a);
-    lv_draw_rect_dsc_t dsc;
-    lv_draw_rect_dsc_init(&dsc);
-    dsc.bg_color = lv_obj_get_style_text_color(obj, 0);
-    int x = a.x1;
-    for (size_t i = 0; i < sizeof(BARS) && x < a.x2; i++) {
-        bool bar = i % 2 == 0;
-        int width = BARS[i] * 2;
-        lv_area_t stripe = {x, a.y1, x + width - 1, a.y2};
-        if (bar) {
-            lv_draw_rect(layer, &dsc, &stripe);
-        }
-        x += width;
-    }
-}
-
-/* Cut top-right and bottom-left corners in the colour behind the card: the black cards of the alerts */
-static void card_cut_draw(lv_event_t *event)
-{
-    lv_obj_t *obj = lv_event_get_target_obj(event);
-    lv_layer_t *layer = lv_event_get_layer(event);
-    lv_area_t a;
-    lv_obj_get_coords(obj, &a);
-    lv_draw_triangle_dsc_t cut;
-    lv_draw_triangle_dsc_init(&cut);
-    cut.color = lv_color_hex(ui.frame.alert.bg);
-    cut.p[0] = (lv_point_precise_t){a.x2 - CARD_CUT, a.y1};
-    cut.p[1] = (lv_point_precise_t){a.x2 + 1, a.y1};
-    cut.p[2] = (lv_point_precise_t){a.x2 + 1, a.y1 + CARD_CUT + 1};
-    lv_draw_triangle(layer, &cut);
-    cut.p[0] = (lv_point_precise_t){a.x1, a.y2 - CARD_CUT};
-    cut.p[1] = (lv_point_precise_t){a.x1, a.y2 + 1};
-    cut.p[2] = (lv_point_precise_t){a.x1 + CARD_CUT + 1, a.y2 + 1};
-    lv_draw_triangle(layer, &cut);
 }
 
 /* Only the visible view exists: the C6 has too little RAM to keep every screen built. */
@@ -1701,66 +1665,59 @@ static void render_usage(void)
 
 /* --- alerts -------------------------------------------------------------------------- */
 
-static lv_point_precise_t s_tape_points[TAPE_STRIPES][2];
-static lv_point_precise_t s_confetti_points[CONFETTI_COUNT][2];
+/* Per layout (the bridge's "ly"): Termi's size and the title's font with the line spacing of a two-line title. */
+static const struct {
+    int termi;
+    const lv_font_t *title;
+    int title_space;
+} ALERT_LAYOUT[] = {
+    [FRAME_LAYOUT_HERO] = {TERMI_SIZE_ALERT, &outfit_32, -5},
+    [FRAME_LAYOUT_CENTER] = {TERMI_SIZE_FAILED, &outfit_36, -4},
+    [FRAME_LAYOUT_FULL] = {TERMI_SIZE_DONE, &outfit_34, -6},
+};
 
-static void build_tape(lv_obj_t *root)
+/* A face of another size in place of one of the view's faces, at the same spot among its siblings */
+static termi_t *swap_face(termi_t *old, int size)
 {
-    /* Centre of the 260x26 box at right -40 / top 96, axis rotated -35 degrees (right end up). */
-    const float cx = SCREEN_SIZE + 40 - TAPE_LEN / 2.0f;
-    const float cy = 96 + TAPE_W / 2.0f;
-    const float dx = cosf(-35.0f * (float)M_PI / 180.0f);
-    const float dy = sinf(-35.0f * (float)M_PI / 180.0f);
-    for (int i = 0; i < TAPE_STRIPES; i++) {
-        float from = -TAPE_LEN / 2.0f + i * 2 * TAPE_STRIPE;
-        float to = from + TAPE_STRIPE > TAPE_LEN / 2.0f ? TAPE_LEN / 2.0f : from + TAPE_STRIPE;
-        s_tape_points[i][0] = (lv_point_precise_t){cx + dx * from, cy + dy * from};
-        s_tape_points[i][1] = (lv_point_precise_t){cx + dx * to, cy + dy * to};
-        ui.al_tape[i] = line(root, s_tape_points[i], 2, TAPE_W, 0x000000);
-        lv_obj_set_style_line_rounded(ui.al_tape[i], false, 0);
-        lv_obj_set_style_line_opa(ui.al_tape[i], 217, 0); /* .85 */
-        lv_obj_move_to_index(ui.al_tape[i], 0);          /* behind the alert's content */
+    lv_obj_t *box = termi_obj(old);
+    int index = lv_obj_get_index(box);
+    termi_t *face = termi_create(lv_obj_get_parent(box), size);
+    lv_obj_move_to_index(termi_obj(face), index);
+    for (int i = 0; i < ui.face_count; i++) {
+        if (ui.faces[i] == old) {
+            ui.faces[i] = face;
+        }
     }
+    termi_destroy(old);
+    return face;
 }
 
-static void fall_cb(void *obj, int32_t value)
+static void bob_cb(void *obj, int32_t value)
 {
     lv_obj_set_style_translate_y((lv_obj_t *)obj, value, 0);
 }
 
 static void build_confetti(lv_obj_t *root)
 {
+    const uint32_t colors[] = {COLOR_VIOLET, COLOR_INK, COLOR_WHITE};
     for (int i = 0; i < CONFETTI_COUNT; i++) {
-        float angle = CONFETTI[i].angle * (float)M_PI / 180.0f;
-        float half = (CONFETTI[i].w - CONFETTI[i].h) / 2.0f + 0.5f;
-        float cx = CONFETTI[i].x + CONFETTI[i].w / 2.0f;
-        float cy = CONFETTI[i].y + CONFETTI[i].h / 2.0f;
-        s_confetti_points[i][0] = (lv_point_precise_t){cx - cosf(angle) * half, cy - sinf(angle) * half};
-        s_confetti_points[i][1] = (lv_point_precise_t){cx + cosf(angle) * half, cy + sinf(angle) * half};
-        ui.al_confetti[i] = line(root, s_confetti_points[i], 2, CONFETTI[i].h, COLOR_WHITE);
-        lv_obj_set_hidden(ui.al_confetti[i], true);
-        lv_obj_move_to_index(ui.al_confetti[i], 0); /* behind the alert's content */
+        lv_obj_t *dot = filled(root, colors[CONFETTI[i].color], LV_RADIUS_CIRCLE);
+        lv_obj_set_size(dot, CONFETTI[i].size, CONFETTI[i].size);
+        lv_obj_set_pos(dot, CONFETTI[i].x, CONFETTI[i].y);
+        lv_obj_move_to_index(dot, 0); /* behind the alert's content */
+        ui.al_confetti[i] = dot;
     }
 }
 
-/* Confetti drifts down slowly and starts again at the top. */
-static void start_confetti(bool run)
+/* The confetti floats up and down a little, each dot at its own pace. */
+static void float_confetti(bool run)
 {
     for (int i = 0; i < CONFETTI_COUNT; i++) {
-        lv_anim_delete(ui.al_confetti[i], fall_cb);
+        lv_anim_delete(ui.al_confetti[i], bob_cb);
         lv_obj_set_style_translate_y(ui.al_confetti[i], 0, 0);
-        if (!run) {
-            continue;
+        if (run) {
+            loop_anim(ui.al_confetti[i], bob_cb, -CONFETTI_BOB, CONFETTI_BOB, 1700 + i * 230, true);
         }
-        lv_anim_t anim;
-        lv_anim_init(&anim);
-        lv_anim_set_var(&anim, ui.al_confetti[i]);
-        lv_anim_set_exec_cb(&anim, fall_cb);
-        lv_anim_set_values(&anim, -40, 300);
-        lv_anim_set_duration(&anim, 5200 + (i % 5) * 700);
-        lv_anim_set_delay(&anim, (i * 370) % 2600);
-        lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
-        lv_anim_start(&anim);
     }
 }
 
@@ -1781,184 +1738,297 @@ static lv_obj_t *cursor(lv_obj_t *parent, uint32_t color)
     return obj;
 }
 
-static void build_alert(void)
+/* A label that fills its parent's width on one line, cut off with dots */
+static lv_obj_t *full_line(lv_obj_t *parent, const lv_font_t *font, uint32_t color)
 {
-    lv_obj_t *root = ui.views[VIEW_ALERT] = view(COLOR_RED); /* tape and confetti: built when an alert needs them */
-
-    /* Face + tag/title/time, then the cards: one column so long titles push the cards down. */
-    lv_obj_t *content = column(root, 12);
-    lv_obj_set_pos(content, PAD_WIDE, PAD_WIDE + BAR_H + 10);
-    lv_obj_t *top = row(content, 10);
-    ui.al_face = view_face(top, TERMI_SIZE_OVERVIEW);
-    lv_obj_t *head = column(top, 6);
-    ui.al_tag = label(head, &mono_12, COLOR_RED);
-    lv_obj_set_style_text_letter_space(ui.al_tag, 1, 0);
-    lv_obj_set_style_bg_opa(ui.al_tag, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_hor(ui.al_tag, 6, 0);
-    lv_obj_set_style_pad_ver(ui.al_tag, 3, 0);
-    chroma_create(&ui.al_chroma, head, &orb_29, 0x000000);
-    lv_obj_set_style_text_line_space(ui.al_chroma.red, -4, 0);
-    lv_obj_set_style_text_line_space(ui.al_chroma.cyan, -4, 0);
-    lv_obj_set_style_text_line_space(ui.al_chroma.main, -4, 0);
-    ui.al_ago = label(head, &mono_13, 0x000000);
-
-    lv_obj_t *cards = column(content, 8);
-    for (int i = 0; i < FRAME_CARDS; i++) {
-        alert_card_t *c = &ui.al_cards[i];
-        c->card = filled(cards, 0x000000, 0);
-        lv_obj_set_size(c->card, SCREEN_SIZE - 2 * PAD_WIDE - 8, 46);
-        lv_obj_set_style_pad_hor(c->card, 14, 0);
-        lv_obj_add_event_cb(c->card, card_cut_draw, LV_EVENT_DRAW_POST, NULL);
-        c->big = label(c->card, &orb_22, COLOR_YELLOW);
-        one_line(c->big, 260);
-        lv_obj_align(c->big, LV_ALIGN_LEFT_MID, 0, 0);
-        c->small = label(c->card, &mono_13, COLOR_SKY);
-        lv_obj_set_style_text_align(c->small, LV_TEXT_ALIGN_RIGHT, 0);
-        one_line(c->small, 136);
-        lv_obj_align(c->small, LV_ALIGN_RIGHT_MID, 0, 0);
-    }
-
-    ui.al_question = filled(cards, 0x000000, 0);
-    lv_obj_set_size(ui.al_question, SCREEN_SIZE - 2 * PAD_WIDE - 8, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_hor(ui.al_question, 14, 0);
-    lv_obj_set_style_pad_ver(ui.al_question, 10, 0);
-    lv_obj_add_event_cb(ui.al_question, card_cut_draw, LV_EVENT_DRAW_POST, NULL);
-    ui.al_question_text = label(ui.al_question, &mono_14, COLOR_WHITE);
-    lv_obj_set_width(ui.al_question_text, SCREEN_SIZE - 2 * PAD_WIDE - 8 - 28);
-    lv_label_set_long_mode(ui.al_question_text, LV_LABEL_LONG_MODE_DOTS);
-
-    lv_obj_t *side = filled(root, COLOR_MAGENTA, 0);
-    lv_obj_set_size(side, 5, 100);
-    lv_obj_set_pos(side, SCREEN_SIZE - 9, 110);
-
-    lv_obj_t *foot = row(root, 0);
-    lv_obj_align(foot, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -(PAD_WIDE + 6));
-    ui.al_foot_left = label(foot, &mono_13, 0x000000);
-    lv_obj_set_style_text_letter_space(ui.al_foot_left, 1, 0);
-    ui.al_cursor = cursor(foot, 0x000000);
-    ui.al_question_lines = -1;
-    lv_obj_t *barcode = label(root, &mono_13, 0x000000);
-    lv_obj_set_size(barcode, 92, 28);
-    lv_obj_align(barcode, LV_ALIGN_BOTTOM_RIGHT, -PAD_WIDE, -PAD_WIDE);
-    lv_obj_add_event_cb(barcode, barcode_draw, LV_EVENT_DRAW_MAIN_END, NULL);
-    ui.al_barcode = barcode;
-    ui.al_button = pill(root, 0x000000, COLOR_WHITE, "", &ui.al_button_text);
-    lv_obj_align(ui.al_button, LV_ALIGN_BOTTOM_MID, 0, -(PAD_WIDE + 44));
-    ui.al_deny = pill(root, 0x000000, COLOR_RED, "<< AFWIJZEN", &ui.al_deny_text);
-    lv_obj_align(ui.al_deny, LV_ALIGN_BOTTOM_LEFT, PAD_WIDE, -(PAD_WIDE + 44));
-    lv_obj_add_event_cb(ui.al_deny, card_cut_draw, LV_EVENT_DRAW_POST, NULL);
-    ui.al_allow = pill(root, 0x000000, COLOR_GREEN, "TOESTAAN >>", &ui.al_allow_text);
-    lv_obj_align(ui.al_allow, LV_ALIGN_BOTTOM_RIGHT, -(PAD_WIDE + 8), -(PAD_WIDE + 44)); /* in line with the cards */
-    lv_obj_add_event_cb(ui.al_allow, card_cut_draw, LV_EVENT_DRAW_POST, NULL);
+    lv_obj_t *obj = label(parent, font, color);
+    lv_obj_set_width(obj, LV_PCT(100));
+    lv_label_set_long_mode(obj, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(obj, lv_font_get_line_height(font));
+    return obj;
 }
 
-/* Lines of Claude's question that fit under 0..3 cards: above the footer, or above the allow/deny pills. */
-static const int QUESTION_LINES[2][FRAME_CARDS + 1] = {{4, 4, 4, 2}, {4, 4, 3, 0}};
+static void build_alert_card(lv_obj_t *parent, alert_card_t *c, int index)
+{
+    c->card = filled(parent, COLOR_TILE, TILE_RADIUS);
+    lv_obj_set_size(c->card, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(c->card, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(c->card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(c->card, 12, 0);
+    c->number = filled(c->card, COLOR_YELLOW, LV_RADIUS_CIRCLE);
+    lv_obj_set_size(c->number, ALERT_NUMBER, ALERT_NUMBER);
+    lv_obj_t *digit = label(c->number, &outfit_18, COLOR_INK);
+    lv_label_set_text_fmt(digit, "%d", index + 1);
+    lv_obj_center(digit);
+    lv_obj_t *text = column(c->card, 0);
+    lv_obj_set_flex_grow(text, 1);
+    c->big = full_line(text, &outfit_26, COLOR_WHITE);
+    c->small = full_line(text, &nunito7_15, COLOR_LABEL);
+    c->right = pill(c->card, COLOR_LIME, COLOR_INK, "", &c->right_text);
+}
 
-/* Claude's question under the cards; measured only when the text or the room changes (it lays out the screen). */
-static void render_question(uint32_t ink)
+static void build_alert(void)
+{
+    lv_obj_t *root = ui.views[VIEW_ALERT] = view(COLOR_BG); /* confetti: built when an alert needs it */
+    ui.al_style = -1;
+    ui.al_question_key = -1;
+
+    /* Termi with tag and title, then the cards and Claude's question: one column, so a long title pushes the rest */
+    lv_obj_t *content = ui.al_content = column(root, 10);
+    lv_obj_set_pos(content, PAD, PAD + BAR_H + 10);
+    lv_obj_set_width(content, SCREEN_SIZE - 2 * PAD);
+    ui.al_hero = filled(content, COLOR_BG, ALERT_HERO_RADIUS);
+    lv_obj_set_size(ui.al_hero, LV_PCT(100), LV_SIZE_CONTENT);
+    ui.al_face = view_face(ui.al_hero, ALERT_LAYOUT[FRAME_LAYOUT_HERO].termi);
+    ui.al_head = column(ui.al_hero, 2);
+    ui.al_tag = label(ui.al_head, &nunito_13, COLOR_INK);
+    lv_obj_set_style_text_letter_space(ui.al_tag, 1, 0);
+    ui.al_title = label(ui.al_head, &outfit_32, COLOR_INK);
+
+    ui.al_chips = row(content, 8);
+    ui.al_chip_big = pill(ui.al_chips, COLOR_RED, COLOR_INK, "", &ui.al_chip_big_text);
+    lv_obj_set_style_text_font(ui.al_chip_big_text, &outfit_18, 0);
+    at_most(ui.al_chip_big_text, ALERT_CHIPS_TEXT);
+    ui.al_chip_small = pill(ui.al_chips, COLOR_TILE, COLOR_WHITE, "", &ui.al_chip_small_text);
+    at_most(ui.al_chip_small_text, ALERT_CHIPS_TEXT);
+    lv_obj_set_style_pad_hor(ui.al_chip_big, 14, 0);
+    lv_obj_set_style_pad_hor(ui.al_chip_small, 14, 0);
+    lv_obj_set_style_pad_ver(ui.al_chip_big, 7, 0);
+    lv_obj_set_style_pad_ver(ui.al_chip_small, 9, 0); /* as high as the big one: its font is smaller */
+
+    for (int i = 0; i < FRAME_CARDS; i++) {
+        build_alert_card(content, &ui.al_cards[i], i);
+    }
+    ui.al_question = filled(content, COLOR_TILE, TILE_RADIUS);
+    lv_obj_set_size(ui.al_question, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(ui.al_question, 16, 0);
+    lv_obj_set_style_pad_ver(ui.al_question, ALERT_QUESTION_PAD, 0);
+    ui.al_question_text = label(ui.al_question, &nunito7_15, COLOR_WHITE);
+    lv_obj_set_width(ui.al_question_text, LV_PCT(100));
+
+    ui.al_foot_left = label(root, &nunito_14, COLOR_LABEL);
+    ui.al_foot_right = label(root, &nunito_14, COLOR_LABEL);
+    lv_obj_align(ui.al_foot_right, LV_ALIGN_BOTTOM_RIGHT, -PAD, -PAD);
+    ui.al_button = pill(root, COLOR_YELLOW, COLOR_INK, "", &ui.al_button_text);
+    lv_obj_align(ui.al_button, LV_ALIGN_BOTTOM_MID, 0, -ALERT_PILL_Y);
+    ui.al_deny = pill(root, COLOR_RED, COLOR_INK, "« Afwijzen", NULL);
+    lv_obj_align(ui.al_deny, LV_ALIGN_BOTTOM_LEFT, PAD, -ALERT_PILL_Y);
+    ui.al_allow = pill(root, COLOR_LIME, COLOR_INK, "Toestaan »", NULL);
+    lv_obj_align(ui.al_allow, LV_ALIGN_BOTTOM_RIGHT, -PAD, -ALERT_PILL_Y);
+}
+
+static void style_alert_card(const alert_card_t *c, bool full, bool numbered, bool compact)
+{
+    lv_obj_set_style_bg_color(c->card, lv_color_hex(full ? COLOR_INK : COLOR_TILE), 0);
+    lv_obj_set_style_radius(c->card, full ? ALERT_FULL_RADIUS : TILE_RADIUS, 0);
+    lv_obj_set_style_pad_hor(c->card, full ? 18 : numbered ? 14 : 16, 0);
+    lv_obj_set_style_pad_ver(c->card, compact ? 6 : numbered ? 10 : 12, 0); /* three cards: lower, to fit */
+    /* On the right: a time in the alert's colour, or on a full-colour alert a pill (the approvals) */
+    lv_obj_set_style_bg_opa(c->right, full ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_hor(c->right, full ? 12 : 0, 0);
+    lv_obj_set_style_pad_ver(c->right, full ? 6 : 0, 0);
+    lv_obj_set_style_text_font(c->right_text, full ? &outfit_18 : &nunito_14, 0);
+}
+
+/* Restyles the view for a layout; nothing to do while it stays (switching between alerts is rare). */
+static void style_alert(int layout, bool numbered, bool compact)
+{
+    int style = layout * 4 + numbered * 2 + compact;
+    if (style == ui.al_style) {
+        return;
+    }
+    bool centre = layout == FRAME_LAYOUT_CENTER;
+    bool hero = layout == FRAME_LAYOUT_HERO;
+    bool full = layout == FRAME_LAYOUT_FULL;
+    if (ui.al_style < 0 || ui.al_style / 4 != layout) {
+        ui.al_face = swap_face(ui.al_face, ALERT_LAYOUT[layout].termi);
+    }
+    ui.al_style = style;
+    ui.al_question_key = -1;
+
+    lv_obj_set_flex_align(ui.al_content, LV_FLEX_ALIGN_START, centre ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_row(ui.al_content, centre ? 12 : 10, 0);
+    /* Termi and the head: under each other in the middle, or side by side (in a coloured card on a hero) */
+    lv_obj_t *h = ui.al_hero;
+    lv_obj_set_flex_flow(h, centre ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(h, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_gap(h, centre ? 12 : hero ? 14 : 16, 0);
+    lv_obj_set_style_bg_opa(h, hero ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(h, hero ? 14 : 0, 0);
+    lv_obj_set_style_pad_right(h, hero ? 16 : 0, 0);
+    lv_obj_set_style_pad_top(h, hero ? 14 : centre ? 4 : 6, 0);
+    lv_obj_set_flex_align(ui.al_head, LV_FLEX_ALIGN_START, centre ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_row(ui.al_head, full ? 4 : 2, 0);
+    lv_obj_set_style_text_line_space(ui.al_title, ALERT_LAYOUT[layout].title_space, 0);
+    lv_obj_set_style_text_align(ui.al_title, centre ? LV_TEXT_ALIGN_CENTER : LV_TEXT_ALIGN_LEFT, 0);
+    set_color(ui.al_title, centre ? COLOR_WHITE : COLOR_INK);
+
+    set_hidden(ui.al_chips, !centre);
+    for (int i = 0; i < FRAME_CARDS; i++) {
+        style_alert_card(&ui.al_cards[i], full, numbered, compact);
+    }
+    lv_obj_set_style_bg_color(ui.al_question, lv_color_hex(full ? COLOR_INK : COLOR_TILE), 0);
+    lv_obj_align(ui.al_foot_left, centre ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_BOTTOM_LEFT, centre ? 0 : PAD, -PAD);
+    set_color(ui.al_foot_left, full ? COLOR_INK : COLOR_LABEL);
+    set_color(ui.al_foot_right, full ? COLOR_INK : COLOR_LABEL);
+    lv_obj_set_style_text_opa(ui.al_foot_right, full ? ALERT_FOOT_OPA : LV_OPA_COVER, 0);
+}
+
+/* Two pills side by side: the shorter text whole, the longer one cut off where the row ends */
+static void fit_chips(void)
+{
+    lv_obj_set_style_max_width(ui.al_chip_big_text, ALERT_CHIPS_TEXT, 0);
+    lv_obj_set_style_max_width(ui.al_chip_small_text, ALERT_CHIPS_TEXT, 0);
+    lv_obj_update_layout(ui.al_chips);
+    int big = lv_obj_is_hidden(ui.al_chip_big) ? 0 : lv_obj_get_width(ui.al_chip_big_text);
+    int small = lv_obj_is_hidden(ui.al_chip_small) ? 0 : lv_obj_get_width(ui.al_chip_small_text);
+    if (big + small <= ALERT_CHIPS_TEXT) {
+        return;
+    }
+    int half = ALERT_CHIPS_TEXT / 2;
+    int big_max = small < half ? ALERT_CHIPS_TEXT - small : big < half ? big : half;
+    lv_obj_set_style_max_width(ui.al_chip_big_text, big_max, 0);
+    lv_obj_set_style_max_width(ui.al_chip_small_text, ALERT_CHIPS_TEXT - big_max, 0);
+}
+
+/* The centre layout shows the first card as two pills: the big text in the alert's colour, the small one beside it. */
+static void render_chips(uint32_t accent)
+{
+    if (ui.frame.alert.layout != FRAME_LAYOUT_CENTER) {
+        return;
+    }
+    const frame_card_t *card = &ui.frame.alert.cards[0];
+    bool any = ui.frame.alert.card_count > 0;
+    set_hidden(ui.al_chip_big, !any || card->big[0] == '\0');
+    set_hidden(ui.al_chip_small, !any || card->small[0] == '\0');
+    bool changed = set_text(ui.al_chip_big_text, any ? card->big : "");
+    changed |= set_text(ui.al_chip_small_text, any ? card->small : "");
+    set_bg(ui.al_chip_big, accent);
+    if (changed) {
+        fit_chips();
+    }
+}
+
+static void render_alert_cards(uint32_t accent)
+{
+    bool full = ui.frame.alert.layout == FRAME_LAYOUT_FULL;
+    bool shown = ui.frame.alert.layout != FRAME_LAYOUT_CENTER;
+    for (int i = 0; i < FRAME_CARDS; i++) {
+        alert_card_t *c = &ui.al_cards[i];
+        const frame_card_t *data = &ui.frame.alert.cards[i];
+        set_hidden(c->card, !shown || i >= ui.frame.alert.card_count);
+        if (!shown || i >= ui.frame.alert.card_count) {
+            continue;
+        }
+        set_hidden(c->number, !ui.frame.alert.numbered);
+        set_bg(c->number, accent);
+        set_text(c->big, data->big);
+        set_text(c->small, data->small);
+        set_hidden(c->small, data->small[0] == '\0');
+        set_hidden(c->right, data->right[0] == '\0');
+        set_text(c->right_text, data->right);
+        set_color(c->right_text, full ? COLOR_INK : accent);
+        if (full) {
+            set_bg(c->right, accent);
+        }
+    }
+}
+
+/* Claude's question under the cards, in as many lines as fit above the pills or the footer; measured only when the
+ * text or the room changes (it lays out the screen). */
+static void render_question(void)
 {
     const char *question = ui.frame.alert.question;
-    bool asks = ui.frame.alert.permission[0] != '\0';
-    int lines = QUESTION_LINES[asks][ui.frame.alert.card_count];
-    set_hidden(ui.al_question, question[0] == '\0' || lines == 0);
-    if (question[0] == '\0' || lines == 0) {
+    set_hidden(ui.al_question, question[0] == '\0');
+    if (question[0] == '\0') {
         return;
     }
-    set_bg(ui.al_question, ink);
-    char text[208];
-    snprintf(text, sizeof(text), "> %s", question);
-    bool changed = set_text(ui.al_question_text, text);
-    if (!changed && lines == ui.al_question_lines) {
+    bool pills = !lv_obj_is_hidden(ui.al_allow) || !lv_obj_is_hidden(ui.al_button);
+    int key = ui.frame.alert.card_count * 2 + pills;
+    bool changed = set_text(ui.al_question_text, question);
+    if (!changed && key == ui.al_question_key) {
         return;
     }
-    ui.al_question_lines = lines;
-    int line_height = lv_font_get_line_height(&mono_14);
+    ui.al_question_key = key;
     lv_label_set_long_mode(ui.al_question_text, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(ui.al_question_text, LV_SIZE_CONTENT);
-    lv_obj_update_layout(ui.al_question_text);
-    if (lv_obj_get_height(ui.al_question_text) > lines * line_height) {
+    lv_obj_update_layout(ui.views[VIEW_ALERT]);
+    lv_area_t box;
+    lv_obj_get_coords(ui.al_question, &box);
+    int bottom = SCREEN_SIZE - (pills ? ALERT_PILL_Y + ALERT_PILL_H : PAD + ALERT_FOOT_H) - 10;
+    int line_height = lv_font_get_line_height(&nunito7_15);
+    int lines = (bottom - box.y1 - 2 * ALERT_QUESTION_PAD) / line_height;
+    set_hidden(ui.al_question, lines < 1);
+    if (lines >= 1 && lv_obj_get_height(ui.al_question_text) > lines * line_height) {
         lv_obj_set_height(ui.al_question_text, lines * line_height);
         lv_label_set_long_mode(ui.al_question_text, LV_LABEL_LONG_MODE_DOTS);
     }
 }
 
-/* Warning tape on a failed pipeline, confetti on good news; made the first time an alert asks for them. */
-static void render_effects(uint32_t ink)
+static void render_alert_pills(uint32_t accent, bool full)
 {
-    lv_obj_t *root = ui.views[VIEW_ALERT];
-    bool tape = strcmp(ui.frame.alert.effect, "tape") == 0;
+    bool asks = ui.frame.alert.permission[0] != '\0';
+    set_hidden(ui.al_button, ui.frame.alert.button[0] == '\0' || asks);
+    set_text(ui.al_button_text, ui.frame.alert.button);
+    set_bg(ui.al_button, full ? COLOR_INK : accent);
+    set_color(ui.al_button_text, full ? accent : COLOR_INK);
+    set_hidden(ui.al_deny, !asks);
+    set_hidden(ui.al_allow, !asks);
+}
+
+static void render_confetti(void)
+{
     bool confetti = strcmp(ui.frame.alert.effect, "confetti") == 0;
-    if (tape && ui.al_tape[0] == NULL) {
-        build_tape(root);
-    }
     if (confetti && ui.al_confetti[0] == NULL) {
-        build_confetti(root);
-    }
-    for (int i = 0; ui.al_tape[0] != NULL && i < TAPE_STRIPES; i++) {
-        set_hidden(ui.al_tape[i], !tape);
-        set_line_color(ui.al_tape[i], ink);
+        build_confetti(ui.views[VIEW_ALERT]);
     }
     if (ui.al_confetti[0] == NULL) {
         return;
     }
-    const uint32_t colors[] = {ink, COLOR_WHITE, COLOR_YELLOW, COLOR_SKY};
-    bool falling = lv_anim_get(ui.al_confetti[0], fall_cb) != NULL;
+    bool floating = lv_anim_get(ui.al_confetti[0], bob_cb) != NULL;
     for (int i = 0; i < CONFETTI_COUNT; i++) {
         set_hidden(ui.al_confetti[i], !confetti);
-        set_line_color(ui.al_confetti[i], colors[CONFETTI[i].color]);
     }
-    if (confetti != falling) {
-        start_confetti(confetti);
+    if (confetti != floating) {
+        float_confetti(confetti);
     }
 }
 
 static void render_alert(void)
 {
-    uint32_t bg = ui.frame.alert.bg;
-    uint32_t ink = ui.frame.alert.ink;
+    uint32_t accent = ui.frame.alert.bg;
+    int layout = ui.frame.alert.layout;
+    bool full = layout == FRAME_LAYOUT_FULL;
+    style_alert(layout, ui.frame.alert.numbered, ui.frame.alert.card_count > 2);
     char clock[8];
     char head[24];
     format_clock(clock, sizeof(clock));
-    snprintf(head, sizeof(head), "// ALERT %s", clock);
-    set_bg(ui.views[VIEW_ALERT], bg); /* first: the bar's band takes it over */
-    style_bar(PAD_WIDE, ink, ink, head);
-    termi_set(ui.al_face, termi_mood_from_name(ui.frame.alert.mood));
-    set_upper(ui.al_tag, ui.frame.alert.tag);
-    set_color(ui.al_tag, bg);
-    set_bg(ui.al_tag, ink);
-    chroma_set(&ui.al_chroma, ui.frame.alert.title);
-    set_color(ui.al_chroma.main, ink);
-    set_upper(ui.al_ago, ui.frame.alert.ago);
-    set_color(ui.al_ago, ink);
-    for (int i = 0; i < FRAME_CARDS; i++) {
-        alert_card_t *c = &ui.al_cards[i];
-        set_hidden(c->card, i >= ui.frame.alert.card_count);
-        if (i >= ui.frame.alert.card_count) {
-            continue;
-        }
-        set_upper(c->big, ui.frame.alert.cards[i].big);
-        set_color(c->big, bg);
-        set_bg(c->card, ink);
-        set_text(c->small, ui.frame.alert.cards[i].small);
+    snprintf(head, sizeof(head), "MELDING · %s", clock);
+    set_bg(ui.views[VIEW_ALERT], full ? accent : COLOR_BG); /* first: the bar's band takes it over */
+    style_bar(PAD, full ? COLOR_INK : COLOR_LABEL, full ? COLOR_INK : accent, head);
+    if (layout == FRAME_LAYOUT_HERO) {
+        set_bg(ui.al_hero, accent);
     }
-    render_question(ink);
-    char foot[64];
-    snprintf(foot, sizeof(foot), "> %s", ui.frame.alert.foot_left);
-    set_upper(ui.al_foot_left, foot);
-    set_color(ui.al_foot_left, ink);
-    set_color(ui.al_cursor, ink);
-    set_color(ui.al_barcode, ink);
-    bool asks = ui.frame.alert.permission[0] != '\0';
-    set_hidden(ui.al_button, ui.frame.alert.button[0] == '\0' || asks);
-    set_upper(ui.al_button_text, ui.frame.alert.button);
-    set_color(ui.al_button_text, bg);
-    set_bg(ui.al_button, ink);
-    set_hidden(ui.al_deny, !asks);
-    set_hidden(ui.al_allow, !asks);
-    set_bg(ui.al_deny, ink);
-    set_bg(ui.al_allow, ink);
-    render_effects(ink);
+    termi_set(ui.al_face, termi_mood_from_name(ui.frame.alert.mood));
+    set_text(ui.al_tag, ui.frame.alert.tag);
+    set_color(ui.al_tag, layout == FRAME_LAYOUT_CENTER ? accent : COLOR_INK);
+    /* A one-line title on a full-colour alert ("Klaar!") a size up */
+    bool one_line_full = full && strchr(ui.frame.alert.title, '\n') == NULL;
+    const lv_font_t *font = one_line_full ? &outfit_40 : ALERT_LAYOUT[layout].title;
+    if (lv_obj_get_style_text_font(ui.al_title, 0) != font) {
+        lv_obj_set_style_text_font(ui.al_title, font, 0);
+    }
+    set_text(ui.al_title, ui.frame.alert.title);
+    render_chips(accent);
+    render_alert_cards(accent);
+    render_alert_pills(accent, full);
+    render_question();
+    set_text(ui.al_foot_left, ui.frame.alert.foot_left);
+    set_text(ui.al_foot_right, ui.frame.alert.foot_right);
+    set_hidden(ui.al_foot_right, layout == FRAME_LAYOUT_CENTER);
+    render_confetti();
 }
 
 /* --- rest, bored, night ---------------------------------------------------------------- */
@@ -3239,7 +3309,6 @@ static void forget_view(void)
     ui.sn_hint = NULL;
     ui.cn_face = NULL;
     ui.up_face = NULL;
-    ui.al_tape[0] = NULL;
     ui.al_confetti[0] = NULL;
     ui.face_count = 0;
 }

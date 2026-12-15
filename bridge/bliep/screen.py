@@ -30,49 +30,47 @@ ORANGE = "FFA23A"
 YELLOW = "FFD03A"
 LIME = "C6F432"
 LILAC = "A78BFA"
-SKY = "00F0FF"
-BLUE = "00C8FF"
-PURPLE = "B36BFF"
-MAGENTA = "FF2A6D"
-EVENT = "4D7CFF"  # appointments: electric blue, not a colour of danger
 VIOLET = "8B5CF6"  # Claude at work
+CYAN = "7FE3F0"
+INK = "140B2E"  # dark text on a coloured alert
 SAND = "F7C873"  # Señor Code's alert: a warm desert yellow
 MOOD_COLOR = {  # the overview's status card
     "idle": LIME, "blink": LIME, "whistle": LIME, "working": LIME, "happy": LIME, "party": LIME,
     "waiting": YELLOW, "worried": ORANGE, "sweat": ORANGE, "failed": RED, "yawn": LILAC, "sleep": LILAC,
 }
-MODEL_COLOR = {"Opus": "C4B5FD", "Sonnet": LIME, "Haiku": "7FE3F0"}
+MODEL_COLOR = {"Opus": "C4B5FD", "Sonnet": LIME, "Haiku": CYAN}
 
 
 @dataclass(frozen=True)
 class AlertStyle:
     bg: str
-    ink: str
     mood: str
     tag: str
     title: str
     priority: int  # lower wins
     pulses: int  # brightness pulses on the board: more for more urgent alerts
+    layout: str = "hero"  # hero: a coloured card on the dark screen; center: a big Termi in it; full: all in colour
     effect: str = ""
+    ink: str = INK
 
 
 ALERTS = {
-    "pipeline_failed": AlertStyle(RED, "1A0010", "failed", "PIPELINE//FAILED", "Pipeline\ngefaald", 1, 3, "tape"),
-    "mr_changes_requested": AlertStyle(ORANGE, "1F0E00", "worried", "MR//CHANGES_REQUESTED", "Wijzigingen\ngevraagd", 2, 2),
-    "client_comment": AlertStyle(PURPLE, "14062A", "waiting", "TICKET//CLIENT_REPLY", "Klant\nreageert", 2, 2),
-    "claude_waiting": AlertStyle(YELLOW, "1A1A00", "waiting", "CLAUDE//INPUT_REQUIRED", "Wacht\nop jou", 3, 2),
-    "threads_resolved": AlertStyle(BLUE, "001A20", "happy", "MR//THREADS_RESOLVED", "Threads\nopgelost", 3, 2),
-    "senor_resolved": AlertStyle(SAND, "2B1A10", "idle", "SENOR_CODE//RESOLVED", "¡Opgelost,\namigo!", 3, 2),
-    "mr_approved": AlertStyle(LIME, "00200F", "party", "MR//APPROVED", "Goed-\ngekeurd!", 4, 1, "confetti"),
-    "claude_done": AlertStyle(SKY, "001A20", "happy", "CLAUDE//DONE", "Klaar!", 5, 1),
-    "pipeline_success": AlertStyle(LIME, "00200F", "happy", "PIPELINE//PASSED", "Pipeline\ngeslaagd", 5, 1),
-    "meeting": AlertStyle(EVENT, "000A2A", "waiting", "AGENDA//MEETING", "Begint\nzo", 0, 2),
-    "site_down": AlertStyle(RED, "1A0010", "failed", "OHDEAR//DOWN", "Site\nplat", 0, 3, "tape"),
-    "site_up": AlertStyle(LIME, "00200F", "happy", "OHDEAR//UP", "Weer\nonline", 5, 1),
-    "deploy_failed": AlertStyle(RED, "1A0010", "failed", "DEPLOY//FAILED", "Deploy\nmislukt", 1, 3, "tape"),
-    "deploy_success": AlertStyle(LIME, "00200F", "party", "DEPLOY//LIVE", "Live op\nproductie", 4, 2, "confetti"),
-    "break": AlertStyle(VIOLET, "0A0420", "yawn", "BLIEP//PAUZE", "Tijd voor\npauze", 5, 1),
-    "day_done": AlertStyle(MAGENTA, "1A0010", "party", "SHIFT//COMPLETE", "Klaar voor\nvandaag", 6, 1, "confetti"),
+    "pipeline_failed": AlertStyle(RED, "failed", "GITLAB · PIPELINE", "Pipeline gefaald", 1, 3, "center"),
+    "mr_changes_requested": AlertStyle(ORANGE, "worried", "GITLAB · MIJN MR", "Wijzigingen\ngevraagd", 2, 2),
+    "client_comment": AlertStyle(LILAC, "waiting", "GITLAB · TICKET", "Klant\nreageert", 2, 2),
+    "claude_waiting": AlertStyle(YELLOW, "waiting", "CLAUDE CODE", "Claude wacht\nop jou", 3, 2),
+    "threads_resolved": AlertStyle(CYAN, "happy", "GITLAB · MIJN MR", "Threads\nopgelost", 3, 2),
+    "senor_resolved": AlertStyle(SAND, "idle", "SEÑOR CODE", "¡Opgelost,\namigo!", 3, 2),
+    "mr_approved": AlertStyle(LIME, "party", "GITLAB · MIJN MR", "Goed-\ngekeurd!", 4, 1, "full", "confetti"),
+    "claude_done": AlertStyle(LILAC, "happy", "CLAUDE CODE", "Klaar!", 5, 1, "full"),
+    "pipeline_success": AlertStyle(LIME, "happy", "GITLAB · PIPELINE", "Pipeline\ngeslaagd", 5, 1, "full"),
+    "meeting": AlertStyle(CYAN, "waiting", "AGENDA", "Begint\nzo", 0, 2),
+    "site_down": AlertStyle(RED, "failed", "OH DEAR", "Site plat", 0, 3, "center"),
+    "site_up": AlertStyle(LIME, "happy", "OH DEAR", "Weer\nonline", 5, 1, "full"),
+    "deploy_failed": AlertStyle(RED, "failed", "GITLAB · DEPLOY", "Deploy mislukt", 1, 3, "center"),
+    "deploy_success": AlertStyle(LIME, "party", "GITLAB · DEPLOY", "Live op\nproductie", 4, 2, "full", "confetti"),
+    "break": AlertStyle(CYAN, "yawn", "PAUZE", "Tijd voor\npauze", 5, 1, "full"),
+    "day_done": AlertStyle(YELLOW, "party", "WERKDAG", "Klaar voor\nvandaag", 6, 1, "full", "confetti"),
 }
 AFTER_HOURS_KINDS = {"break", "day_done"}  # also shown outside work hours, over the night screen
 AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success", "deploy_success"}
@@ -99,6 +97,7 @@ TOAST_SECONDS = 8
 ALERT_CARDS = 3
 CARD_BIG = 22
 CARD_SMALL = 46
+CARD_RIGHT = 14
 SESSIONS_MAX = 3
 AGENTS_PER_SESSION = 3
 RAIN_MM = 0.1
@@ -132,7 +131,7 @@ class Alert:
     at: float
     event_id: str
     cards: list[list[str]]
-    ago: str = ""  # replaces the relative time, e.g. "2 sessies"
+    ago: str = ""  # on the right of the first card, e.g. the meeting's times
     until: float = 0.0  # auto-dismiss moment, 0 = stays until tapped or resolved
     title: str = ""  # replaces the style's title, e.g. "Begint\nover 3 min"
     button: str = ""  # a button on the board, e.g. "Open Meet"; a tap anywhere does the same
@@ -146,13 +145,12 @@ class Alert:
         return ALERTS[self.kind]
 
 
-def relative(seconds: float) -> str:
+def waited(seconds: float) -> str:
+    """How long a session waits: 'zojuist', '4 min', '2 uur'."""
     minutes = int(max(seconds, 0) // 60)
     if minutes < 1:
         return "zojuist"
-    if minutes < 60:
-        return f"{minutes} min geleden"
-    return f"{minutes // 60} uur geleden"
+    return f"{minutes} min" if minutes < 60 else f"{minutes // 60} uur"
 
 
 def tokens_text(tokens: int) -> str:
@@ -168,8 +166,9 @@ def plural(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
 
 
-def _card(big: str, small: str) -> list[str]:
-    return [shorten(big, CARD_BIG), shorten(small, CARD_SMALL)]
+def _card(big: str, small: str, right: str = "") -> list[str]:
+    card = [shorten(big, CARD_BIG), shorten(small, CARD_SMALL)]
+    return card + [shorten(right, CARD_RIGHT)] if right else card
 
 
 def _joined(*parts: object) -> str:
@@ -247,9 +246,10 @@ def _gitlab_cards(event: dict, cfg: dict) -> list[list[str]]:
         if kind == "senor_resolved":
             return [mr, _card("Jouw beurt", "kijk je weer even?")]
         return [mr, _card(event.get("by", ""), "loste ze op")]
-    merge = "klaar om te mergen" if event.get("mergeable") else ""
-    extra = _joined(event.get("approvals"), merge) if kind == "mr_approved" else ""
-    return [_card(f"!{event['iid']} {event['title']}", _joined(client, ticket, extra))]
+    if kind == "mr_approved":
+        merge = "klaar om te mergen" if event.get("mergeable") else ""
+        return [_card(f"!{event['iid']} {event['title']}", _joined(client, ticket, merge), event.get("approvals", ""))]
+    return [_card(f"!{event['iid']} {event['title']}", _joined(client, ticket))]
 
 
 def _gitlab_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
@@ -294,10 +294,11 @@ def _claude_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
         newest = waiting[0][0]
         # A permission to answer on the board: only its session, so it is clear what a swipe answers (or closes).
         shown = waiting[:1] if newest.get("permission") else waiting[:ALERT_CARDS]
-        cards = [_card(session_client(s, cfg), _joined(session_title(s), s.get("detail"))) for s, _ in shown]
+        cards = [_card(session_client(s, cfg), _joined(session_title(s), s.get("detail")), waited(now - s["since"]))
+                 for s, _ in shown]
         footer = ["Swipe om te kiezen" if newest.get("permission") else "Ga naar je terminal", "tot je reageert"]
         result.append(Alert("claude_waiting", newest["since"], "|".join(i for _, i in shown),
-                            cards, ago=plural(len(waiting), "sessie", "sessies"), footer=footer,
+                            cards, footer=footer,
                             question=newest.get("question", ""), permission=newest.get("permission", "")))
     if done:
         done.sort(key=lambda item: -item[0]["since"])
@@ -468,20 +469,25 @@ def _alert_block(alert: Alert, now: float) -> dict:
         right = "verdwijnt zo" if left < 60 else f"verdwijnt over {math.ceil(left / 60)} min"
     if not right:
         right = "blijft staan"
+    cards = alert.cards
+    if alert.ago and cards and len(cards[0]) == 2:
+        cards = [cards[0] + [shorten(alert.ago, CARD_RIGHT)]] + cards[1:]
     block = {
+        "ly": style.layout,
         "bg": style.bg,
         "ink": style.ink,
         "mood": style.mood,
         "tag": style.tag,
         "ti": alert.title or style.title,
-        "ago": alert.ago or relative(now - alert.at),
-        "cd": alert.cards,
+        "cd": cards,
         "ft": [alert.footer[0], right],
         # Progress bar: the board fills it from 'at' over 'du' seconds; du 0 = full bar (stays).
         "at": int(alert.until - alert.shown_for) if alert.until else 0,
         "du": alert.shown_for if alert.until else 0,
         "fx": style.effect,
     }
+    if alert.kind == "claude_waiting":
+        block["n"] = True  # numbered sessions
     if alert.button:
         block["bt"] = alert.button
     if alert.question:

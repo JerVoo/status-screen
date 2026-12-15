@@ -100,7 +100,7 @@ class PermissionTest(unittest.TestCase):
                                          "session_id": "s0", "cwd": "/ws/globex/magento2", "message": "x"}, now=1)
         thread = self.start(request())
         frame = screen.build_frame(self.store.snapshot(), DEFAULTS, time.time())
-        self.assertEqual((len(frame["ev"]["cd"]), frame["ev"]["ago"], frame["ack"].count("|")), (1, "2 sessies", 0))
+        self.assertEqual((len(frame["ev"]["cd"]), frame["ack"].count("|")), (1, 0))
         self.permissions.answer(self.key(), True)
         thread.join(2)
 

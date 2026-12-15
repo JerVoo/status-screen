@@ -167,9 +167,8 @@ The low-battery card (again below 10 %), the usage-limit card and a site-down al
 sounds mark the Bluetooth link coming and going (at most once a minute each). Not at night; switch them off in the
 companion. The buttons on the side of the board set the volume: **KEY** louder, **BOOT** softer.
 
-New alerts pulse the brightness (more pulses for more urgent ones) and come in with a short burst of static. Now and
-then static rolls over the dashboards (more often on alerts), and the whole picture shifts a few pixels every 20
-seconds: both keep the AMOLED from burning in.
+New alerts pulse the brightness (more pulses for more urgent ones). The whole picture shifts a few pixels every 20
+seconds to keep the AMOLED from burning in.
 
 ### Easter egg: Snake
 

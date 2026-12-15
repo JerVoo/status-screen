@@ -39,10 +39,10 @@ class OhDearTest(unittest.TestCase):
         state["ohdear"] = ohdear.update({}, [monitor("failed")], 1000)
         cfg = DEFAULTS
         frame = screen.build_frame(state, cfg, 1000 + 120)
-        self.assertEqual((frame["s"], frame["ev"]["tag"], frame["ev"]["cd"][0][0]), ("alert", "OHDEAR//DOWN", "acme.nl"))
+        self.assertEqual((frame["s"], frame["ev"]["tag"], frame["ev"]["cd"][0][0]), ("alert", "OH DEAR", "acme.nl"))
         state["ohdear"] = ohdear.update(state["ohdear"], [monitor("succeeded")], 1300)
         frame = screen.build_frame(state, cfg, 1310)
-        self.assertEqual((frame["ev"]["tag"], frame["ev"]["cd"][0][1]), ("OHDEAR//UP", "was 5 min plat"))
+        self.assertEqual((frame["ev"]["tag"], frame["ev"]["cd"][0][1]), ("OH DEAR", "was 5 min plat"))
         self.assertEqual(screen.build_frame(state, cfg, 1300 + screen.AUTO_DISMISS + 1)["s"], "overview")
 
 
