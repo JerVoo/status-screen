@@ -53,9 +53,10 @@ typedef struct {
     gpio_num_t pin;
     int step;
     int low_polls;
+    bool armed; /* seen released: a button that is low at start-up (held, or low while booting) is no press */
 } button_t;
 
-static button_t s_buttons[] = {{GPIO_NUM_18, +1, 0}, {GPIO_NUM_9, -1, 0}};
+static button_t s_buttons[] = {{GPIO_NUM_18, +1, 0, false}, {GPIO_NUM_9, -1, 0, false}};
 static int s_volume_steps; /* pressed since the main loop last looked; atomic between the timer and the loop */
 
 /* Runs in the NimBLE host task: only copy and wake the main loop, parsing happens there. */
@@ -262,9 +263,10 @@ static void poll_buttons(void *arg)
         button_t *button = &s_buttons[i];
         if (gpio_get_level(button->pin) != 0) {
             button->low_polls = 0;
+            button->armed = true;
             continue;
         }
-        if (++button->low_polls == BUTTON_STABLE_POLLS) { /* held longer: still one step */
+        if (button->armed && ++button->low_polls == BUTTON_STABLE_POLLS) { /* held longer: still one step */
             __atomic_fetch_add(&s_volume_steps, button->step, __ATOMIC_RELAXED);
             pressed = true;
         }
