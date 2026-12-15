@@ -85,6 +85,13 @@ def from_gitlab(state: dict, now: float) -> bool:
     return bool(fresh)
 
 
+def from_poll(state: dict, now: float, levelled: object) -> tuple[bool, object]:
+    """from_gitlab once per GitLab poll (levelled: the poll that earned last): (XP added, this poll). Caller holds
+    the lock."""
+    poll = state["gitlab"]["last_poll"]
+    return poll != levelled and from_gitlab(state, now), poll
+
+
 def worn(state: dict, now: float, tz: ZoneInfo) -> str:
     """The accessory of the day: the newest on the day it was unlocked, else the next one each day."""
     record = state.get("level") or {}

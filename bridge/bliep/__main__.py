@@ -9,7 +9,7 @@ import signal
 import threading
 import time
 
-from gi.repository import Gio, GLib
+from gi.repository import GLib
 
 from . import agenda, claude, config, demo, desk, gitlab, level, links, ohdear, ota, permission, weather, workday
 from .agents import Scanner
@@ -24,6 +24,7 @@ log = logging.getLogger("bliep")
 HEARTBEAT = 60
 TICK = 5
 SAVE_EVERY = 10
+CAMERA_EVERY = 15  # seconds; a scan of /proc costs about 15 ms
 
 
 class Bridge:
@@ -36,6 +37,7 @@ class Bridge:
         self.weather = weather.Poller(self.store, lambda: self.cfg)
         self.agenda = agenda.Poller(self.store, lambda: self.cfg)
         self.ohdear = ohdear.Poller(self.store, lambda: self.cfg)
+        self.pollers = {"gitlab": self.poller, "weather": self.weather, "agenda": self.agenda, "ohdear": self.ohdear}
         self.link = BleLink(lambda: self.cfg["device"].get("address", ""), self.on_board_message)
         self.updater = ota.Updater(self.link.write_update, self.link.packet_size, lambda: self.link.connected)
         self.demo_name = ""
@@ -48,6 +50,8 @@ class Bridge:
         self.idle = workday.IdleMonitor()
         self.permissions = permission.Permissions(self.store, lambda: self.cfg["work"]["start"])
         self.last_idle_check = 0.0
+        self.last_camera_check = 0.0
+        self.levelled_poll = None  # the GitLab poll whose events earned XP already
         self.screen_lock = desk.ScreenLock(lambda locked: self.set_desk("locked", locked))
         self.store.on_change(self.schedule_push)
 
@@ -155,10 +159,12 @@ class Bridge:
         claude.refresh_agents(self.store, self.scanner)
         now = time.time()
         with self.store.lock:
-            earned = level.from_gitlab(self.store.data, now)
+            earned, self.levelled_poll = level.from_poll(self.store.data, now, self.levelled_poll)
         if earned:
             self.store.changed()
-        self.set_desk("camera", desk.camera_in_use())
+        if now - self.last_camera_check >= CAMERA_EVERY:
+            self.last_camera_check = now
+            self.set_desk("camera", desk.camera_in_use())
         if now - self.last_idle_check >= workday.CHECK_EVERY:
             self.last_idle_check = now
             self.idle.ask(lambda idle: workday.check(self.store, idle, time.time()))
@@ -186,12 +192,13 @@ class Bridge:
         self.cfg = config.load()
         self.cfg_mtime = config.mtime()
         log.info("Instellingen opnieuw geladen")
-        self.poller.wakeup.set()
-        self.agenda.wakeup.set()
-        self.ohdear.wakeup.set()
-        self.weather.wakeup.set()
+        self.wake_pollers()
         GLib.idle_add(self.push, True)
         return False
+
+    def wake_pollers(self) -> None:
+        for poller in self.pollers.values():
+            poller.wakeup.set()
 
     # --- HTTP routes -----------------------------------------------------------
     def status(self, _payload: dict) -> dict:
@@ -270,10 +277,8 @@ class Bridge:
         get, post = self.routes()
         server = make_server(int(self.cfg["port"]), get, post)
         threading.Thread(target=server.serve_forever, name="http", daemon=True).start()
-        threading.Thread(target=self.poller.run, args=(stop,), name="gitlab", daemon=True).start()
-        threading.Thread(target=self.weather.run, args=(stop,), name="weather", daemon=True).start()
-        threading.Thread(target=self.agenda.run, args=(stop,), name="agenda", daemon=True).start()
-        threading.Thread(target=self.ohdear.run, args=(stop,), name="ohdear", daemon=True).start()
+        for name, poller in self.pollers.items():
+            threading.Thread(target=poller.run, args=(stop,), name=name, daemon=True).start()
         self.link.start()
         self.screen_lock.start()
         GLib.timeout_add_seconds(TICK, self.tick)
@@ -283,8 +288,7 @@ class Bridge:
         log.info("Bliep-bridge luistert op http://127.0.0.1:%s", self.cfg["port"])
         loop.run()
         stop.set()
-        self.poller.wakeup.set()
-        self.weather.wakeup.set()
+        self.wake_pollers()
         server.shutdown()
         self.store.save()
 

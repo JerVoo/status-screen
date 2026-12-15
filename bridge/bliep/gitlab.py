@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import http.client
 import json
 import logging
 import re
@@ -11,10 +10,10 @@ import threading
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Callable
 from datetime import datetime
 
+from . import poller
 from .claude import project_name
 from .store import Store
 
@@ -67,13 +66,11 @@ class Client:
 
     def get(self, path: str, params: dict | list | None = None) -> object:
         query = f"?{urllib.parse.urlencode(params, doseq=True)}" if params else ""
-        request = urllib.request.Request(self.base + path + query, headers={"PRIVATE-TOKEN": self.token})
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return json.loads(response.read())
+            return json.loads(poller.http_get(self.base + path + query, {"PRIVATE-TOKEN": self.token}, self.timeout))
         except urllib.error.HTTPError as exc:
             raise GitLabError(f"HTTP {exc.code} op {path}", exc.code) from exc
-        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as exc:
+        except poller.FETCH_ERRORS as exc:
             raise GitLabError(f"{type(exc).__name__}: {exc}") from exc
 
 
@@ -162,10 +159,9 @@ def check_connection(url: str, token: str) -> str:
     return f"Ingelogd als {user['username']} · GitLab {version.get('version', '?')}"
 
 
-class Poller:
+class Poller(poller.Poller):
     def __init__(self, store: Store, get_config: Callable[[], dict]) -> None:
-        self.store = store
-        self.get_config = get_config
+        super().__init__(store, get_config)
         self._me: dict | None = None
         self._me_key = ""
         self._project_ids: dict[str, int] = {}
@@ -173,7 +169,6 @@ class Poller:
         self._project_labels: dict[int, str] = {}
         self.deploying = False
         self._was_deploying = False
-        self.wakeup = threading.Event()
 
     def run(self, stop: threading.Event) -> None:
         """Everything on the configured interval; while a deploy runs only that deploy every DEPLOY_POLL seconds."""

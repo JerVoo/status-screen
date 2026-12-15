@@ -2,17 +2,12 @@
 
 from __future__ import annotations
 
-import http.client
 import json
 import logging
-import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
-from collections.abc import Callable
 
-from .store import Store
+from . import poller
 
 log = logging.getLogger("bliep.weather")
 
@@ -36,8 +31,7 @@ def fetch(lat: float, lon: float, tz: str) -> dict:
         "timezone": tz,
         "timeformat": "unixtime",
     })
-    with urllib.request.urlopen(f"{API_URL}?{query}", timeout=TIMEOUT) as response:
-        return json.loads(response.read())
+    return json.loads(poller.http_get(f"{API_URL}?{query}", timeout=TIMEOUT))
 
 
 def beaufort(kmh: float) -> int:
@@ -83,17 +77,9 @@ def parse(data: dict, now: float) -> dict:
     }
 
 
-class Poller:
-    def __init__(self, store: Store, get_config: Callable[[], dict]) -> None:
-        self.store = store
-        self.get_config = get_config
-        self.wakeup = threading.Event()
-
-    def run(self, stop: threading.Event) -> None:
-        while not stop.is_set():
-            ok = self.poll_once()
-            self.wakeup.wait(POLL_SECONDS if ok else RETRY_SECONDS)
-            self.wakeup.clear()
+class Poller(poller.Poller):
+    POLL_SECONDS = POLL_SECONDS
+    RETRY_SECONDS = RETRY_SECONDS
 
     def poll_once(self) -> bool:
         cfg = self.get_config()
@@ -104,10 +90,9 @@ class Poller:
         try:
             data = fetch(weather["lat"], weather["lon"], cfg["work"]["tz"])
             fresh = parse(data, time.time())
-        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as exc:
+        except (*poller.FETCH_ERRORS, KeyError, TypeError) as exc:
             log.warning("Weer ophalen mislukt: %s", exc)
-            with self.store.lock:
-                self.store.data["weather"] = {**self.store.data["weather"], "ok": False, "error": str(exc)}
+            self._failed("weather", str(exc))
             return False
         self._store(fresh)
         return True

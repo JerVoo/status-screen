@@ -74,6 +74,7 @@ class BleLink:
         self.on_message = on_message
         self.bus = system_bus()
         self.device_path = ""
+        self.address = ""  # the board device_path belongs to
         self.state_char = ""
         self.event_char = ""
         self.update_char = ""
@@ -133,6 +134,8 @@ class BleLink:
         if not address:
             self._reset("geen bordje gekozen")
             return
+        if self.connected and address == self.address:
+            return  # a drop comes in as PropertiesChanged or a failed write: nothing to look up
         objects = managed_objects(self.bus)
         path = next((p for p, i in objects.items() if i.get(DEVICE_IFACE, {}).get("Address", "").upper() == address), "")
         if not path:
@@ -140,6 +143,7 @@ class BleLink:
             self._reset("zoeken…")
             return
         self.device_path = path
+        self.address = address
         if self.repair:
             self.repair = False
             self.pair()

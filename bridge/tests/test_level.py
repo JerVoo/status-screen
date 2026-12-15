@@ -44,6 +44,16 @@ class LevelTest(unittest.TestCase):
         self.assertTrue(level.from_gitlab(state, NOW))
         self.assertEqual(state["level"]["xp"], 30)
 
+    def test_xp_is_only_counted_after_a_new_gitlab_poll(self) -> None:
+        state = empty_state()
+        earned, poll = level.from_poll(state, NOW, None)  # first tick: sets up the record
+        self.assertEqual((earned, poll), (False, 0))
+        state["gitlab"]["events"] = [gitlab_event("d1", "deploy_success")]
+        self.assertEqual(level.from_poll(state, NOW, poll), (False, 0))  # same poll: not looked at
+        state["gitlab"]["last_poll"] = NOW
+        self.assertEqual(level.from_poll(state, NOW, poll), (True, NOW))
+        self.assertEqual(state["level"]["xp"], 50)
+
     def test_an_old_success_never_pays_again(self) -> None:
         """GitLab keeps success events: once their key is forgotten they must not count again."""
         state = empty_state()

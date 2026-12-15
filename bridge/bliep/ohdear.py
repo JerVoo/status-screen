@@ -6,16 +6,11 @@ latest_run_result "failed" and is not snoozed. The bridge only tracks down and b
 
 from __future__ import annotations
 
-import http.client
 import json
 import logging
-import threading
 import time
-import urllib.error
-import urllib.request
-from collections.abc import Callable
 
-from .store import Store
+from . import poller
 
 log = logging.getLogger("bliep.ohdear")
 
@@ -31,10 +26,8 @@ def fetch(token: str) -> list[dict]:
     monitors: list[dict] = []
     url = API_URL
     for _ in range(MAX_PAGES):
-        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json",
-                                                       "User-Agent": "bliep-bridge"})
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            page = json.loads(response.read())
+        page = json.loads(poller.http_get(url, {"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                                          TIMEOUT))
         monitors += page.get("data") or []
         url = (page.get("links") or {}).get("next")
         if not url:
@@ -66,17 +59,9 @@ def update(previous: dict, monitors: list[dict], now: float) -> dict:
     return {"down": down, "up": up}
 
 
-class Poller:
-    def __init__(self, store: Store, get_config: Callable[[], dict]) -> None:
-        self.store = store
-        self.get_config = get_config
-        self.wakeup = threading.Event()
-
-    def run(self, stop: threading.Event) -> None:
-        while not stop.is_set():
-            ok = self.poll_once()
-            self.wakeup.wait(POLL_SECONDS if ok else RETRY_SECONDS)
-            self.wakeup.clear()
+class Poller(poller.Poller):
+    POLL_SECONDS = POLL_SECONDS
+    RETRY_SECONDS = RETRY_SECONDS
 
     def poll_once(self) -> bool:
         cfg = self.get_config()["ohdear"]
@@ -85,11 +70,9 @@ class Poller:
             return True
         try:
             monitors = fetch(cfg["token"])
-        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as exc:
+        except poller.FETCH_ERRORS as exc:
             log.warning("Oh Dear ophalen mislukt: %s", exc)
-            with self.store.lock:
-                self.store.data["ohdear"] = {**self.store.data.get("ohdear", {}), "ok": False,
-                                             "error": str(exc), "configured": True}
+            self._failed("ohdear", str(exc), configured=True)
             return False
         with self.store.lock:
             previous = self.store.data.get("ohdear", {})

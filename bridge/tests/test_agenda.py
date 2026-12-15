@@ -71,6 +71,11 @@ class AgendaTest(unittest.TestCase):
         self.assertEqual(events[0]["meet"], "https://meet.google.com/abc-defg-hij")
         self.assertEqual(events[1]["meet"], "https://meet.google.com/xyz-abcd-efg")
         self.assertEqual(events[1]["end"] - events[1]["start"], 45 * 60)
+        self.assertEqual([e["place"] for e in events], ["", ""])
+
+    def test_location_is_the_first_line(self) -> None:
+        located = ICS.replace("SUMMARY:Review met klant", "LOCATION:Kantoor\\, zaal 2\\nTweede verdieping\nSUMMARY:Review met klant")
+        self.assertEqual([e["place"] for e in agenda.upcoming(located, NOW, TZ)], ["", "Kantoor, zaal 2"])
 
     def test_window_and_ids(self) -> None:
         events = agenda.upcoming(ICS, NOW, TZ)

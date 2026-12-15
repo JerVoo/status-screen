@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from . import clients, level, workday
 from .config import posix_tz
+from .text import shorten
 
 log = logging.getLogger("bliep.screen")
 
@@ -154,12 +155,6 @@ class Alert:
     @property
     def style(self) -> AlertStyle:
         return ALERTS[self.kind]
-
-
-def shorten(text: str, limit: int) -> str:
-    """Cuts text to a fixed number of characters so it fits on one line of the board."""
-    text = " ".join(str(text).split())
-    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
 def relative(seconds: float) -> str:
@@ -349,7 +344,7 @@ def _calendar_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
         near = -MEETING_AFTER < event["start"] - now <= MEETING_FULL
         if not near or meeting_id(event) in state["acked"]:
             continue
-        place = "Google Meet" if event.get("meet") else event.get("place", "")
+        place = "Google Meet" if event.get("meet") else event.get("place") or "geen locatie"
         result.append(Alert(
             "meeting", event["start"] - MEETING_FULL, meeting_id(event),
             [_card(event["title"], place)],

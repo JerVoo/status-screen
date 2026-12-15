@@ -1,26 +1,21 @@
 """Upcoming appointments from a calendar's secret iCal address (Google Calendar: "Geheim adres in iCal-indeling").
 
-Only what the board needs: timed events of the next hours with title, start, end and Google Meet link. Recurring
+Only what the board needs: timed events of the next hours with title, start, end, location and Google Meet link. Recurring
 events are expanded (python3-dateutil), with their exceptions (EXDATE) and moved or changed instances
 (RECURRENCE-ID). All-day and cancelled events are left out.
 """
 
 from __future__ import annotations
 
-import http.client
 import logging
 import re
-import threading
 import time
-import urllib.error
-import urllib.request
-from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dateutil.rrule import rrulestr
 
-from .store import Store
+from . import poller
 
 log = logging.getLogger("bliep.agenda")
 
@@ -34,9 +29,7 @@ DURATION = re.compile(r"P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+
 
 
 def fetch(url: str) -> str:
-    request = urllib.request.Request(url, headers={"User-Agent": "bliep-bridge"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-        return response.read().decode("utf-8", errors="replace")
+    return poller.http_get(url, timeout=TIMEOUT).decode("utf-8", errors="replace")
 
 
 def _unfold(text: str) -> list[str]:
@@ -91,7 +84,7 @@ def parse_events(text: str, local: ZoneInfo) -> list[dict]:
     events, current = [], None
     for line in _unfold(text):
         if line == "BEGIN:VEVENT":
-            current = {"exdates": [], "rrule": "", "status": "", "meet": "", "title": "", "duration": None}
+            current = {"exdates": [], "rrule": "", "status": "", "meet": "", "title": "", "place": "", "duration": None}
             continue
         if line == "END:VEVENT" and current is not None:
             events.append(current)
@@ -120,6 +113,8 @@ def _read_property(event: dict, name: str, params: dict[str, str], value: str, l
         event["rrule"] = value
     if name == "EXDATE":
         event["exdates"] += [_moment(v, params, local) for v in value.split(",") if v]
+    if name == "LOCATION":
+        event["place"] = _unescape(value).split("\n", 1)[0].strip()
     if name == "RECURRENCE-ID":
         event["recurrence_id"] = _moment(value, params, local)
     meet = MEET.search(value) if name in ("X-GOOGLE-CONFERENCE", "DESCRIPTION", "LOCATION", "URL") else None
@@ -146,7 +141,7 @@ def _starts(event: dict, after: datetime, before: datetime) -> list[datetime]:
 
 
 def upcoming(text: str, now: float, local: ZoneInfo) -> list[dict]:
-    """Timed appointments from an hour ago until AHEAD: [{id, title, start, end, meet}] by start time."""
+    """Timed appointments from an hour ago until AHEAD: [{id, title, start, end, meet, place}] by start time."""
     after = datetime.fromtimestamp(now - BEHIND, timezone.utc)
     before = datetime.fromtimestamp(now + AHEAD, timezone.utc)
     raw = [e for e in parse_events(text, local) if isinstance(e["start"], datetime)]
@@ -162,21 +157,14 @@ def upcoming(text: str, now: float, local: ZoneInfo) -> list[dict]:
             if series and (event.get("uid"), start.astimezone(timezone.utc)) in moved:
                 continue  # this instance has its own VEVENT (moved or changed)
             result.append({"id": f"{event.get('uid', '')[:40]}-{int(start.timestamp())}", "title": event["title"],
-                           "start": start.timestamp(), "end": (start + length).timestamp(), "meet": event["meet"]})
+                           "start": start.timestamp(), "end": (start + length).timestamp(), "meet": event["meet"],
+                           "place": event["place"]})
     return sorted(result, key=lambda e: e["start"])
 
 
-class Poller:
-    def __init__(self, store: Store, get_config: Callable[[], dict]) -> None:
-        self.store = store
-        self.get_config = get_config
-        self.wakeup = threading.Event()
-
-    def run(self, stop: threading.Event) -> None:
-        while not stop.is_set():
-            ok = self.poll_once()
-            self.wakeup.wait(POLL_SECONDS if ok else RETRY_SECONDS)
-            self.wakeup.clear()
+class Poller(poller.Poller):
+    POLL_SECONDS = POLL_SECONDS
+    RETRY_SECONDS = RETRY_SECONDS
 
     def poll_once(self) -> bool:
         cfg = self.get_config()
@@ -186,11 +174,9 @@ class Poller:
             return True
         try:
             events = upcoming(fetch(url), time.time(), ZoneInfo(cfg["work"]["tz"]))
-        except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as exc:
+        except poller.FETCH_ERRORS as exc:
             log.warning("Agenda ophalen mislukt: %s", exc)  # the URL is secret: never in the log
-            with self.store.lock:
-                self.store.data["calendar"] = {**self.store.data.get("calendar", {}), "ok": False,
-                                               "error": type(exc).__name__, "configured": True}
+            self._failed("calendar", type(exc).__name__, configured=True)
             return False
         self._store({"ok": True, "error": "", "events": events, "configured": True, "updated": time.time()})
         return True

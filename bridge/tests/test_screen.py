@@ -359,6 +359,10 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual((frame["s"], frame["ack"]), ("alert", "meet-e1"))
         self.assertEqual((frame["ev"]["ti"], frame["ev"]["ft"][0]), ("Begint\nover 3 min", "Tik om te sluiten"))
         self.assertNotIn("bt", frame["ev"])
+        self.assertEqual(frame["ev"]["cd"][0][1], "geen locatie")
+        placed = self.with_meeting(3, meet="")
+        placed["calendar"]["events"][0]["place"] = "Kantoor"
+        self.assertEqual(screen.build_frame(placed, CFG, WORKTIME)["ev"]["cd"][0][1], "Kantoor")
         with_meet = screen.build_frame(self.with_meeting(3), CFG, WORKTIME)["ev"]
         self.assertEqual((with_meet["bt"], with_meet["ft"][0]), ("Open Meet", "Tik om de Meet te openen"))
 
