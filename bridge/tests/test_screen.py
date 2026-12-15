@@ -230,8 +230,8 @@ class OverviewTest(unittest.TestCase):
             {"id": "x", "name": "Explore", "model": "Haiku 5.5", "tokens": 1, "running": True}])
         state["gitlab"]["summary"].update(pipelines_today=5, pipelines_ok=5)
         ov = screen.build_frame(state, CFG, WORKTIME)["ov"]
-        self.assertEqual(ov["c"], ["1", "1 bezig", screen.BLUE])
-        self.assertEqual(ov["p"], ["5/5", "groen vandaag", screen.GREEN])
+        self.assertEqual(ov["c"], ["1", "1 bezig", screen.VIOLET])
+        self.assertEqual(ov["p"], ["5/5", "groen vandaag", screen.LIME])
         self.assertEqual((ov["mood"], ov["ti"], ov["su"]), ("working", "Druk aan het werk", "1 sessie · 1 agents bezig"))
 
     def test_background_agent_keeps_a_finished_session_busy(self) -> None:
@@ -285,7 +285,7 @@ class ListsTest(unittest.TestCase):
         ]
         frame = screen.build_frame(state, CFG, WORKTIME)
         self.assertEqual(frame["mr"]["r"][0], ["Globex B.V.", "#5", "!2 Nee", "AFGEKEURD", screen.ORANGE])
-        self.assertEqual(frame["pl"]["r"][0], ["Acme", "13:09", "feature/x", "BEZIG", screen.BLUE])
+        self.assertEqual(frame["pl"]["r"][0], ["Acme", "13:09", "feature/x", "BEZIG", screen.VIOLET])
         self.assertEqual(frame["pl"]["f"], "1 geslaagd · 0 gefaald")
 
     def test_success_alert_opens_link_and_disappears(self) -> None:
@@ -306,11 +306,11 @@ class SessionsTest(unittest.TestCase):
             {"id": "y", "name": "Plan", "model": "Sonnet 5.5", "tokens": 21000, "running": True}])
         ss = screen.build_frame(state, CFG, WORKTIME)["ss"]
         self.assertEqual(ss["h"], "CLAUDE CODE · 1 SESSIE")
-        self.assertEqual(ss["f"], ["3 agents · 2 actief", "totaal 81,6k tokens"])
+        self.assertEqual(ss["f"], ["3 agents · 2 actief", "81,6k"])
         client, title, badge, color, agents = ss["r"][0]
-        self.assertEqual((client, title, badge, color), ("Acme", "Fix", "BEZIG", screen.BLUE))
+        self.assertEqual((client, title, badge, color), ("Acme", "Fix", "BEZIG", screen.VIOLET))
         self.assertEqual([a[0] for a in agents], ["hoofdagent", "Plan", "Explore"])
-        self.assertEqual(agents[0], ["hoofdagent", 1, "Opus 5.5", screen.PURPLE, "48,2k"])
+        self.assertEqual(agents[0], ["hoofdagent", 1, "Opus 5.5", screen.MODEL_COLOR["Opus"], "48,2k"])
 
     def test_toast_when_session_or_agent_starts(self) -> None:
         state = state_with(WORKTIME)

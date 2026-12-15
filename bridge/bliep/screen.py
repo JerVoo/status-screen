@@ -22,26 +22,26 @@ log = logging.getLogger("bliep.screen")
 
 FRAME_VERSION = 2
 
-# Dashboard colours: the cyberpunk neon palette (black screens).
-DIM = "5B4E86"
-LABEL = "8E7FC0"
-RED = "FF2E63"
-ORANGE = "FF8A00"
-YELLOW = "F9F002"
-GREEN = "39FF88"
+# Colours of the screens (HANDOFF.md §5; keep in step with firmware/main/ui.c).
+DIM = "6E62A0"
+LABEL = "A99BD6"
+RED = "FF4D5E"
+ORANGE = "FFA23A"
+YELLOW = "FFD03A"
+LIME = "C6F432"
+LILAC = "A78BFA"
 SKY = "00F0FF"
 BLUE = "00C8FF"
 PURPLE = "B36BFF"
 MAGENTA = "FF2A6D"
 EVENT = "4D7CFF"  # appointments: electric blue, not a colour of danger
-VIOLET = "7B5CFF"
+VIOLET = "8B5CF6"  # Claude at work
 SAND = "F7C873"  # Señor Code's alert: a warm desert yellow
-MOOD_COLOR = {
-    "idle": SKY, "sweat": ORANGE, "blink": SKY, "whistle": SKY, "yawn": SKY,
-    "working": BLUE, "waiting": YELLOW, "happy": MAGENTA, "party": GREEN, "worried": ORANGE, "failed": RED,
-    "sleep": VIOLET,
+MOOD_COLOR = {  # the overview's status card
+    "idle": LIME, "blink": LIME, "whistle": LIME, "working": LIME, "happy": LIME, "party": LIME,
+    "waiting": YELLOW, "worried": ORANGE, "sweat": ORANGE, "failed": RED, "yawn": LILAC, "sleep": LILAC,
 }
-MODEL_COLOR = {"Opus": PURPLE, "Sonnet": BLUE, "Haiku": GREEN}
+MODEL_COLOR = {"Opus": "C4B5FD", "Sonnet": LIME, "Haiku": "7FE3F0"}
 
 
 @dataclass(frozen=True)
@@ -63,23 +63,23 @@ ALERTS = {
     "claude_waiting": AlertStyle(YELLOW, "1A1A00", "waiting", "CLAUDE//INPUT_REQUIRED", "Wacht\nop jou", 3, 2),
     "threads_resolved": AlertStyle(BLUE, "001A20", "happy", "MR//THREADS_RESOLVED", "Threads\nopgelost", 3, 2),
     "senor_resolved": AlertStyle(SAND, "2B1A10", "idle", "SENOR_CODE//RESOLVED", "¡Opgelost,\namigo!", 3, 2),
-    "mr_approved": AlertStyle(GREEN, "00200F", "party", "MR//APPROVED", "Goed-\ngekeurd!", 4, 1, "confetti"),
+    "mr_approved": AlertStyle(LIME, "00200F", "party", "MR//APPROVED", "Goed-\ngekeurd!", 4, 1, "confetti"),
     "claude_done": AlertStyle(SKY, "001A20", "happy", "CLAUDE//DONE", "Klaar!", 5, 1),
-    "pipeline_success": AlertStyle(GREEN, "00200F", "happy", "PIPELINE//PASSED", "Pipeline\ngeslaagd", 5, 1),
+    "pipeline_success": AlertStyle(LIME, "00200F", "happy", "PIPELINE//PASSED", "Pipeline\ngeslaagd", 5, 1),
     "meeting": AlertStyle(EVENT, "000A2A", "waiting", "AGENDA//MEETING", "Begint\nzo", 0, 2),
     "site_down": AlertStyle(RED, "1A0010", "failed", "OHDEAR//DOWN", "Site\nplat", 0, 3, "tape"),
-    "site_up": AlertStyle(GREEN, "00200F", "happy", "OHDEAR//UP", "Weer\nonline", 5, 1),
+    "site_up": AlertStyle(LIME, "00200F", "happy", "OHDEAR//UP", "Weer\nonline", 5, 1),
     "deploy_failed": AlertStyle(RED, "1A0010", "failed", "DEPLOY//FAILED", "Deploy\nmislukt", 1, 3, "tape"),
-    "deploy_success": AlertStyle(GREEN, "00200F", "party", "DEPLOY//LIVE", "Live op\nproductie", 4, 2, "confetti"),
+    "deploy_success": AlertStyle(LIME, "00200F", "party", "DEPLOY//LIVE", "Live op\nproductie", 4, 2, "confetti"),
     "break": AlertStyle(VIOLET, "0A0420", "yawn", "BLIEP//PAUZE", "Tijd voor\npauze", 5, 1),
     "day_done": AlertStyle(MAGENTA, "1A0010", "party", "SHIFT//COMPLETE", "Klaar voor\nvandaag", 6, 1, "confetti"),
 }
 AFTER_HOURS_KINDS = {"break", "day_done"}  # also shown outside work hours, over the night screen
 AUTO_DISMISS_KINDS = {"mr_approved", "pipeline_success", "deploy_success"}
-MR_BADGE = {"denied": ("AFGEKEURD", ORANGE), "approved": ("GOEDGEKEURD", GREEN), "open": ("OPEN", LABEL)}
-PIPE_BADGE = {"success": ("GESLAAGD", GREEN), "failed": ("GEFAALD", RED), "canceled": ("GESTOPT", LABEL)}
+MR_BADGE = {"denied": ("AFGEKEURD", ORANGE), "approved": ("GOEDGEKEURD", LIME), "open": ("OPEN", LABEL)}
+PIPE_BADGE = {"success": ("GESLAAGD", LIME), "failed": ("GEFAALD", RED), "canceled": ("GESTOPT", LABEL)}
 LIST_MAX = 5
-SESSION_BADGE = {"waiting": ("WACHT", YELLOW), "working": ("BEZIG", BLUE), "done": ("KLAAR", SKY)}
+SESSION_BADGE = {"waiting": ("WACHT", YELLOW), "working": ("BEZIG", VIOLET), "done": ("KLAAR", LIME)}
 SESSION_ORDER = ("waiting", "working", "done")
 
 AUTO_DISMISS = 120
@@ -568,7 +568,7 @@ def _agent_rows(session: dict) -> list[list]:
     for agent in [main, *subs][:AGENTS_PER_SESSION]:
         family = agent["model"].split(" ")[0]
         rows.append([shorten(agent["name"], 18), int(bool(agent["running"])), agent["model"],
-                     MODEL_COLOR.get(family, BLUE), tokens_text(int(agent["tokens"] or 0))])
+                     MODEL_COLOR.get(family, LILAC), tokens_text(int(agent["tokens"] or 0))])
     return rows
 
 
@@ -583,7 +583,7 @@ def _sessions_block(state: dict, cfg: dict) -> dict:
         rows.append([shorten(session_client(session, cfg), 16), shorten(session_title(session), 26), badge, color,
                      _agent_rows(session)])
     running = sum(1 for a in agents if a.get("running"))
-    footer = [f"{plural(len(agents), 'agent', 'agents')} · {running} actief", f"totaal {tokens_text(total)} tokens"]
+    footer = [f"{plural(len(agents), 'agent', 'agents')} · {running} actief", tokens_text(total)]  # "totaal … tokens"
     head = f"CLAUDE CODE · {plural(len(sessions), 'SESSIE', 'SESSIES')}"
     return {"h": head, "f": footer if sessions else ["", ""], "r": rows}
 
@@ -604,7 +604,7 @@ def _mr_block(state: dict, cfg: dict) -> dict:
 
 
 def _pipe_badge(status: str) -> tuple[str, str]:
-    return PIPE_BADGE.get(status, ("BEZIG", BLUE))
+    return PIPE_BADGE.get(status, ("BEZIG", VIOLET))
 
 
 def _pipe_block(state: dict, cfg: dict, tz: ZoneInfo) -> dict:
@@ -630,9 +630,9 @@ def _claude_tile(counts: dict[str, int]) -> list[str]:
     if counts["waiting"]:
         return [str(active), f"{counts['waiting']} wacht", YELLOW]
     if counts["working"]:
-        return [str(active), f"{counts['working']} bezig", BLUE]
+        return [str(active), f"{counts['working']} bezig", VIOLET]
     if counts["done"]:
-        return ["0", f"{counts['done']} klaar", SKY]
+        return ["0", f"{counts['done']} klaar", LIME]
     return ["0", "geen sessies", DIM]
 
 
@@ -646,7 +646,7 @@ def _mr_tile(gitlab: dict) -> list[str]:
     if summary["changes"]:
         return [count, f"{summary['changes']} afgekeurd", ORANGE]
     if summary["approved"]:
-        return [count, f"{summary['approved']} goedgekeurd", GREEN]
+        return [count, f"{summary['approved']} goedgekeurd", LIME]
     return [count, "open" if summary["my_open_mrs"] else "geen open", DIM]
 
 
@@ -659,7 +659,7 @@ def _pipeline_tile(gitlab: dict) -> list[str]:
     if summary["pipelines_failed"]:
         return [ok if total else "–", f"{summary['pipelines_failed']} gefaald", RED]
     if total:
-        return [ok, "groen vandaag", GREEN]
+        return [ok, "groen vandaag", LIME]
     return ["–", "nog geen vandaag", DIM]
 
 
