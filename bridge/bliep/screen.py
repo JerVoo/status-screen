@@ -32,7 +32,6 @@ LIME = "C6F432"
 LILAC = "A78BFA"
 VIOLET = "8B5CF6"  # Claude at work
 CYAN = "7FE3F0"
-INK = "140B2E"  # dark text on a coloured alert
 SAND = "F7C873"  # Señor Code's alert: a warm desert yellow
 MOOD_COLOR = {  # the overview's status card
     "idle": LIME, "blink": LIME, "whistle": LIME, "working": LIME, "happy": LIME, "party": LIME,
@@ -51,14 +50,14 @@ class AlertStyle:
     pulses: int  # brightness pulses on the board: more for more urgent alerts
     layout: str = "hero"  # hero: a coloured card on the dark screen; center: a big Termi in it; full: all in colour
     effect: str = ""
-    ink: str = INK
+    numbered: bool = False  # number the cards
 
 
 ALERTS = {
     "pipeline_failed": AlertStyle(RED, "failed", "GITLAB · PIPELINE", "Pipeline gefaald", 1, 3, "center"),
     "mr_changes_requested": AlertStyle(ORANGE, "worried", "GITLAB · MIJN MR", "Wijzigingen\ngevraagd", 2, 2),
     "client_comment": AlertStyle(LILAC, "waiting", "GITLAB · TICKET", "Klant\nreageert", 2, 2),
-    "claude_waiting": AlertStyle(YELLOW, "waiting", "CLAUDE CODE", "Claude wacht\nop jou", 3, 2),
+    "claude_waiting": AlertStyle(YELLOW, "waiting", "CLAUDE CODE", "Claude wacht\nop jou", 3, 2, numbered=True),
     "threads_resolved": AlertStyle(CYAN, "happy", "GITLAB · MIJN MR", "Threads\nopgelost", 3, 2),
     "senor_resolved": AlertStyle(SAND, "idle", "SEÑOR CODE", "¡Opgelost,\namigo!", 3, 2),
     "mr_approved": AlertStyle(LIME, "party", "GITLAB · MIJN MR", "Goed-\ngekeurd!", 4, 1, "full", "confetti"),
@@ -131,7 +130,7 @@ class Alert:
     at: float
     event_id: str
     cards: list[list[str]]
-    ago: str = ""  # on the right of the first card, e.g. the meeting's times
+    aside: str = ""  # on the right of the first card when it has nothing there, e.g. the meeting's times
     until: float = 0.0  # auto-dismiss moment, 0 = stays until tapped or resolved
     title: str = ""  # replaces the style's title, e.g. "Begint\nover 3 min"
     button: str = ""  # a button on the board, e.g. "Open Meet"; a tap anywhere does the same
@@ -293,7 +292,8 @@ def _claude_alerts(state: dict, cfg: dict, now: float) -> list[Alert]:
         waiting.sort(key=lambda item: -item[0]["since"])
         newest = waiting[0][0]
         # A permission to answer on the board: only its session, so it is clear what a swipe answers (or closes).
-        shown = waiting[:1] if newest.get("permission") else waiting[:ALERT_CARDS]
+        # A question needs the room of a card: then two sessions at most.
+        shown = waiting[:1] if newest.get("permission") else waiting[:ALERT_CARDS - bool(newest.get("question"))]
         cards = [_card(session_client(s, cfg), _joined(session_title(s), s.get("detail")), waited(now - s["since"]))
                  for s, _ in shown]
         footer = ["Swipe om te kiezen" if newest.get("permission") else "Ga naar je terminal", "tot je reageert"]
@@ -338,7 +338,7 @@ def _calendar_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
         result.append(Alert(
             "meeting", event["start"] - MEETING_FULL, meeting_id(event),
             [_card(event["title"], place)],
-            ago=_event_times(event, tz), until=event["start"] + MEETING_AFTER, shown_for=MEETING_FULL + MEETING_AFTER,
+            aside=_event_times(event, tz), until=event["start"] + MEETING_AFTER, shown_for=MEETING_FULL + MEETING_AFTER,
             title=f"Begint\n{_minutes_text(event['start'] - now)}",
             button="Open Meet" if event.get("meet") else "",
             footer=["Tik om de Meet te openen" if event.get("meet") else "Tik om te sluiten", ""]))
@@ -432,7 +432,7 @@ def _day_alerts(state: dict, now: float, tz: ZoneInfo) -> list[Alert]:
     if wins:
         cards.append(_card(wins[0], wins[1] if len(wins) > 1 else ""))
     date = f"{WEEKDAYS[moment.weekday()][:2]} {moment.day} {MONTHS[moment.month - 1][:3]}"
-    return [Alert("day_done", shown_at, event_id, cards, ago=date, until=shown_at + DAY_DONE_SHOWN, shown_for=DAY_DONE_SHOWN)]
+    return [Alert("day_done", shown_at, event_id, cards, aside=date, until=shown_at + DAY_DONE_SHOWN, shown_for=DAY_DONE_SHOWN)]
 
 
 # --- deploys -----------------------------------------------------------------------------------------------
@@ -470,12 +470,11 @@ def _alert_block(alert: Alert, now: float) -> dict:
     if not right:
         right = "blijft staan"
     cards = alert.cards
-    if alert.ago and cards and len(cards[0]) == 2:
-        cards = [cards[0] + [shorten(alert.ago, CARD_RIGHT)]] + cards[1:]
+    if alert.aside and cards and len(cards[0]) == 2:
+        cards = [cards[0] + [shorten(alert.aside, CARD_RIGHT)]] + cards[1:]
     block = {
         "ly": style.layout,
         "bg": style.bg,
-        "ink": style.ink,
         "mood": style.mood,
         "tag": style.tag,
         "ti": alert.title or style.title,
@@ -486,8 +485,8 @@ def _alert_block(alert: Alert, now: float) -> dict:
         "du": alert.shown_for if alert.until else 0,
         "fx": style.effect,
     }
-    if alert.kind == "claude_waiting":
-        block["n"] = True  # numbered sessions
+    if style.numbered:
+        block["n"] = True
     if alert.button:
         block["bt"] = alert.button
     if alert.question:

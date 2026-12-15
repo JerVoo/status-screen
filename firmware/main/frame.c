@@ -186,7 +186,6 @@ static void parse_list(const cJSON *block, frame_list_t *dst)
 static void parse_alert(const cJSON *ev, frame_t *out)
 {
     out->alert.bg = parse_color(get(ev, "bg"));
-    out->alert.ink = parse_color(get(ev, "ink"));
     const char *layout = cJSON_GetStringValue(get(ev, "ly"));
     out->alert.layout = layout == NULL                ? FRAME_LAYOUT_HERO
                         : strcmp(layout, "center") == 0 ? FRAME_LAYOUT_CENTER

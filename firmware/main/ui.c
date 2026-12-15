@@ -1,6 +1,5 @@
 #include "ui.h"
 
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -256,7 +255,8 @@ static const struct {
     uint8_t size;
     uint8_t color;
 } CONFETTI[] = {
-    {300, 56, 14, 0}, {420, 90, 10, 1}, {380, 330, 18, 0}, {60, 380, 12, 1}, {250, 300, 8, 0}, {440, 260, 12, 2}, {30, 270, 9, 2},
+    {300, 56, 14, 0}, {420, 90, 10, 1}, {380, 330, 18, 0}, {60, 380, 12, 1},
+    {250, 300, 8, 0}, {440, 175, 12, 2}, {150, 405, 9, 2},
 };
 #define CONFETTI_COUNT (int)(sizeof(CONFETTI) / sizeof(CONFETTI[0]))
 #define CONFETTI_BOB 6 /* px up and down */
@@ -420,7 +420,9 @@ static struct {
     alert_card_t al_cards[FRAME_CARDS];
     lv_obj_t *al_question; /* what Claude asks, under the cards */
     lv_obj_t *al_question_text;
-    int al_question_key; /* cards and pills the question was measured for */
+    int al_question_key;   /* cards and pills the question was measured for */
+    int al_question_lines; /* lines of it that fit; 0: no room */
+    int al_confetti_cards; /* cards the confetti was placed around; -1: not yet */
     lv_obj_t *al_foot_left;
     lv_obj_t *al_foot_right;
     lv_obj_t *al_button;
@@ -638,6 +640,23 @@ static void loop_anim(lv_obj_t *obj, lv_anim_exec_xcb_t exec, int32_t from, int3
     }
     lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
     lv_anim_start(&anim);
+}
+
+/* Blinking "_": the animation ticks every frame, the cursor only changes twice a second */
+static void cursor_cb(void *obj, int32_t value)
+{
+    lv_opa_t opa = value > 50 ? LV_OPA_COVER : LV_OPA_TRANSP;
+    if (lv_obj_get_style_text_opa((lv_obj_t *)obj, 0) != opa) {
+        lv_obj_set_style_text_opa((lv_obj_t *)obj, opa, 0);
+    }
+}
+
+static lv_obj_t *cursor(lv_obj_t *parent, uint32_t color)
+{
+    lv_obj_t *obj = label(parent, &mono_13, color);
+    lv_label_set_text(obj, "_");
+    loop_anim(obj, cursor_cb, 0, 100, 1000, false);
+    return obj;
 }
 
 static uintptr_t text_hash(const char *text)
@@ -1709,35 +1728,6 @@ static void build_confetti(lv_obj_t *root)
     }
 }
 
-/* The confetti floats up and down a little, each dot at its own pace. */
-static void float_confetti(bool run)
-{
-    for (int i = 0; i < CONFETTI_COUNT; i++) {
-        lv_anim_delete(ui.al_confetti[i], bob_cb);
-        lv_obj_set_style_translate_y(ui.al_confetti[i], 0, 0);
-        if (run) {
-            loop_anim(ui.al_confetti[i], bob_cb, -CONFETTI_BOB, CONFETTI_BOB, 1700 + i * 230, true);
-        }
-    }
-}
-
-/* Blinking "_": the animation ticks every frame, the cursor only changes twice a second */
-static void cursor_cb(void *obj, int32_t value)
-{
-    lv_opa_t opa = value > 50 ? LV_OPA_COVER : LV_OPA_TRANSP;
-    if (lv_obj_get_style_text_opa((lv_obj_t *)obj, 0) != opa) {
-        lv_obj_set_style_text_opa((lv_obj_t *)obj, opa, 0);
-    }
-}
-
-static lv_obj_t *cursor(lv_obj_t *parent, uint32_t color)
-{
-    lv_obj_t *obj = label(parent, &mono_13, color);
-    lv_label_set_text(obj, "_");
-    loop_anim(obj, cursor_cb, 0, 100, 1000, false);
-    return obj;
-}
-
 /* A label that fills its parent's width on one line, cut off with dots */
 static lv_obj_t *full_line(lv_obj_t *parent, const lv_font_t *font, uint32_t color)
 {
@@ -1772,6 +1762,7 @@ static void build_alert(void)
     lv_obj_t *root = ui.views[VIEW_ALERT] = view(COLOR_BG); /* confetti: built when an alert needs it */
     ui.al_style = -1;
     ui.al_question_key = -1;
+    ui.al_confetti_cards = -1;
 
     /* Termi with tag and title, then the cards and Claude's question: one column, so a long title pushes the rest */
     lv_obj_t *content = ui.al_content = column(root, 10);
@@ -1840,7 +1831,7 @@ static void style_alert(int layout, bool numbered, bool compact)
     bool centre = layout == FRAME_LAYOUT_CENTER;
     bool hero = layout == FRAME_LAYOUT_HERO;
     bool full = layout == FRAME_LAYOUT_FULL;
-    if (ui.al_style < 0 || ui.al_style / 4 != layout) {
+    if (ui.al_style / 4 != layout) { /* -1 / 4: the view is built with the hero's Termi */
         ui.al_face = swap_face(ui.al_face, ALERT_LAYOUT[layout].termi);
     }
     ui.al_style = style;
@@ -1936,22 +1927,9 @@ static void render_alert_cards(uint32_t accent)
     }
 }
 
-/* Claude's question under the cards, in as many lines as fit above the pills or the footer; measured only when the
- * text or the room changes (it lays out the screen). */
-static void render_question(void)
+/* Lays the question out whole, then cuts it off at the lines that fit above the pills or the footer; returns those. */
+static int fit_question(bool pills)
 {
-    const char *question = ui.frame.alert.question;
-    set_hidden(ui.al_question, question[0] == '\0');
-    if (question[0] == '\0') {
-        return;
-    }
-    bool pills = !lv_obj_is_hidden(ui.al_allow) || !lv_obj_is_hidden(ui.al_button);
-    int key = ui.frame.alert.card_count * 2 + pills;
-    bool changed = set_text(ui.al_question_text, question);
-    if (!changed && key == ui.al_question_key) {
-        return;
-    }
-    ui.al_question_key = key;
     lv_label_set_long_mode(ui.al_question_text, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(ui.al_question_text, LV_SIZE_CONTENT);
     lv_obj_update_layout(ui.views[VIEW_ALERT]);
@@ -1960,11 +1938,31 @@ static void render_question(void)
     int bottom = SCREEN_SIZE - (pills ? ALERT_PILL_Y + ALERT_PILL_H : PAD + ALERT_FOOT_H) - 10;
     int line_height = lv_font_get_line_height(&nunito7_15);
     int lines = (bottom - box.y1 - 2 * ALERT_QUESTION_PAD) / line_height;
-    set_hidden(ui.al_question, lines < 1);
     if (lines >= 1 && lv_obj_get_height(ui.al_question_text) > lines * line_height) {
         lv_obj_set_height(ui.al_question_text, lines * line_height);
         lv_label_set_long_mode(ui.al_question_text, LV_LABEL_LONG_MODE_DOTS);
     }
+    return lines;
+}
+
+/* Claude's question under the cards, in as many lines as fit above the pills or the footer; measured only when the
+ * text or the room changes (it lays out the screen). */
+static void render_question(void)
+{
+    const char *question = ui.frame.alert.question;
+    if (question[0] == '\0') {
+        set_hidden(ui.al_question, true);
+        return;
+    }
+    bool pills = !lv_obj_is_hidden(ui.al_allow) || !lv_obj_is_hidden(ui.al_button);
+    int key = ui.frame.alert.card_count * 2 + pills;
+    bool changed = set_text(ui.al_question_text, question);
+    if (changed || key != ui.al_question_key) {
+        ui.al_question_key = key;
+        set_hidden(ui.al_question, false); /* measured in place */
+        ui.al_question_lines = fit_question(pills);
+    }
+    set_hidden(ui.al_question, ui.al_question_lines < 1);
 }
 
 static void render_alert_pills(uint32_t accent, bool full)
@@ -1987,12 +1985,27 @@ static void render_confetti(void)
     if (ui.al_confetti[0] == NULL) {
         return;
     }
-    bool floating = lv_anim_get(ui.al_confetti[0], bob_cb) != NULL;
-    for (int i = 0; i < CONFETTI_COUNT; i++) {
-        set_hidden(ui.al_confetti[i], !confetti);
+    int cards = confetti ? ui.frame.alert.card_count : 0;
+    if (cards == ui.al_confetti_cards) {
+        return;
     }
-    if (confetti != floating) {
-        float_confetti(confetti);
+    ui.al_confetti_cards = cards;
+    lv_area_t first = {0};
+    lv_area_t last = {0};
+    if (cards > 0) {
+        lv_obj_update_layout(ui.views[VIEW_ALERT]);
+        lv_obj_get_coords(ui.al_cards[0].card, &first);
+        lv_obj_get_coords(ui.al_cards[LV_MIN(cards, FRAME_CARDS) - 1].card, &last);
+    }
+    for (int i = 0; i < CONFETTI_COUNT; i++) {
+        /* A dot behind the cards would only make them redraw while it floats */
+        bool behind = cards > 0 && CONFETTI[i].y + CONFETTI[i].size >= first.y1 && CONFETTI[i].y <= last.y2;
+        set_hidden(ui.al_confetti[i], !confetti || behind);
+        lv_anim_delete(ui.al_confetti[i], bob_cb);
+        lv_obj_set_style_translate_y(ui.al_confetti[i], 0, 0);
+        if (confetti && !behind) {
+            loop_anim(ui.al_confetti[i], bob_cb, -CONFETTI_BOB, CONFETTI_BOB, 1700 + i * 230, true);
+        }
     }
 }
 

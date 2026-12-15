@@ -165,7 +165,6 @@ typedef struct {
     frame_list_t pipes;
     struct {
         uint32_t bg;
-        uint32_t ink;
         frame_layout_t layout;
         char mood[16];
         char tag[24];
