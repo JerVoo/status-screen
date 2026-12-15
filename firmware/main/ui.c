@@ -82,7 +82,7 @@ LV_FONT_DECLARE(wi_52);
 #define COLOR_RED 0xFF4D5E
 #define COLOR_ORANGE 0xFFA23A
 #define COLOR_YELLOW 0xFFD03A
-#define COLOR_GREEN COLOR_LIME
+#define COLOR_CYAN 0x7FE3F0 /* Bluetooth (same as CYAN in the bridge) */
 #define COLOR_SKY 0x00F0FF
 #define COLOR_BLUE 0x00C8FF
 #define COLOR_MAGENTA 0xFF2A6D
@@ -98,7 +98,6 @@ LV_FONT_DECLARE(wi_52);
 #define BLINK_MS 4000       /* Bliep blinks every 4 to 8 s */
 #define ACT_START_MS 3000   /* first idle act this long after the rest or bored screen appears */
 #define ACT_PAUSE_MS 20000  /* then one every 20 to 40 s */
-#define RING_STEP 16 /* breathing corner brackets change opacity in steps, not on every frame */
 #define OVERLAY_W 360
 #define OVERLAY_H 236
 #define LIMIT_TRACK_W 200
@@ -440,13 +439,14 @@ static struct {
     termi_t *cm_face;
 
     /* connection */
-    lv_obj_t *cn_ring;
     lv_obj_t *cn_rune;
+    lv_obj_t *cn_disc;     /* the tile in the state's colour */
+    lv_obj_t *cn_pulse[2]; /* rings that swell out of the tile while it searches */
     lv_obj_t *cn_title;
     lv_obj_t *cn_body;
-    lv_obj_t *cn_chip;
+    lv_obj_t *cn_chip; /* the board's name in a pill */
+    lv_obj_t *cn_chip_text;
     lv_obj_t *cn_rune_box;
-    lv_obj_t *cn_ghosts[2]; /* magenta and cyan copies of the rune: the chromatic look */
     lv_point_precise_t cn_rune_pts[6]; /* the rune and its crack as the morph turns and shrinks them */
     lv_point_precise_t cn_crack_pts[5];
     lv_obj_t *cn_face_box;
@@ -2398,57 +2398,22 @@ typedef enum {
 #define CELEBRATE_MS 2500
 #define LINK_SOUND_GAP_MS 60000 /* each link sound at most once a minute: a flapping link stays bearable */
 
-#define RUNE_GHOST 3   /* px the magenta and cyan runes sit beside the main one */
-#define BRACKET_LEN 26 /* corner brackets around the connection tile */
+#define CONNECT_TILE 170 /* the tile the Bluetooth sign and Termi take turns in */
+#define CONNECT_TILE_Y 96 /* room above it for the rings, under the status bar */
+#define CONNECT_TILE_RADIUS 36
+#define CONNECT_BADGE 48
+#define CONNECT_PULSE_GROW 76 /* px a ring grows past the tile as it fades: it stays clear of bar and title */
+#define CONNECT_PULSE_MS 2000
+#define CONNECT_PULSE_STEPS 1000
 
-/* The four corners of an object, BRACKET_LEN square: where its brackets are drawn */
-static void bracket_corners(lv_obj_t *obj, lv_area_t corners[4])
+/* A ring swells out of the tile and fades, like a radar ping */
+static void pulse_cb(void *obj, int32_t value)
 {
-    lv_area_t a;
-    lv_obj_get_coords(obj, &a);
-    corners[0] = (lv_area_t){a.x1, a.y1, a.x1 + BRACKET_LEN, a.y1 + BRACKET_LEN};
-    corners[1] = (lv_area_t){a.x2 - BRACKET_LEN, a.y1, a.x2, a.y1 + BRACKET_LEN};
-    corners[2] = (lv_area_t){a.x1, a.y2 - BRACKET_LEN, a.x1 + BRACKET_LEN, a.y2};
-    corners[3] = (lv_area_t){a.x2 - BRACKET_LEN, a.y2 - BRACKET_LEN, a.x2, a.y2};
-}
-
-/* The brackets breathe: their opacity sits in the object's user data, in RING_STEP steps, and only the corners
- * are redrawn (a style change would redraw everything inside the frame, the big clock included). */
-static void ring_cb(void *obj, int32_t value)
-{
-    intptr_t opa = value - value % RING_STEP;
-    if ((intptr_t)lv_obj_get_user_data(obj) == opa) {
-        return;
-    }
-    lv_obj_set_user_data(obj, (void *)opa);
-    lv_area_t corners[4];
-    bracket_corners(obj, corners);
-    for (int i = 0; i < 4; i++) {
-        lv_obj_invalidate_area(obj, &corners[i]);
-    }
-}
-
-/* Four L-shaped corner brackets in the object's border colour, at the opacity ring_cb keeps */
-static void brackets_draw(lv_event_t *event)
-{
-    lv_obj_t *obj = lv_event_get_target_obj(event);
-    lv_layer_t *layer = lv_event_get_layer(event);
-    lv_area_t a;
-    lv_obj_get_coords(obj, &a);
-    lv_draw_rect_dsc_t dsc;
-    lv_draw_rect_dsc_init(&dsc);
-    dsc.bg_color = lv_obj_get_style_border_color(obj, 0);
-    dsc.bg_opa = (lv_opa_t)(intptr_t)lv_obj_get_user_data(obj);
-    const int t = 3;
-    const lv_area_t parts[] = {
-        {a.x1, a.y1, a.x1 + BRACKET_LEN, a.y1 + t - 1}, {a.x1, a.y1, a.x1 + t - 1, a.y1 + BRACKET_LEN},
-        {a.x2 - BRACKET_LEN, a.y1, a.x2, a.y1 + t - 1}, {a.x2 - t + 1, a.y1, a.x2, a.y1 + BRACKET_LEN},
-        {a.x1, a.y2 - t + 1, a.x1 + BRACKET_LEN, a.y2}, {a.x1, a.y2 - BRACKET_LEN, a.x1 + t - 1, a.y2},
-        {a.x2 - BRACKET_LEN, a.y2 - t + 1, a.x2, a.y2}, {a.x2 - t + 1, a.y2 - BRACKET_LEN, a.x2, a.y2},
-    };
-    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
-        lv_draw_rect(layer, &dsc, &parts[i]);
-    }
+    int32_t size = CONNECT_TILE + value * CONNECT_PULSE_GROW / CONNECT_PULSE_STEPS;
+    lv_obj_set_size(obj, size, size);
+    lv_obj_set_pos(obj, (SCREEN_SIZE - size) / 2, CONNECT_TILE_Y + (CONNECT_TILE - size) / 2);
+    lv_obj_set_style_radius(obj, CONNECT_TILE_RADIUS + (size - CONNECT_TILE) / 2, 0);
+    lv_obj_set_style_border_opa(obj, (lv_opa_t)(200 * (CONNECT_PULSE_STEPS - value) / CONNECT_PULSE_STEPS), 0);
 }
 
 /* --- firmware update ------------------------------------------------------------------- */
@@ -2531,68 +2496,52 @@ static void stop_everything(void)
     ui.brightness = -1; /* a pulse may have been cut off halfway: set the level again */
 }
 
+/* The Bluetooth sign and Termi taking turns in a tile, a title and a line under it, the board's name at the bottom */
 static void build_connect(void)
 {
     lv_obj_t *root = ui.views[VIEW_CONNECT] = view(COLOR_BG);
-    /* Pulsing HUD corner brackets around the tile (colour and opacity from the border style) */
-    ui.cn_ring = box(root);
-    lv_obj_set_size(ui.cn_ring, 182, 182);
-    lv_obj_align(ui.cn_ring, LV_ALIGN_TOP_MID, 0, 54);
-    lv_obj_set_style_border_color(ui.cn_ring, lv_color_hex(COLOR_BLUE), 0);
-    lv_obj_add_event_cb(ui.cn_ring, brackets_draw, LV_EVENT_DRAW_MAIN_END, NULL);
-    loop_anim(ui.cn_ring, ring_cb, 30, 200, 1200, true);
-
-    lv_obj_t *disc = tile(root, 0, 0, 150, 150);
-    lv_obj_align(disc, LV_ALIGN_TOP_MID, 0, 70);
+    for (int i = 0; i < 2; i++) { /* behind the tile */
+        ui.cn_pulse[i] = box(root);
+        lv_obj_set_style_border_width(ui.cn_pulse[i], 3, 0);
+        lv_obj_set_style_border_color(ui.cn_pulse[i], lv_color_hex(COLOR_CYAN), 0);
+        pulse_cb(ui.cn_pulse[i], CONNECT_PULSE_STEPS);
+    }
+    lv_obj_t *disc = ui.cn_disc = filled(root, COLOR_CYAN, CONNECT_TILE_RADIUS);
+    lv_obj_set_size(disc, CONNECT_TILE, CONNECT_TILE);
+    lv_obj_align(disc, LV_ALIGN_TOP_MID, 0, CONNECT_TILE_Y);
     ui.cn_rune_box = box(disc);
     lv_obj_set_size(ui.cn_rune_box, RUNE_BOX, RUNE_BOX);
     lv_obj_center(ui.cn_rune_box);
-    /* The lines share the points the morph moves; RUNE_GHOST to the side for the magenta and cyan copies. */
-    static const uint32_t GHOSTS[] = {COLOR_MAGENTA, COLOR_SKY};
-    for (int i = 0; i < 2; i++) {
-        ui.cn_ghosts[i] = line(ui.cn_rune_box, ui.cn_rune_pts, 6, 7, GHOSTS[i]);
-        lv_obj_set_style_line_rounded(ui.cn_ghosts[i], false, 0);
-        lv_obj_set_style_line_opa(ui.cn_ghosts[i], 170, 0);
-        lv_obj_set_pos(ui.cn_ghosts[i], (i * 2 - 1) * RUNE_GHOST, 0);
-    }
-    ui.cn_rune = line(ui.cn_rune_box, ui.cn_rune_pts, 6, 7, COLOR_BLUE);
-    lv_obj_set_style_line_rounded(ui.cn_rune, false, 0);
-    ui.cn_crack = line(ui.cn_rune_box, ui.cn_crack_pts, 5, 8, COLOR_TILE);
-    lv_obj_set_style_line_rounded(ui.cn_crack, false, 0);
+    ui.cn_rune = line(ui.cn_rune_box, ui.cn_rune_pts, 6, 9, COLOR_INK);
+    ui.cn_crack = line(ui.cn_rune_box, ui.cn_crack_pts, 5, 9, COLOR_RED); /* in the tile's colour: the sign broken */
     /* The face gets its own box: the face animates its own opacity, the morph fades this box. */
     ui.cn_face_box = box(disc);
-    lv_obj_set_size(ui.cn_face_box, TERMI_SIZE_OVERVIEW, TERMI_SIZE_OVERVIEW);
+    lv_obj_set_size(ui.cn_face_box, TERMI_SIZE_DONE, TERMI_SIZE_DONE);
     lv_obj_center(ui.cn_face_box);
-    ui.cn_face = view_face(ui.cn_face_box, TERMI_SIZE_OVERVIEW);
+    ui.cn_face = view_face(ui.cn_face_box, TERMI_SIZE_DONE);
     /* The pop-up overshoots its size: let it past the boxes. */
     lv_obj_set_overflow_visible(ui.cn_face_box, true);
-    /* Bluetooth badge on the happy face once connected */
-    ui.cn_badge = filled(root, COLOR_GREEN, 0);
-    lv_obj_set_size(ui.cn_badge, 40, 40);
-    lv_obj_align(ui.cn_badge, LV_ALIGN_TOP_MID, 60, 182);
+    /* A Bluetooth badge on the tile's corner once connected */
+    ui.cn_badge = filled(root, COLOR_LIME, LV_RADIUS_CIRCLE);
+    lv_obj_set_size(ui.cn_badge, CONNECT_BADGE, CONNECT_BADGE);
+    lv_obj_set_style_border_width(ui.cn_badge, 4, 0);
+    lv_obj_set_style_border_color(ui.cn_badge, lv_color_hex(COLOR_INK), 0);
+    lv_obj_align_to(ui.cn_badge, disc, LV_ALIGN_BOTTOM_RIGHT, 10, 10);
     lv_obj_t *badge_rune = box(ui.cn_badge);
     lv_obj_set_size(badge_rune, 18, 26);
     lv_obj_center(badge_rune);
-    line(badge_rune, BT_MID, 6, 3, 0x000000);
+    line(badge_rune, BT_MID, 6, 3, COLOR_INK);
     ui.cn_mode = -1;
 
-    ui.cn_title = label(root, &orb_24, COLOR_WHITE);
-    lv_obj_align(ui.cn_title, LV_ALIGN_TOP_MID, 0, 254);
-    ui.cn_body = label(root, &mono_16, COLOR_SECONDARY);
-    lv_obj_set_width(ui.cn_body, SCREEN_SIZE - 2 * 48);
+    ui.cn_title = label(root, &outfit_34, COLOR_WHITE);
+    lv_obj_align(ui.cn_title, LV_ALIGN_TOP_MID, 0, CONNECT_TILE_Y + CONNECT_TILE + 48);
+    ui.cn_body = label(root, &nunito7_17, COLOR_LABEL);
+    lv_obj_set_width(ui.cn_body, SCREEN_SIZE - 2 * 40);
     lv_obj_set_style_text_align(ui.cn_body, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(ui.cn_body, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_align(ui.cn_body, LV_ALIGN_TOP_MID, 0, 298);
-    ui.cn_chip = label(root, &mono_14, COLOR_SECONDARY);
-    lv_obj_set_style_text_letter_space(ui.cn_chip, 1, 0);
-    lv_obj_set_style_bg_opa(ui.cn_chip, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(ui.cn_chip, lv_color_hex(COLOR_TILE), 0);
-    lv_obj_set_style_border_width(ui.cn_chip, 1, 0);
-    lv_obj_set_style_border_color(ui.cn_chip, lv_color_hex(COLOR_BORDER), 0);
-    lv_obj_set_style_radius(ui.cn_chip, 0, 0);
-    lv_obj_set_style_pad_hor(ui.cn_chip, 14, 0);
-    lv_obj_set_style_pad_ver(ui.cn_chip, 7, 0);
-    lv_obj_align(ui.cn_chip, LV_ALIGN_BOTTOM_MID, 0, -46);
+    lv_obj_align(ui.cn_body, LV_ALIGN_TOP_MID, 0, CONNECT_TILE_Y + CONNECT_TILE + 96);
+    ui.cn_chip = pill(root, COLOR_TILE, COLOR_LABEL, "", &ui.cn_chip_text);
+    lv_obj_align(ui.cn_chip, LV_ALIGN_BOTTOM_MID, 0, -PAD);
 }
 
 static connect_mode_t connect_mode(void)
@@ -2647,9 +2596,6 @@ static void morph_rune(int32_t gone)
     int32_t scale = 256 - 256 * gone / MORPH_STEPS;
     turn_points(ui.cn_rune_pts, BT_BIG, 6, degrees, scale);
     turn_points(ui.cn_crack_pts, CRACK, 5, degrees, scale);
-    for (int i = 0; i < 2; i++) {
-        lv_line_set_points_mutable(ui.cn_ghosts[i], ui.cn_rune_pts, 6);
-    }
     lv_line_set_points_mutable(ui.cn_rune, ui.cn_rune_pts, 6);
     lv_line_set_points_mutable(ui.cn_crack, ui.cn_crack_pts, 5);
     lv_obj_set_style_opa(ui.cn_rune_box, (lv_opa_t)(LV_OPA_COVER - LV_OPA_COVER * gone / MORPH_STEPS), 0);
@@ -2702,24 +2648,45 @@ static void style_connect(connect_mode_t mode)
         const char *title;
         const char *body;
     } MODES[] = {
-        [CONNECT_SEARCH] = {COLOR_BLUE, TERMI_WAITING, "Verbinden…", "Bliep zoekt via Bluetooth naar de Bliep-app op je laptop"},
-        [CONNECT_UNPAIRED] = {COLOR_BLUE, TERMI_WAITING, "Nog niet gekoppeld", "Houd het scherm 3 seconden vast om te koppelen met je laptop"},
-        [CONNECT_PAIR] = {COLOR_YELLOW, TERMI_WAITING, "Koppelen", "Kies Bliep in de Bliep-app op je laptop en klik op Koppelen"},
-        [CONNECT_LOST] = {COLOR_RED, TERMI_WORRIED, "Verbinding kwijt", "Bliep probeert opnieuw te verbinden met je laptop"},
-        [CONNECT_OK] = {COLOR_GREEN, TERMI_HAPPY, "Verbonden!", "Even wachten op de eerste gegevens"},
+        [CONNECT_SEARCH] = {COLOR_CYAN, TERMI_WAITING, "Verbinden…", "Zoekt via Bluetooth naar je laptop"},
+        [CONNECT_UNPAIRED] = {COLOR_CYAN, TERMI_WAITING, "Nog niet gekoppeld", "Houd het scherm 3 seconden vast om te koppelen"},
+        [CONNECT_PAIR] = {COLOR_YELLOW, TERMI_WAITING, "Koppelen", "Kies Koppelen in de Bliep-app op je laptop"},
+        [CONNECT_LOST] = {COLOR_RED, TERMI_WORRIED, "Verbinding kwijt", "Probeert opnieuw te verbinden met je laptop"},
+        [CONNECT_OK] = {COLOR_LIME, TERMI_HAPPY, "Verbonden!", "Even wachten op de eerste gegevens"},
     };
     ui.cn_mode = mode;
     uint32_t color = MODES[mode].color;
+    bool ok = mode == CONNECT_OK; /* connected: the whole screen in lime, like good news */
     termi_set(ui.cn_face, MODES[mode].mood);
-    set_upper(ui.cn_title, MODES[mode].title);
+    set_bg(ui.views[VIEW_CONNECT], ok ? COLOR_LIME : COLOR_BG);
+    set_bg(ui.cn_disc, ok ? COLOR_INK : color);
+    set_text(ui.cn_title, MODES[mode].title);
+    set_color(ui.cn_title, ok ? COLOR_INK : COLOR_WHITE);
     set_text(ui.cn_body, MODES[mode].body);
-    set_line_color(ui.cn_rune, color);
-    set_border_color(ui.cn_ring, color);
-    lv_obj_invalidate(ui.cn_ring); /* the brackets take the new colour */
+    set_color(ui.cn_body, ok ? COLOR_INK : COLOR_LABEL);
+    set_bg(ui.cn_chip, ok ? COLOR_INK : COLOR_TILE);
+    set_color(ui.cn_chip_text, ok ? COLOR_LIME : COLOR_LABEL);
     set_hidden(ui.cn_crack, mode != CONNECT_LOST);
-    set_hidden(ui.cn_badge, mode != CONNECT_OK);
+    set_hidden(ui.cn_badge, !ok);
+    for (int i = 0; i < 2; i++) {
+        lv_anim_delete(ui.cn_pulse[i], pulse_cb);
+        set_hidden(ui.cn_pulse[i], ok);
+        set_border_color(ui.cn_pulse[i], color);
+        if (!ok) { /* two rings, half a beat apart */
+            lv_anim_t anim;
+            lv_anim_init(&anim);
+            lv_anim_set_var(&anim, ui.cn_pulse[i]);
+            lv_anim_set_exec_cb(&anim, pulse_cb);
+            lv_anim_set_values(&anim, 0, CONNECT_PULSE_STEPS);
+            lv_anim_set_duration(&anim, CONNECT_PULSE_MS);
+            lv_anim_set_delay(&anim, (uint32_t)(i * CONNECT_PULSE_MS / 2));
+            lv_anim_set_path_cb(&anim, lv_anim_path_ease_out);
+            lv_anim_set_repeat_count(&anim, LV_ANIM_REPEAT_INFINITE);
+            lv_anim_start(&anim);
+        }
+    }
     lv_anim_delete(ui.cn_rune_box, morph_cb);
-    if (mode == CONNECT_OK) { /* connected: only the happy face, with the badge */
+    if (ok) { /* only the happy face, with the badge */
         morph_cb(NULL, MORPH_STEPS);
         return;
     }
@@ -2736,11 +2703,12 @@ static void render_connect(void)
     char chip[64];
     strlcpy(chip, ui.link.name, sizeof(chip));
     if (mode == CONNECT_PAIR) {
-        snprintf(chip, sizeof(chip), "%s · NOG %d:%02d", ui.link.name, ui.link.pairing_seconds_left / 60,
+        snprintf(chip, sizeof(chip), "%s · nog %d:%02d", ui.link.name, ui.link.pairing_seconds_left / 60,
                  ui.link.pairing_seconds_left % 60);
     }
-    style_bar(PAD_WIDE, COLOR_LABEL, COLOR_LIME, "SYS://BLUETOOTH");
-    set_text(ui.cn_chip, chip);
+    bool ok = mode == CONNECT_OK;
+    style_bar(PAD, ok ? COLOR_INK : COLOR_LABEL, ok ? COLOR_INK : COLOR_LIME, "BLUETOOTH");
+    set_text(ui.cn_chip_text, chip);
     set_hidden(ui.cn_chip, chip[0] == '\0');
 }
 
