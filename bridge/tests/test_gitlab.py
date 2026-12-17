@@ -191,6 +191,20 @@ class PollerTest(unittest.TestCase):
         self.poll()
         self.assertFalse(self.poller.deploying)
 
+    def test_running_pipelines_of_colleagues_with_progress(self) -> None:
+        self.poll()
+        self.client.pipelines = [{"id": 30, "status": "running", "ref": "develop", "created_at": "2026-12-08T12:00:00Z",
+                                  "web_url": "https://gitlab.example/p/-/pipelines/30"}]
+        self.client.jobs = [{"name": "build", "stage": "build", "status": "success",
+                             "user": {"name": "Mark Jansen", "username": "mark"}},
+                            {"name": "test", "stage": "test", "status": "running"}]
+        self.poll()
+        run = self.store.data["gitlab"]["running"][0]
+        self.assertEqual((run["pct"], run["stage"], run["by"], run["mine"], run["ref"]), (50, "test", "Mark Jansen", False, "develop"))
+        self.client.pipelines = []
+        self.poll()
+        self.assertEqual(self.store.data["gitlab"]["running"], [])
+
     def test_failed_deploy_is_its_own_kind(self) -> None:
         self.poll()
         self.client.pipelines = [{"id": 21, "status": "failed", "ref": "main", "updated_at": "2026-12-08T12:00:00Z"}]

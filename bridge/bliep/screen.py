@@ -560,11 +560,24 @@ def _pipe_badge(status: str) -> tuple[str, str]:
     return PIPE_BADGE.get(status, ("BEZIG", VIOLET))
 
 
+def _running_row(pipe: dict, cfg: dict, tz: ZoneInfo) -> list:
+    """[client · project, start, ref · who · stage, percentage, colour, percentage for the bar]"""
+    client = clients.from_project_path(pipe["path"], cfg)
+    started = datetime.fromtimestamp(pipe["started"], tz)
+    who = "jij" if pipe.get("mine") else (pipe.get("by") or "").split(" ")[0]
+    return [shorten(clients.label(client, pipe["path"]), 22), f"{started:%H:%M}",
+            shorten(_joined(pipe["ref"], who, pipe.get("stage", "")), 44), f"{pipe['pct']}%", VIOLET, pipe["pct"]]
+
+
 def _pipe_block(state: dict, cfg: dict, tz: ZoneInfo) -> dict:
-    """{h, f, r: [[client · project, time, ref, badge, badge colour], ...]}, newest first."""
+    """{h, f, r: [[client · project, time, ref, badge, badge colour(, percentage)], ...]}: what runs now on my
+    projects first (also my colleagues'), with a bar, then my pipelines of today, newest first."""
+    running = state["gitlab"].get("running") or []
     pipes = sorted(state["gitlab"].get("pipes", []), key=lambda p: -p.get("at", 0))
-    rows = []
-    for pipe in pipes[:LIST_MAX]:
+    rows = [_running_row(pipe, cfg, tz) for pipe in running[:LIST_MAX]]
+    shown = {pipe["url"] for pipe in running if pipe.get("url")}
+    rest = [p for p in pipes if not p.get("url") or p["url"] not in shown]  # a running one of mine is above already
+    for pipe in rest[:LIST_MAX - len(rows)]:
         client = clients.from_project_path(pipe["path"], cfg)
         badge, color = _pipe_badge(pipe["status"])
         moment = datetime.fromtimestamp(pipe.get("at", 0), tz)
@@ -572,7 +585,8 @@ def _pipe_block(state: dict, cfg: dict, tz: ZoneInfo) -> dict:
                      badge, color])
     statuses = [p["status"] for p in pipes]
     foot = f"{statuses.count('success')} geslaagd · {statuses.count('failed')} gefaald"
-    return {"h": f"PIPELINES · {len(pipes)} VANDAAG", "f": foot if pipes else "", "r": rows}
+    head = f"PIPELINES · {len(running)} LOPEN NU" if running else f"PIPELINES · {len(pipes)} VANDAAG"
+    return {"h": head, "f": foot if pipes else "", "r": rows}
 
 
 # --- overview ----------------------------------------------------------------------------------------------
@@ -611,6 +625,9 @@ def _pipeline_tile(gitlab: dict) -> list[str]:
     ok = f"{summary.get('pipelines_ok', 0)}/{total}"
     if summary["pipelines_failed"]:
         return [ok if total else "–", f"{summary['pipelines_failed']} gefaald", RED]
+    running = len(gitlab.get("running") or [])
+    if running:
+        return [ok if total else "–", f"{running} {'loopt' if running == 1 else 'lopen'} nu", VIOLET]
     if total:
         return [ok, "groen vandaag", LIME]
     return ["–", "nog geen vandaag", DIM]

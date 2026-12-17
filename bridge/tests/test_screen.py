@@ -320,6 +320,26 @@ class ListsTest(unittest.TestCase):
         self.assertEqual(frame["pl"]["r"][0], ["Acme", "13:09", "feature/x", "BEZIG", screen.VIOLET])
         self.assertEqual(frame["pl"]["f"], "1 geslaagd · 0 gefaald")
 
+    def test_running_pipelines_come_first_with_a_bar(self) -> None:
+        state = state_with(WORKTIME)
+        state["gitlab"]["pipes"] = [
+            {"status": "running", "ref": "feature/x", "path": "acme/magento2", "at": WORKTIME, "url": "u1"},
+            {"status": "success", "ref": "main", "path": "acme/zoekdienst", "at": WORKTIME - 600, "url": "u2"},
+        ]
+        state["gitlab"]["running"] = [
+            {"path": "acme/magento2", "ref": "feature/x", "pct": 40, "stage": "test", "by": "", "mine": True,
+             "url": "u1", "started": WORKTIME - 60},
+            {"path": "globex/magento2", "ref": "develop", "pct": 75, "stage": "build", "by": "Mark Jansen",
+             "mine": False, "url": "u3", "started": WORKTIME - 30},
+        ]
+        frame = screen.build_frame(state, CFG, WORKTIME)
+        rows = frame["pl"]["r"]
+        self.assertEqual(rows[0], ["Acme", "13:08", "feature/x · jij · test", "40%", screen.VIOLET, 40])
+        self.assertEqual(rows[1][2], "develop · Mark · build")
+        self.assertEqual([r[2] for r in rows[2:]], ["main"])  # mine that runs is not listed twice
+        self.assertEqual(frame["pl"]["h"], "PIPELINES · 2 LOPEN NU")
+        self.assertEqual(frame["ov"]["p"][1:], ["2 lopen nu", screen.VIOLET])
+
     def test_success_alert_opens_link_and_disappears(self) -> None:
         state = state_with(WORKTIME)
         state["gitlab"]["events"] = [gitlab_event("pipeline_success", WORKTIME - 10, path="acme/zoekdienst", ref="main",

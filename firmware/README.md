@@ -37,7 +37,7 @@ image's own (`git describe` at build time).
   screens returns to the overview. The new screen slides in the way the finger moves.
 - Swipe bottom to top on the overview: rest screen (Termi, clock, date, weather) until a tap, a swipe or a new alert.
 - Tap on the overview: weather tile → weather detail, Claude Code tile → sessions, MR tile → my MRs,
-  pipeline tile → today's pipelines, Termi → the screen behind his text (red pipeline → pipelines, denied MR →
+  pipeline tile → running and today's pipelines, Termi → the screen behind his text (red pipeline → pipelines, denied MR →
   MRs, high usage → usage, otherwise sessions). Tap or swipe on those screens returns to the overview (also after 60 s).
 - A tap is any press shorter than the 3 s long press that is not a swipe. A swipe while the limit or low-battery
   card is shown closes the card.

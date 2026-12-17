@@ -39,6 +39,7 @@ LV_FONT_DECLARE(wi_52);
 #define SCREEN_SIZE 480
 #define PAD 22       /* dashboards */
 #define LIST_PAD 20  /* session, MR and pipeline lists */
+#define LIST_BAR_H 8 /* progress bar of a running pipeline in the list */
 #define PAD_WIDE 24  /* alerts, rest screens, connection */
 #define BAR_H 20
 #define BAR_BAND_GAP 4 /* black strip below the bar text */
@@ -285,6 +286,8 @@ typedef struct {
     lv_obj_t *tag;
     lv_obj_t *badge;
     lv_obj_t *line;
+    lv_obj_t *track; /* progress of a running pipeline */
+    lv_obj_t *fill;
 } list_card_t;
 
 typedef struct {
@@ -1353,6 +1356,11 @@ static void build_list(view_t index)
         c->badge = badge(head);
         c->line = label(c->card, &nunito7_15, COLOR_LABEL);
         one_line(c->line, SCREEN_SIZE - 2 * LIST_PAD - 28);
+        c->track = filled(c->card, COLOR_TRACK, LIST_BAR_H / 2);
+        lv_obj_set_size(c->track, lv_pct(100), LIST_BAR_H);
+        lv_obj_set_style_margin_top(c->track, 4, 0);
+        c->fill = filled(c->track, COLOR_VIOLET, LIST_BAR_H / 2);
+        lv_obj_set_height(c->fill, LIST_BAR_H);
     }
     ui.ls_empty = label(root, &nunito7_15, COLOR_LABEL);
     lv_obj_align(ui.ls_empty, LV_ALIGN_CENTER, 0, 0);
@@ -1385,6 +1393,8 @@ static void render_list(const frame_list_t *list, const char *empty)
         set_text(c->badge, r->badge);
         set_bg(c->badge, r->badge_color);
         set_text(c->line, r->line);
+        set_hidden(c->track, r->pct < 0);
+        lv_obj_set_width(c->fill, lv_pct(r->pct < 0 ? 0 : r->pct));
     }
     set_text(ui.ls_empty, empty);
     set_hidden(ui.ls_empty, list->count > 0);

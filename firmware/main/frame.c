@@ -180,6 +180,7 @@ static void parse_list(const cJSON *block, frame_list_t *dst)
         COPY(r->line, at(row, 2));
         COPY(r->badge, at(row, 3));
         r->badge_color = parse_color(at(row, 4));
+        r->pct = clamp(parse_int(at(row, 5), -1), -1, 100);
     }
 }
 

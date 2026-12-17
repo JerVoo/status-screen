@@ -89,6 +89,7 @@ typedef struct {
     char line[56];
     char badge[16];
     uint32_t badge_color;
+    int pct; /* a running pipeline's progress for its bar; -1: no bar */
 } frame_row_t;
 
 /* One column of the hourly weather strip: [time, icon, temp, rain chance] */

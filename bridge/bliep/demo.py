@@ -95,10 +95,17 @@ def _base(now: float) -> dict:
          "ticket": 310, "status": "open"},
     ]
     state["gitlab"]["pipes"] = [
-        {"status": "running", "ref": "feature/1234-caching", "path": "acme/magento2", "at": now - 120},
+        {"status": "running", "ref": "feature/1234-caching", "path": "acme/magento2", "at": now - 120,
+         "url": "demo-pipe-1"},
         {"status": "success", "ref": "main", "path": "acme/zoekdienst", "at": now - 1500},
         {"status": "success", "ref": "feature/877-login", "path": "globex/magento2", "at": now - 3600},
         {"status": "success", "ref": "develop", "path": "initech/magento2", "at": now - 7200},
+    ]
+    state["gitlab"]["running"] = [  # what runs now on my projects, also my colleagues'
+        {"id": "demo-run-1", "path": "acme/magento2", "ref": "feature/1234-caching", "pct": 40, "stage": "test",
+         "by": "", "mine": True, "url": "demo-pipe-1", "started": now - 120},
+        {"id": "demo-run-2", "path": "globex/magento2", "ref": "develop", "pct": 75, "stage": "build",
+         "by": "Mark Jansen", "mine": False, "url": "demo-pipe-2", "started": now - 300},
     ]
     state["weather"] = {"temp": 7, "code": 2, "is_day": True, "min": 3, "max": 8, "precip_pct": 20, "wind_bft": 3,
                         "rain": _lunch_rain(now), "updated": now, **_forecast(now)}

@@ -30,6 +30,8 @@ DEVELOPER_ACCESS = 30
 ROLE_CACHE_SECONDS = 24 * 3600
 DEPLOY_REFS = {"master", "main"}  # a pipeline I start on one of these is a deploy to production
 DEPLOY_POLL = 15  # seconds between polls while a deploy runs, for live progress
+RUNNING_PER_PROJECT = 5  # running pipelines looked at per project, newest first
+RUNNING_STALE = 6 * 3600  # a 'running' pipeline without any change this long is stuck in GitLab, not running
 FINISHED_JOB = {"success", "failed", "canceled", "skipped"}
 # A deploy pipeline in one of these is still underway; "manual" (waiting at a manual gate) only while it is recent.
 ACTIVE_PIPELINE = {"created", "waiting_for_resource", "preparing", "pending", "running"}
@@ -268,12 +270,13 @@ class Poller(poller.Poller):
         # Deploys first: one that ends between the two checks is then caught by the pipelines check right after.
         deploys = self._check_deploys(client, projects, me, now)
         pipe_events, recovered = self._check_pipelines(client, projects, me, seen, first, now)
+        running = self._check_running(client, projects, me, now)
         self.deploying = bool(deploys) or self._was_deploying  # one more fast round after the last one ends
         self._was_deploying = bool(deploys)
         seen["initialized"] = True
         seen["last_poll"] = now
         self._commit(new_events + issue_events + thread_events + pipe_events, active_keys | thread_keys, recovered,
-                     summary, listing, seen, now, deploys)
+                     summary, listing, seen, now, deploys, running)
 
     def _extra_projects(self, client: Client, cfg: dict) -> set[int]:
         ids = set()
@@ -554,6 +557,23 @@ class Poller(poller.Poller):
                                 "started": parse_time(pipe.get("created_at"))})
         return sorted(deploys, key=lambda d: d["started"])
 
+    def _check_running(self, client: Client, projects: set[int], me: dict, now: float) -> list[dict]:
+        """Pipelines running now on my projects, mine and my colleagues', with their progress from the jobs."""
+        running = []
+        recent = datetime.fromtimestamp(now - RUNNING_STALE).astimezone().isoformat()
+        for pid in projects:
+            params = {"status": "running", "updated_after": recent, "order_by": "id", "sort": "desc",
+                      "per_page": RUNNING_PER_PROJECT}
+            for pipe in client.get(f"/projects/{pid}/pipelines", params):
+                jobs = client.get(f"/projects/{pid}/pipelines/{pipe['id']}/jobs", {"per_page": 100})
+                pct, stage, _job = deploy_progress(jobs)
+                user = next((j["user"] for j in jobs if j.get("user")), {})  # who started it
+                running.append({"id": f"{pid}-{pipe['id']}", "path": self._project_path(client, pid),
+                                "ref": pipe["ref"], "pct": pct, "stage": stage, "by": user.get("name", ""),
+                                "mine": user.get("username") == me["username"], "url": pipe.get("web_url", ""),
+                                "started": parse_time(pipe.get("created_at"))})
+        return sorted(running, key=lambda r: r["started"])
+
     def _success_event(self, client: Client, pid: int, pipe: dict) -> dict:
         path = self._project_path(client, pid)
         return {
@@ -582,7 +602,7 @@ class Poller(poller.Poller):
         }
 
     def _commit(self, new_events: list[dict], active_changes: set[str], recovered: set, summary: dict,
-                listing: list[dict], seen: dict, now: float, deploys: list[dict]) -> None:
+                listing: list[dict], seen: dict, now: float, deploys: list[dict], running: list[dict]) -> None:
         with self.store.lock:
             gitlab = self.store.data["gitlab"]
             gitlab["seen"] = seen
@@ -603,9 +623,10 @@ class Poller(poller.Poller):
             pipes = [p for p in day.get("pipes", {}).values() if isinstance(p, dict)] if current else []
             after = {e["id"]: e["active"] for e in gitlab["events"]}
             changed = (before != after or gitlab["summary"] != summary or gitlab.get("mrs") != listing
-                       or gitlab.get("pipes") != pipes or gitlab.get("deploys", []) != deploys or not gitlab["ok"])
-            gitlab.update(summary=summary, mrs=listing, pipes=pipes, deploys=deploys, configured=True, ok=True,
-                          error="", last_poll=now)
+                       or gitlab.get("pipes") != pipes or gitlab.get("deploys", []) != deploys
+                       or gitlab.get("running", []) != running or not gitlab["ok"])
+            gitlab.update(summary=summary, mrs=listing, pipes=pipes, deploys=deploys, running=running, configured=True,
+                          ok=True, error="", last_poll=now)
         if changed:
             self.store.changed(significant=before != after)
 

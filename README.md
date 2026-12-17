@@ -61,10 +61,10 @@ All images below are rendered from the real firmware code with the host simulato
 | <img src="docs/screens/overview.png" width="240"> | <img src="docs/screens/sessions.png" width="240"> | <img src="docs/screens/usage.png" width="240"> |
 | A status card, Termi in his mood, the Claude, MR and pipeline tiles, clock and weather | Each session with its client, title, state, the main agent and one other (running first), model and context size | 5-hour and weekly limits with the time until they reset |
 
-| My merge requests | Pipelines today | Weather |
+| My merge requests | Pipelines | Weather |
 |---|---|---|
 | <img src="docs/screens/mrs.png" width="240"> | <img src="docs/screens/pipes.png" width="240"> | <img src="docs/screens/weather.png" width="240"> |
-| Open MRs with their review state (four at most) | Your four latest pipelines of today | Now, the next five hours and the rain radar for two hours |
+| Open MRs with their review state (four at most) | What runs now on your projects, also your colleagues' (with a progress bar), then your pipelines of today; four at most | Now, the next five hours and the rain radar for two hours |
 
 ### Deploys and appointments
 
