@@ -359,10 +359,32 @@ class SessionsTest(unittest.TestCase):
         ss = screen.build_frame(state, CFG, WORKTIME)["ss"]
         self.assertEqual(ss["h"], "CLAUDE CODE · 1 SESSIE")
         self.assertEqual(ss["f"], ["3 agents · 2 actief", "81,6k"])
-        client, title, badge, color, agents = ss["r"][0]
+        client, title, badge, color, agents, task = ss["r"][0]
         self.assertEqual((client, title, badge, color), ("Acme", "Fix", "BEZIG", screen.VIOLET))
-        self.assertEqual([a[0] for a in agents], ["hoofdagent", "Plan"])  # running first, two at most
+        self.assertEqual([a[0] for a in agents], ["hoofdagent", "Plan"])  # Explore is done: off the screen
         self.assertEqual(agents[0], ["hoofdagent", 1, "Opus 5.5", screen.MODEL_COLOR["Opus"], "48,2k"])
+        for agent in state["sessions"]["a"]["agents"]:
+            agent["running"] = False
+        agents = screen.build_frame(state, CFG, WORKTIME)["ss"]["r"][0][4]
+        self.assertEqual([(a[0], a[1]) for a in agents], [("hoofdagent", 0)])  # the main agent stays, done or not
+
+    def test_task_list_with_a_guess_of_the_time_left(self) -> None:
+        state = state_with(WORKTIME)
+        tasks = [{"id": str(i), "text": f"Stap {i}", "doing": f"Doet stap {i}", "status": "pending", "done_at": None}
+                 for i in range(1, 6)]
+        state["sessions"]["a"] = session("working", WORKTIME, tasks=tasks, tasks_since=WORKTIME - 600)
+        task = screen.build_frame(state, CFG, WORKTIME)["ss"]["r"][0][5]
+        self.assertEqual(task, [0, 5, "Stap 1", ""])  # nothing underway yet: the first one to do, no guess
+        tasks[0].update(status="completed", done_at=WORKTIME - 300)
+        tasks[1].update(status="completed", done_at=WORKTIME)
+        tasks[2]["status"] = "in_progress"
+        task = screen.build_frame(state, CFG, WORKTIME)["ss"]["r"][0][5]
+        self.assertEqual(task, [2, 5, "Doet stap 3", "nog ~15 min"])  # 5 min a task, three to go
+        state["sessions"]["a"]["tasks_since"] = WORKTIME + 60  # a new list that carries the old finished ones along
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["ss"]["r"][0][5][3], "")  # no guess from those
+        for t in tasks:
+            t["status"] = "completed"
+        self.assertEqual(screen.build_frame(state, CFG, WORKTIME)["ss"]["r"][0][5], [])
 
     def test_toast_when_session_or_agent_starts(self) -> None:
         state = state_with(WORKTIME)

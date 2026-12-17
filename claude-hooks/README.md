@@ -9,6 +9,10 @@
 - `install.sh`: copies the scripts to `~/.claude/bliep/` and merges hooks + statusline into `~/.claude/settings.json`.
   Existing hooks stay; shows a diff and asks first; keeps a timestamped backup. `install.sh --uninstall` reverts.
 
+The task list on the sessions screen comes from Claude's `TodoWrite`/`TaskCreate`/`TaskUpdate` calls (`PostToolUse`).
+Newer models only keep such a list with `"env": {"CLAUDE_CODE_ENABLE_TODO_TOOLS": "1"}` in `~/.claude/settings.json`;
+`install.sh` does not set it.
+
 | Event | Status |
 |---|---|
 | `UserPromptSubmit` | working |

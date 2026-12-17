@@ -24,6 +24,44 @@ class ClaudeEventTest(unittest.TestCase):
     def session(self) -> dict:
         return self.store.data["sessions"]["s1"]
 
+    def tool(self, name: str, now: float, response: object = None, **given) -> None:
+        claude.handle_event(self.store, event("PostToolUse", tool_name=name, tool_input=given, tool_response=response),
+                            now=now)
+
+    def test_todo_write_keeps_the_list(self) -> None:
+        claude.handle_event(self.store, event("UserPromptSubmit"), now=100)
+        todos = [{"content": "Lezen", "status": "in_progress", "activeForm": "Leest"},
+                 {"content": "Bouwen", "status": "pending", "activeForm": "Bouwt"}]
+        self.tool("TodoWrite", 110, todos=todos)
+        self.assertEqual(self.session()["tasks_since"], 110)
+        todos[0]["status"] = "completed"
+        self.tool("TodoWrite", 170, todos=todos)
+        tasks = self.session()["tasks"]
+        self.assertEqual([(t["text"], t["doing"], t["status"], t["done_at"]) for t in tasks],
+                         [("Lezen", "Leest", "completed", 170), ("Bouwen", "Bouwt", "pending", None)])
+        self.tool("TodoWrite", 200, todos=todos)
+        self.assertEqual(self.session()["tasks"][0]["done_at"], 170)  # the same list again keeps the moment
+        todos[0]["content"] = "Lezen " + "x" * 80  # cut short in the bridge: still the same task
+        self.tool("TodoWrite", 210, todos=todos)
+        self.tool("TodoWrite", 220, todos=todos)
+        self.assertEqual(self.session()["tasks"][0]["done_at"], 210)
+
+    def test_task_tools_build_the_list(self) -> None:
+        claude.handle_event(self.store, event("UserPromptSubmit"), now=100)
+        self.tool("TaskCreate", 110, {"task": {"id": "a", "subject": "Lezen"}}, subject="Lezen", activeForm="Leest")
+        self.tool("TaskCreate", 111, {"task": {"id": "b"}}, subject="Bouwen", description="x")
+        self.tool("TaskCreate", 112, None, subject="Weg")  # no id in the response: one is made up
+        self.tool("TaskUpdate", 120, taskId="a", status="in_progress")
+        self.tool("TaskUpdate", 150, taskId="a", status="completed")
+        self.tool("TaskUpdate", 151, taskId="1", status="deleted")
+        tasks = self.session()["tasks"]
+        self.assertEqual([(t["id"], t["status"], t["done_at"]) for t in tasks],
+                         [("a", "completed", 150), ("b", "pending", None)])
+        self.assertEqual(self.session()["tasks_since"], 110)
+        self.tool("TaskUpdate", 160, taskId="b", status="completed")
+        self.tool("TaskCreate", 300, {"task": {"id": "c"}}, subject="Nieuw")  # after a finished list: a new one
+        self.assertEqual(([t["id"] for t in self.session()["tasks"]], self.session()["tasks_since"]), (["c"], 300))
+
     def test_lifecycle(self) -> None:
         claude.handle_event(self.store, event("UserPromptSubmit"), now=100)
         self.assertEqual(self.session()["status"], "working")

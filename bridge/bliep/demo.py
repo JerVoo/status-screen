@@ -59,17 +59,25 @@ def _agent(agent_id: str, name: str, model: str, tokens: int, running: bool) -> 
     return {"id": agent_id, "name": name, "model": model, "tokens": tokens, "running": running}
 
 
+def _task(task_id: str, text: str, status: str, done_at: float | None = None) -> dict:
+    return {"id": task_id, "text": text, "doing": text, "status": status, "done_at": done_at}
+
+
 def _sessions(now: float) -> dict:
     return {
         "a": {"project": "acme/magento2", "folder": f"{WORKSPACE}/acme/magento2", "name": "Prijzen in zoekresultaten",
               "status": "waiting", "detail": "wil een commando uitvoeren", "since": now - 30, "files": [],
               "agents": [_agent("main", "hoofdagent", "Opus 5.5", 48200, True),
-                         _agent("x1", "Explore", "Haiku 5.5", 12400, False),
-                         _agent("x2", "Plan", "Sonnet 5.5", 21000, True)]},
+                         _agent("x1", "Zoekindex doorzoeken", "Haiku 5.5", 12400, False),
+                         _agent("x2", "Aanpak voor de prijzen", "Sonnet 5.5", 21000, True)]},
         "b": {"project": "globex/magento2", "folder": f"{WORKSPACE}/globex/magento2", "name": "Migratie-scripts",
-              "status": "working", "detail": "", "since": now - 400, "files": [],
+              "status": "working", "detail": "", "since": now - 400, "files": [], "tasks_since": now - 1080,
+              "tasks": [_task("1", "Schema lezen", "completed", now - 840),
+                        _task("2", "Scripts schrijven", "completed", now - 360),
+                        _task("3", "Migraties testen", "in_progress"), _task("4", "Rollback toevoegen", "pending"),
+                        _task("5", "README bijwerken", "pending")],
               "agents": [_agent("main", "hoofdagent", "Sonnet 5.5", 31700, True),
-                         _agent("x3", "general-purpose", "Sonnet 5.5", 9800, True)]},
+                         _agent("x3", "Review van de migraties", "Sonnet 5.5", 9800, True)]},
         "c": {"project": "werkdisplay", "folder": f"{WORKSPACE}/werkdisplay", "name": "docs-update", "status": "done",
               "detail": "", "since": now - 900, "files": [],
               "agents": [_agent("main", "hoofdagent", "Opus 5.5", 6100, False)]},

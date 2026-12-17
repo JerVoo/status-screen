@@ -268,6 +268,12 @@ typedef struct {
     lv_obj_t *client;
     lv_obj_t *title;
     lv_obj_t *badge;
+    lv_obj_t *task; /* Claude's task list: "3/7", the step underway and the time left, with a bar under it */
+    lv_obj_t *task_count;
+    lv_obj_t *task_step;
+    lv_obj_t *task_eta;
+    lv_obj_t *task_track;
+    lv_obj_t *task_fill;
     agent_row_t agents[FRAME_AGENTS];
 } session_card_t;
 
@@ -1261,6 +1267,43 @@ static lv_obj_t *head_text(lv_obj_t *head)
 
 #define HEAD_BIG_MAX 220 /* client or MR title in a card head, so the badge always fits */
 
+#define TASK_BAR_H 6
+
+static void build_task(session_card_t *c)
+{
+    c->task = row(c->card, 8);
+    lv_obj_set_size(c->task, lv_pct(100), lv_font_get_line_height(&nunito7_15));
+    c->task_count = label(c->task, &outfit7_15, COLOR_WHITE);
+    c->task_step = label(c->task, &nunito7_15, COLOR_WHITE);
+    lv_obj_set_flex_grow(c->task_step, 1);
+    lv_label_set_long_mode(c->task_step, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(c->task_step, lv_font_get_line_height(&nunito7_15));
+    c->task_eta = label(c->task, &nunito7_15, COLOR_LIME);
+    c->task_track = filled(c->card, COLOR_TRACK, TASK_BAR_H / 2);
+    lv_obj_set_size(c->task_track, lv_pct(100), TASK_BAR_H);
+    lv_obj_set_style_margin_bottom(c->task_track, 2, 0);
+    c->task_fill = filled(c->task_track, COLOR_VIOLET, TASK_BAR_H / 2);
+    lv_obj_set_height(c->task_fill, TASK_BAR_H);
+}
+
+static void render_task(session_card_t *c, const frame_session_t *s)
+{
+    bool has_task = s->task_total > 0;
+    set_hidden(c->task, !has_task);
+    set_hidden(c->task_track, !has_task);
+    if (!has_task) {
+        return;
+    }
+    char count[12];
+    snprintf(count, sizeof(count), "%d/%d", s->task_done, s->task_total);
+    set_text(c->task_count, count);
+    set_text(c->task_step, s->task_step);
+    set_text(c->task_eta, s->task_eta);
+    int width = s->task_done * 100 / s->task_total;
+    set_hidden(c->task_fill, width == 0);
+    lv_obj_set_width(c->task_fill, lv_pct(width < 3 ? 3 : width)); /* not a dot: at least as wide as it is high */
+}
+
 static void build_sessions(void)
 {
     lv_obj_t *root = ui.views[VIEW_SESSIONS] = view(COLOR_BG);
@@ -1275,6 +1318,7 @@ static void build_sessions(void)
         at_most(c->client, HEAD_BIG_MAX);
         c->title = head_text(head);
         c->badge = badge(head);
+        build_task(c);
         for (int j = 0; j < FRAME_AGENTS; j++) {
             build_agent_row(c->card, &c->agents[j]);
         }
@@ -1326,6 +1370,7 @@ static void render_sessions(void)
         set_text(c->title, s->title);
         set_text(c->badge, s->badge);
         set_bg(c->badge, s->badge_color);
+        render_task(c, s);
         for (int j = 0; j < FRAME_AGENTS; j++) {
             set_hidden(c->agents[j].row, j >= s->agent_count);
             if (j < s->agent_count) {

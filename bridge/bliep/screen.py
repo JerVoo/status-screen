@@ -512,15 +512,39 @@ def _usage_block(state: dict, now: float, tz: ZoneInfo) -> dict:
 # --- sessions ----------------------------------------------------------------------------------------------
 
 
-def _agent_rows(session: dict) -> list[list]:
+ETA_AFTER = 2  # finished tasks before the board guesses how long the rest takes
+
+
+def _task_block(session: dict) -> list:
+    """[done, total, current step, "nog ~12 min"] of Claude's task list; [] without one or when it is all done.
+
+    The guess: the average time of the finished tasks times the tasks left, from the second finished one on."""
+    tasks = session.get("tasks") or []
+    done = [t for t in tasks if t["status"] == "completed"]
+    if not tasks or len(done) == len(tasks):
+        return []
+    doing = next((t for t in tasks if t["status"] == "in_progress"), None)
+    step = (doing["doing"] or doing["text"]) if doing else next(t for t in tasks if t["status"] != "completed")["text"]
+    eta = ""
+    since = session.get("tasks_since")
+    # Only tasks finished since this list began count: older ones carried along say nothing about its pace.
+    timed = [t["done_at"] for t in done if since and t.get("done_at") and t["done_at"] >= since]
+    spent = max(timed) - since if timed else 0
+    if len(timed) >= ETA_AFTER and spent > 0:
+        left = spent / len(timed) * (len(tasks) - len(done))
+        eta = f"nog ~{max(1, round(left / 60))} min" if left < 5400 else f"nog ~{round(left / 3600)} u"
+    return [len(done), len(tasks), shorten(step, 40), eta]
+
+
+def _agent_rows(session: dict, limit: int) -> list[list]:
     agents = session.get("agents") or [{"name": "hoofdagent", "model": "", "tokens": 0,
                                         "running": session.get("status") in ("working", "waiting")}]
     main, subs = agents[0], agents[1:]
-    subs = sorted(subs, key=lambda a: not a["running"])  # running first, otherwise start order
+    subs = [a for a in subs if a["running"]]  # a subagent that is done goes off the screen
     rows = []
-    for agent in [main, *subs][:AGENTS_PER_SESSION]:
+    for agent in [main, *subs][:limit]:
         family = agent["model"].split(" ")[0]
-        rows.append([shorten(agent["name"], 18), int(bool(agent["running"])), agent["model"],
+        rows.append([shorten(agent["name"], 30), int(bool(agent["running"])), agent["model"],
                      MODEL_COLOR.get(family, LILAC), tokens_text(int(agent["tokens"] or 0))])
     return rows
 
@@ -530,11 +554,16 @@ def _sessions_block(state: dict, cfg: dict) -> dict:
                       key=lambda s: (SESSION_ORDER.index(session_status(s)), -s.get("since", 0)))
     agents = [a for s in sessions for a in (s.get("agents") or [])]
     total = sum(int(a.get("tokens") or 0) for a in agents)
+    shown = sessions[:SESSIONS_MAX]
+    tasks = [_task_block(session) for session in shown]
+    # Three sessions that all have a task list only fit the screen with one agent each.
+    crowded = sum(1 for task in tasks if task) == SESSIONS_MAX
+    per_session = 1 if crowded else AGENTS_PER_SESSION
     rows = []
-    for session in sessions[:SESSIONS_MAX]:
+    for session, task in zip(shown, tasks):
         badge, color = SESSION_BADGE[session_status(session)]
         rows.append([shorten(session_client(session, cfg), 16), shorten(session_title(session), 26), badge, color,
-                     _agent_rows(session)])
+                     _agent_rows(session, per_session), task])
     running = sum(1 for a in agents if a.get("running"))
     footer = [f"{plural(len(agents), 'agent', 'agents')} · {running} actief", tokens_text(total)]  # "totaal … tokens"
     head = f"CLAUDE CODE · {plural(len(sessions), 'SESSIE', 'SESSIES')}"

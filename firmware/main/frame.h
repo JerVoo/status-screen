@@ -53,7 +53,7 @@ typedef struct {
 } frame_bar_t;
 
 typedef struct {
-    char name[24];
+    char name[48]; /* what a subagent does, as the terminal shows it */
     bool running;
     char model[16];
     uint32_t model_color;
@@ -67,6 +67,10 @@ typedef struct {
     uint32_t badge_color;
     frame_agent_t agents[FRAME_AGENTS];
     int agent_count;
+    int task_total; /* Claude's task list: 0 = none (or all done) */
+    int task_done;
+    char task_step[56]; /* the task underway */
+    char task_eta[16];  /* "nog ~12 min"; empty until two tasks are done */
 } frame_session_t;
 
 typedef struct {

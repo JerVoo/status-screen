@@ -59,7 +59,7 @@ All images below are rendered from the real firmware code with the host simulato
 | Overview | Claude Code sessions | Claude usage |
 |---|---|---|
 | <img src="docs/screens/overview.png" width="240"> | <img src="docs/screens/sessions.png" width="240"> | <img src="docs/screens/usage.png" width="240"> |
-| A status card, Termi in his mood, the Claude, MR and pipeline tiles, clock and weather | Each session with its client, title, state, the main agent and one other (running first), model and context size | 5-hour and weekly limits with the time until they reset |
+| A status card, Termi in his mood, the Claude, MR and pipeline tiles, clock and weather | Each session with its client, title and state; Claude's task list with the step underway and a guess of the time left (from two finished tasks on); the main agent and one running subagent with what it does, its model and context size (a finished subagent goes off the screen) | 5-hour and weekly limits with the time until they reset |
 
 | My merge requests | Pipelines | Weather |
 |---|---|---|

@@ -142,7 +142,7 @@ static void parse_agent(const cJSON *agent, frame_agent_t *dst)
     COPY(dst->tokens, at(agent, 4));
 }
 
-/* {h, f: [left, right], r: [[client, title, badge, badge colour, [agent, ...]], ...]} */
+/* {h, f: [left, right], r: [[client, title, badge, badge colour, [agent, ...], [done, total, step, eta]], ...]} */
 static void parse_sessions(const cJSON *ss, frame_t *out)
 {
     COPY(out->sessions.head, get(ss, "h"));
@@ -163,6 +163,11 @@ static void parse_sessions(const cJSON *ss, frame_t *out)
         for (int j = 0; j < s->agent_count; j++) {
             parse_agent(at(agents, j), &s->agents[j]);
         }
+        const cJSON *task = at(row, 5);
+        s->task_total = clamp(parse_int(at(task, 1), 0), 0, 999);
+        s->task_done = clamp(parse_int(at(task, 0), 0), 0, s->task_total);
+        COPY(s->task_step, at(task, 2));
+        COPY(s->task_eta, at(task, 3));
     }
 }
 

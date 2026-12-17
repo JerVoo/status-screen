@@ -13,6 +13,7 @@ from .agents import Scanner
 from .store import Store
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+TASK_TOOLS = {"TodoWrite", "TaskCreate", "TaskUpdate"}
 WAITING_NOTIFICATIONS = {
     "permission_prompt",
     "elicitation_dialog",
@@ -152,12 +153,66 @@ def answered(store: Store, sid: str, now: float) -> None:
 
 
 def _post_tool(session: dict, tool: str, payload: dict, now: float) -> bool:
+    changed = False
+    if tool in TASK_TOOLS:
+        before = list(session.get("tasks") or [])
+        _track_tasks(session, tool, payload.get("tool_input") or {}, payload.get("tool_response"), now)
+        changed = session["tasks"] != before
     path = (payload.get("tool_input") or {}).get("file_path")
     if tool in EDIT_TOOLS and path and path not in session["files"]:
         session["files"].append(path)
     if session.get("status") == "waiting":
-        return _set_status(session, "working", "", now)
-    return False
+        return _set_status(session, "working", "", now) or changed
+    return changed
+
+
+def _track_tasks(session: dict, tool: str, given: dict, response: object, now: float) -> None:
+    """Claude's task list: [{id, text, doing, status, done_at}], with 'tasks_since' when the list began.
+
+    TodoWrite sends the whole list each time; TaskCreate adds one (its id is in the response) and TaskUpdate changes
+    one. A new task after a list that was all done starts a new list. Read defensively: the shapes are the tools'
+    own and not a fixed interface."""
+    tasks = session.get("tasks") or []
+    finished = bool(tasks) and all(t["status"] == "completed" for t in tasks)
+    if tool == "TodoWrite":
+        done_at = {t["text"]: t.get("done_at") for t in tasks}
+        tasks = [_task(str(i), item, done_at.get(shorten(str(item.get("content") or ""), 60)), now)
+                 for i, item in enumerate(given.get("todos") or []) if isinstance(item, dict)]
+    if tool == "TaskCreate":
+        tasks = [] if finished else tasks
+        task = (response or {}).get("task") if isinstance(response, dict) else None
+        made_up = 1 + max((int(t["id"]) for t in tasks if t["id"].isdigit()), default=0)  # no id in the response
+        task_id = str((task or {}).get("id") or made_up)
+        tasks.append(_task(task_id, {"content": given.get("subject", ""), "activeForm": given.get("activeForm", "")},
+                           None, now))
+    if tool == "TaskUpdate":
+        task_id = str(given.get("taskId") or given.get("id") or given.get("task_id") or "")
+        tasks = [_updated(t, given, now) if t["id"] == task_id else t for t in tasks]
+        tasks = [t for t in tasks if t["status"] != "deleted"]
+    starts = (not session.get("tasks") or finished) and any(t["status"] != "completed" for t in tasks)
+    if starts:
+        session["tasks_since"] = now  # a new list: the ETA counts from here
+    session["tasks"] = tasks
+
+
+def _task(task_id: str, item: dict, done_at: float | None, now: float) -> dict:
+    status = str(item.get("status") or "pending")
+    return {"id": task_id, "text": shorten(str(item.get("content") or ""), 60),
+            "doing": shorten(str(item.get("activeForm") or item.get("active_form") or ""), 60), "status": status,
+            "done_at": (done_at or now) if status == "completed" else None}
+
+
+def _updated(task: dict, given: dict, now: float) -> dict:
+    task = {**task}
+    status = given.get("status")
+    if status and status != task["status"]:
+        task["status"] = str(status)
+        task["done_at"] = now if status == "completed" else None
+    if given.get("subject"):
+        task["text"] = shorten(str(given["subject"]), 60)
+    if given.get("activeForm") or given.get("active_form"):
+        task["doing"] = shorten(str(given.get("activeForm") or given.get("active_form")), 60)
+    return task
 
 
 def _finish(store: Store, changed: bool) -> None:

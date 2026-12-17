@@ -50,6 +50,17 @@ class ScannerTest(unittest.TestCase):
                 fh.write(assistant("claude-sonnet-5-5", 3000))
             self.assertEqual(scanner.scan(str(main), True, now=0)[0]["tokens"], 3000)
 
+    def test_subagent_shows_what_it_does(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            main = Path(tmp, "sess.jsonl")
+            main.write_text(assistant("claude-opus-5-5", 1000))
+            subs = Path(tmp, "sess", "subagents")
+            subs.mkdir(parents=True)
+            Path(subs, "agent-a1.jsonl").write_text(assistant("claude-opus-5-5", 500))
+            Path(subs, "agent-a1.meta.json").write_text(
+                json.dumps({"agentType": "general-purpose", "description": "Review the fix"}))
+            self.assertEqual(agents.Scanner().scan(str(main), True, now=0)[1]["name"], "Review the fix")
+
     def test_missing_transcript_is_no_data(self) -> None:
         found = agents.Scanner().scan("/nope/x.jsonl", False, now=0)
         self.assertEqual((found[0]["model"], found[0]["tokens"]), ("", 0))

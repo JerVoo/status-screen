@@ -112,7 +112,8 @@ class Scanner:
             fresh = False
         return {
             "id": file.stem.removeprefix("agent-"),
-            "name": str(meta.get("agentType") or "subagent"),
+            # What it does, as the terminal shows it ("Review the fix"); else its type ("general-purpose")
+            "name": str(meta.get("description") or meta.get("agentType") or "subagent"),
             "model": model_label(state.model or str(meta.get("model") or "")),
             "tokens": state.tokens,
             "running": fresh and not meta.get("finished", False),
