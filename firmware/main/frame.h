@@ -75,6 +75,10 @@ typedef struct {
     int task_done;
     char task_step[56]; /* the task underway */
     char task_eta[16];  /* "nog ~12 min"; empty until two tasks are done */
+    char model[16];     /* the main agent's model */
+    uint32_t model_color;
+    char meta[48];   /* "48,2k tokens · al 6 min bezig" */
+    char detail[64]; /* what a waiting session asks */
 } frame_session_t;
 
 typedef struct {

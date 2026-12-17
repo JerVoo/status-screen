@@ -97,6 +97,13 @@ CARD_SMALL = 46
 CARD_RIGHT = 14
 SESSIONS_MAX = 3
 AGENTS_PER_SESSION = 2
+# The session cards on the board, in pixels, to drop subagent rows until three cards fit
+CARDS_H = 386  # from under the head bar to above the footer
+CARD_GAP = 10
+CARD_BASE_H = 70  # head and the line under it
+CARD_LINE_H = 24  # what a waiting session asks, a subagent
+CARD_TASK_H = 42  # the step underway and the task blocks
+CARD_FRAME_H = 4  # the frame round a waiting session
 RAIN_MM = 0.1
 SLOT = 15 * 60
 WEATHER_MAX_AGE = 2 * 3600
@@ -582,36 +589,84 @@ def _task_block(session: dict) -> list:
     return [len(done), len(tasks), shorten(step, 40), eta]
 
 
-def _agent_rows(session: dict, limit: int) -> list[list]:
-    agents = session.get("agents") or [{"name": "hoofdagent", "model": "", "tokens": 0,
-                                        "running": session.get("status") in ("working", "waiting")}]
-    main, subs = agents[0], agents[1:]
-    subs = [a for a in subs if a["running"]]  # a subagent that is done goes off the screen
+def _main_agent(session: dict) -> dict:
+    """The session's own agent (the first); a stand-in before its transcript is read."""
+    agents = session.get("agents") or []
+    return agents[0] if agents else {"name": "hoofdagent", "model": "", "tokens": 0, "running": False}
+
+
+def _agent_rows(session: dict) -> list[list]:
+    """The subagents still running: [what it does, running, model, model colour, tokens]."""
     rows = []
-    for agent in [main, *subs][:limit]:
-        family = agent["model"].split(" ")[0]
-        rows.append([shorten(agent["name"], 30), int(bool(agent["running"])), agent["model"],
-                     MODEL_COLOR.get(family, LILAC), tokens_text(int(agent["tokens"] or 0))])
+    for agent in (session.get("agents") or [])[1:]:
+        if agent["running"]:  # a subagent that is done goes off the screen
+            family = agent["model"].split(" ")[0]
+            rows.append([shorten(agent["name"], 34), 1, agent["model"], MODEL_COLOR.get(family, LILAC),
+                         tokens_text(int(agent["tokens"] or 0))])
     return rows
 
 
-def _sessions_block(state: dict, cfg: dict) -> dict:
+def _since_text(status: str, seconds: float) -> str:
+    """'al 6 min bezig', 'wacht al 2 uur', 'klaar, 15 min geleden'."""
+    took = waited(seconds)
+    just = took == "zojuist"
+    return {"working": "net begonnen" if just else f"al {took} bezig",
+            "waiting": "wacht net" if just else f"wacht al {took}",
+            "done": "net klaar" if just else f"klaar, {took} geleden"}[status]
+
+
+def _session_meta(session: dict, status: str, now: float) -> list:
+    """[model of the main agent, its colour, 'tokens · how long']"""
+    main = _main_agent(session)
+    model = main["model"]
+    parts = [f"{tokens_text(int(main['tokens'] or 0))} tokens" if main["tokens"] else "",
+             _since_text(status, now - session.get("since", now))]
+    return [model, MODEL_COLOR.get(model.split(" ")[0], LILAC), _joined(*parts)]
+
+
+AGENTS, TASK, DETAIL = 4, 5, 7  # in a session row
+
+
+def _card_height(row: list) -> int:
+    """How high the board draws a session card, in pixels."""
+    waiting = bool(row[DETAIL])
+    lines = waiting + len(row[AGENTS])
+    return CARD_BASE_H + CARD_LINE_H * lines + CARD_TASK_H * bool(row[TASK]) + CARD_FRAME_H * waiting
+
+
+def _fits(rows: list[list]) -> bool:
+    return sum(map(_card_height, rows)) + CARD_GAP * (len(rows) - 1) <= CARDS_H
+
+
+def _fit_cards(rows: list[list]) -> None:
+    """Makes the cards fit the screen: drops subagent rows (from the card with the most, the lowest first), then
+    task lists (the lowest first), then the lowest card."""
+    while not _fits(rows) and any(row[AGENTS] for row in rows):
+        max(reversed(rows), key=lambda row: len(row[AGENTS]))[AGENTS].pop()
+    for row in reversed(rows):
+        if not _fits(rows):
+            row[TASK] = []
+    while not _fits(rows):
+        rows.pop()
+
+
+def _sessions_block(state: dict, cfg: dict, now: float) -> dict:
+    """{h, f: [left, right], r: [[client, title, badge, colour, [subagent, ...], task, meta, waits for], ...]}"""
     sessions = sorted((s for s in state["sessions"].values() if session_status(s) in SESSION_ORDER),
                       key=lambda s: (SESSION_ORDER.index(session_status(s)), -s.get("since", 0)))
     agents = [a for s in sessions for a in (s.get("agents") or [])]
     total = sum(int(a.get("tokens") or 0) for a in agents)
-    shown = sessions[:SESSIONS_MAX]
-    tasks = [_task_block(session) for session in shown]
-    # Three sessions that all have a task list only fit the screen with one agent each.
-    crowded = sum(1 for task in tasks if task) == SESSIONS_MAX
-    per_session = 1 if crowded else AGENTS_PER_SESSION
     rows = []
-    for session, task in zip(shown, tasks):
-        badge, color = SESSION_BADGE[session_status(session)]
+    for session in sessions[:SESSIONS_MAX]:
+        status = session_status(session)
+        badge, color = SESSION_BADGE[status]
+        detail = shorten(session.get("detail") or "", 44) if status == "waiting" else ""
         rows.append([shorten(session_client(session, cfg), 16), shorten(session_title(session), 26), badge, color,
-                     _agent_rows(session, per_session), task])
-    running = sum(1 for a in agents if a.get("running"))
-    footer = [f"{plural(len(agents), 'agent', 'agents')} · {running} actief", tokens_text(total)]  # "totaal … tokens"
+                     _agent_rows(session)[:AGENTS_PER_SESSION], _task_block(session),
+                     _session_meta(session, status, now), detail])
+    _fit_cards(rows)
+    running = sum(1 for s in sessions if session_status(s) != "done")
+    footer = [f"{plural(len(sessions), 'sessie', 'sessies')} · {running} actief", tokens_text(total)]  # "totaal … tokens"
     head = f"CLAUDE CODE · {plural(len(sessions), 'SESSIE', 'SESSIES')}"
     return {"h": head, "f": footer if sessions else ["", ""], "r": rows}
 
@@ -963,7 +1018,7 @@ def build_frame(state: dict, cfg: dict, now: float) -> dict:
         "al": 0,
         "ov": _overview(state, counts),
         "us": _usage_block(state, now, tz),
-        "ss": _sessions_block(state, cfg),
+        "ss": _sessions_block(state, cfg, now),
         "mr": _mr_block(state, cfg),
         "pl": _pipe_block(state, cfg, tz),
         **_weather_block(state, cfg, now, tz),

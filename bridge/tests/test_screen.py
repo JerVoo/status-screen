@@ -369,21 +369,40 @@ class ListsTest(unittest.TestCase):
 class SessionsTest(unittest.TestCase):
     def test_sessions_block_lists_agents(self) -> None:
         state = state_with(WORKTIME)
-        state["sessions"]["a"] = session("working", WORKTIME, name="Fix", agents=[
+        state["sessions"]["a"] = session("working", WORKTIME - 360, name="Fix", agents=[
             {"id": "main", "name": "hoofdagent", "model": "Opus 5.5", "tokens": 48200, "running": True},
             {"id": "x", "name": "Explore", "model": "Haiku 5.5", "tokens": 12400, "running": False},
             {"id": "y", "name": "Plan", "model": "Sonnet 5.5", "tokens": 21000, "running": True}])
         ss = screen.build_frame(state, CFG, WORKTIME)["ss"]
         self.assertEqual(ss["h"], "CLAUDE CODE · 1 SESSIE")
-        self.assertEqual(ss["f"], ["3 agents · 2 actief", "81,6k"])
-        client, title, badge, color, agents, task = ss["r"][0]
-        self.assertEqual((client, title, badge, color), ("Acme", "Fix", "BEZIG", screen.VIOLET))
-        self.assertEqual([a[0] for a in agents], ["hoofdagent", "Plan"])  # Explore is done: off the screen
-        self.assertEqual(agents[0], ["hoofdagent", 1, "Opus 5.5", screen.MODEL_COLOR["Opus"], "48,2k"])
-        for agent in state["sessions"]["a"]["agents"]:
-            agent["running"] = False
-        agents = screen.build_frame(state, CFG, WORKTIME)["ss"]["r"][0][4]
-        self.assertEqual([(a[0], a[1]) for a in agents], [("hoofdagent", 0)])  # the main agent stays, done or not
+        self.assertEqual(ss["f"], ["1 sessie · 1 actief", "81,6k"])
+        client, title, badge, color, agents, task, meta, detail = ss["r"][0]
+        self.assertEqual((client, title, badge, color, detail), ("Acme", "Fix", "BEZIG", screen.VIOLET, ""))
+        self.assertEqual(meta, ["Opus 5.5", screen.MODEL_COLOR["Opus"], "48,2k tokens · al 6 min bezig"])
+        # only the subagents that still run: Explore is done
+        self.assertEqual(agents, [["Plan", 1, "Sonnet 5.5", screen.MODEL_COLOR["Sonnet"], "21,0k"]])
+        state["sessions"]["a"].update(status="waiting", detail="wil een commando uitvoeren", since=WORKTIME - 30)
+        row = screen.build_frame(state, CFG, WORKTIME)["ss"]["r"][0]
+        self.assertEqual((row[2], row[6][2], row[7]), ("WACHT", "48,2k tokens · wacht net", "wil een commando uitvoeren"))
+
+    def test_subagents_give_way_until_the_cards_fit(self) -> None:
+        state = state_with(WORKTIME)
+        subs = [{"id": f"x{i}", "name": f"Agent {i}", "model": "Haiku 5.5", "tokens": 1, "running": True}
+                for i in range(3)]
+        tasks = [{"id": "1", "text": "Stap", "doing": "", "status": "pending", "done_at": None}]
+        for key in "abc":
+            state["sessions"][key] = session("working", WORKTIME, tasks=tasks, agents=[
+                {"id": "main", "name": "hoofdagent", "model": "Opus 5.5", "tokens": 1, "running": True}, *subs])
+        rows = screen.build_frame(state, CFG, WORKTIME)["ss"]["r"]
+        self.assertEqual([len(row[4]) for row in rows], [1, 0, 0])  # three cards with a task list: room for one
+        for key in "abc":
+            state["sessions"][key].update(status="waiting", detail="wil een commando uitvoeren")
+        rows = screen.build_frame(state, CFG, WORKTIME)["ss"]["r"]
+        self.assertEqual([(len(row[4]), bool(row[5])) for row in rows], [(0, True), (0, False), (0, False)])
+        self.assertLessEqual(sum(map(screen._card_height, rows)) + 2 * screen.CARD_GAP, screen.CARDS_H)
+        del state["sessions"]["c"]
+        rows = screen.build_frame(state, CFG, WORKTIME)["ss"]["r"]
+        self.assertEqual([len(row[4]) for row in rows], [screen.AGENTS_PER_SESSION] * 2)
 
     def test_task_list_with_a_guess_of_the_time_left(self) -> None:
         state = state_with(WORKTIME)

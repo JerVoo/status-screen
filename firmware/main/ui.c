@@ -139,8 +139,6 @@ LV_FONT_DECLARE(wi_52);
 #define WX_LINE_MAX 170 /* weather or lunch lines after the temperature, clear of the clock */
 #define USAGE_BOX_H 79
 #define COLOR_DOT_RING 0x33295D /* white at 8 % over a tile, around a tile's dot */
-#define COLOR_DONE_TEXT 0x7D70AD /* a finished agent */
-#define COLOR_DONE_LINE 0x4A3B85
 #define COLOR_SWEAT_BG 0x3A2412
 #define COLOR_SWEAT_TEXT 0xFFE1C2
 #define RAIN_BAR_W 40
@@ -259,21 +257,27 @@ typedef struct {
     lv_obj_t *row;
     lv_obj_t *dot;
     lv_obj_t *name;
-    lv_obj_t *chip;
-    lv_obj_t *tokens;
+    lv_obj_t *model;
 } agent_row_t;
+
+#define TASK_BLOCKS 12 /* a block per task; a longer list shares them out */
 
 typedef struct {
     lv_obj_t *card;
     lv_obj_t *client;
     lv_obj_t *title;
     lv_obj_t *badge;
-    lv_obj_t *task; /* Claude's task list: "3/7", the step underway and the time left, with a bar under it */
+    lv_obj_t *meta; /* the main agent's model, its tokens and how long it works, waits or is done */
+    lv_obj_t *model_dot;
+    lv_obj_t *model;
+    lv_obj_t *meta_text;
+    lv_obj_t *detail; /* what a waiting session asks */
+    lv_obj_t *task;   /* Claude's task list: "2/5", the step underway and the time left */
     lv_obj_t *task_count;
     lv_obj_t *task_step;
     lv_obj_t *task_eta;
-    lv_obj_t *task_track;
-    lv_obj_t *task_fill;
+    lv_obj_t *task_blocks;
+    lv_obj_t *task_block[TASK_BLOCKS];
     agent_row_t agents[FRAME_AGENTS];
 } session_card_t;
 
@@ -1212,23 +1216,35 @@ static void render_overview(void)
 
 /* --- sessions ------------------------------------------------------------------------ */
 
+#define SESSION_GAP 10 /* CARD_GAP in the bridge, which works out how many cards and rows fit */
+#define SESSION_STRIPE_W 4
+#define SESSION_FRAME_W 2
+#define SESSION_TEXT_X 20 /* from the card's left edge */
+#define AGENT_ROW_H 20
+#define AGENT_INDENT 4
+#define TASK_BLOCK_H 8
+#define TASK_BLOCK_GAP 4
+
+/* A running subagent, indented under its session: a dot and the model in the model's colour, what it does in white */
 static void build_agent_row(lv_obj_t *parent, agent_row_t *a)
 {
     a->row = row(parent, 8);
-    lv_obj_set_size(a->row, lv_pct(100), 20);
+    lv_obj_set_size(a->row, lv_pct(100), AGENT_ROW_H);
+    lv_obj_set_style_pad_left(a->row, AGENT_INDENT, 0);
     a->dot = dot(a->row, 7);
     a->name = label(a->row, &nunito7_15, COLOR_WHITE);
     lv_obj_set_flex_grow(a->name, 1);
     lv_label_set_long_mode(a->name, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_height(a->name, lv_font_get_line_height(&nunito7_15));
-    a->chip = label(a->row, &nunito_15, COLOR_INK);
-    lv_obj_set_style_bg_opa(a->chip, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(a->chip, 1, 0);
-    lv_obj_set_style_radius(a->chip, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_pad_hor(a->chip, 8, 0);
-    a->tokens = label(a->row, &outfit7_15, COLOR_WHITE);
-    lv_obj_set_width(a->tokens, 54);
-    lv_obj_set_style_text_align(a->tokens, LV_TEXT_ALIGN_RIGHT, 0);
+    a->model = label(a->row, &nunito7_15, COLOR_LABEL);
+}
+
+static void render_agent(agent_row_t *a, const frame_agent_t *data)
+{
+    set_bg(a->dot, data->model_color);
+    set_text(a->name, data->name);
+    set_text(a->model, data->model);
+    set_color(a->model, data->model_color);
 }
 
 /* Dark text on a coloured pill, e.g. "WACHT" or "OPEN" */
@@ -1269,30 +1285,33 @@ static lv_obj_t *head_text(lv_obj_t *head)
 
 #define HEAD_BIG_MAX 220 /* client or MR title in a card head, so the badge always fits */
 
-#define TASK_BAR_H 6
-
+/* Claude's task list: "2/5", the step underway and the time left, with a block per task under it */
 static void build_task(session_card_t *c)
 {
     c->task = row(c->card, 8);
-    lv_obj_set_size(c->task, lv_pct(100), lv_font_get_line_height(&nunito7_15));
-    c->task_count = label(c->task, &outfit7_15, COLOR_WHITE);
-    c->task_step = label(c->task, &nunito7_15, COLOR_WHITE);
+    lv_obj_set_size(c->task, lv_pct(100), lv_font_get_line_height(&nunito7_17));
+    lv_obj_set_style_margin_top(c->task, 2, 0);
+    c->task_count = label(c->task, &outfit7_15, COLOR_LIME);
+    c->task_step = label(c->task, &nunito7_17, COLOR_WHITE);
     lv_obj_set_flex_grow(c->task_step, 1);
     lv_label_set_long_mode(c->task_step, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_height(c->task_step, lv_font_get_line_height(&nunito7_15));
+    lv_obj_set_height(c->task_step, lv_font_get_line_height(&nunito7_17));
     c->task_eta = label(c->task, &nunito7_15, COLOR_LIME);
-    c->task_track = filled(c->card, COLOR_TRACK, TASK_BAR_H / 2);
-    lv_obj_set_size(c->task_track, lv_pct(100), TASK_BAR_H);
-    lv_obj_set_style_margin_bottom(c->task_track, 2, 0);
-    c->task_fill = filled(c->task_track, COLOR_VIOLET, TASK_BAR_H / 2);
-    lv_obj_set_height(c->task_fill, TASK_BAR_H);
+    c->task_blocks = row(c->card, TASK_BLOCK_GAP);
+    lv_obj_set_size(c->task_blocks, lv_pct(100), TASK_BLOCK_H);
+    lv_obj_set_style_margin_bottom(c->task_blocks, 2, 0);
+    for (int i = 0; i < TASK_BLOCKS; i++) {
+        c->task_block[i] = filled(c->task_blocks, COLOR_TRACK, TASK_BLOCK_H / 2);
+        lv_obj_set_height(c->task_block[i], TASK_BLOCK_H);
+        lv_obj_set_flex_grow(c->task_block[i], 1);
+    }
 }
 
 static void render_task(session_card_t *c, const frame_session_t *s)
 {
     bool has_task = s->task_total > 0;
     set_hidden(c->task, !has_task);
-    set_hidden(c->task_track, !has_task);
+    set_hidden(c->task_blocks, !has_task);
     if (!has_task) {
         return;
     }
@@ -1301,29 +1320,50 @@ static void render_task(session_card_t *c, const frame_session_t *s)
     set_text(c->task_count, count);
     set_text(c->task_step, s->task_step);
     set_text(c->task_eta, s->task_eta);
-    int width = s->task_done * 100 / s->task_total;
-    set_hidden(c->task_fill, width == 0);
-    lv_obj_set_width(c->task_fill, lv_pct(width < 3 ? 3 : width)); /* not a dot: at least as wide as it is high */
+    /* a block per task; a longer list shares the blocks out */
+    int blocks = s->task_total < TASK_BLOCKS ? s->task_total : TASK_BLOCKS;
+    int done = s->task_done * blocks / s->task_total;
+    for (int i = 0; i < TASK_BLOCKS; i++) {
+        set_hidden(c->task_block[i], i >= blocks);
+        set_bg(c->task_block[i], i < done ? COLOR_LIME : i == done ? COLOR_WHITE : COLOR_TRACK);
+    }
+}
+
+static void build_session_card(lv_obj_t *list, session_card_t *c)
+{
+    lv_obj_t *head;
+    c->card = list_card(list, &head);
+    c->client = label(head, &outfit_20, COLOR_WHITE);
+    at_most(c->client, HEAD_BIG_MAX);
+    c->title = head_text(head);
+    lv_obj_set_style_text_font(c->title, &nunito7_17, 0);
+    lv_obj_set_height(c->title, lv_font_get_line_height(&nunito7_17));
+    c->badge = badge(head);
+    c->meta = row(c->card, 6);
+    lv_obj_set_size(c->meta, lv_pct(100), lv_font_get_line_height(&nunito7_15));
+    c->model_dot = dot(c->meta, 7);
+    c->model = label(c->meta, &nunito7_15, COLOR_LABEL);
+    c->meta_text = label(c->meta, &nunito7_15, COLOR_LABEL);
+    lv_obj_set_flex_grow(c->meta_text, 1);
+    lv_label_set_long_mode(c->meta_text, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(c->meta_text, lv_font_get_line_height(&nunito7_15));
+    c->detail = label(c->card, &nunito7_15, COLOR_YELLOW);
+    one_line(c->detail, 0);
+    lv_obj_set_width(c->detail, lv_pct(100));
+    build_task(c);
+    for (int j = 0; j < FRAME_AGENTS; j++) {
+        build_agent_row(c->card, &c->agents[j]);
+    }
 }
 
 static void build_sessions(void)
 {
     lv_obj_t *root = ui.views[VIEW_SESSIONS] = view(COLOR_BG);
-    lv_obj_t *list = column(root, 8);
+    lv_obj_t *list = column(root, SESSION_GAP);
     lv_obj_set_pos(list, LIST_PAD, LIST_PAD + BAR_H + 8);
     lv_obj_set_width(list, SCREEN_SIZE - 2 * LIST_PAD);
     for (int i = 0; i < FRAME_SESSIONS; i++) {
-        session_card_t *c = &ui.ss_cards[i];
-        lv_obj_t *head;
-        c->card = list_card(list, &head);
-        c->client = label(head, &outfit_20, COLOR_WHITE);
-        at_most(c->client, HEAD_BIG_MAX);
-        c->title = head_text(head);
-        c->badge = badge(head);
-        build_task(c);
-        for (int j = 0; j < FRAME_AGENTS; j++) {
-            build_agent_row(c->card, &c->agents[j]);
-        }
+        build_session_card(list, &ui.ss_cards[i]);
     }
     ui.ss_empty = label(root, &nunito7_15, COLOR_LABEL);
     lv_label_set_text(ui.ss_empty, "Geen lopende sessies");
@@ -1337,24 +1377,46 @@ static void build_sessions(void)
     lv_label_set_text(label(ui.ss_foot_right, &nunito7_15, COLOR_LABEL), "tokens");
 }
 
-static void render_agent(agent_row_t *a, const frame_agent_t *data, uint32_t status)
+/* The state in a stripe down the left; a waiting session gets a whole frame, it asks for you */
+static void render_session_frame(lv_obj_t *card, uint32_t color, bool waiting)
 {
-    uint32_t text = data->running ? COLOR_WHITE : COLOR_DONE_TEXT;
-    set_bg(a->dot, data->running ? status : COLOR_DONE_LINE);
-    set_text(a->name, data->name);
-    set_color(a->name, text);
-    set_hidden(a->chip, data->model[0] == '\0');
-    set_text(a->chip, data->model);
-    /* a running agent's model is a filled pill in its colour, a finished one only an outline */
-    set_color(a->chip, data->running ? COLOR_INK : COLOR_DONE_TEXT);
-    lv_opa_t opa = data->running ? LV_OPA_COVER : LV_OPA_TRANSP;
-    if (lv_obj_get_style_bg_opa(a->chip, 0) != opa) {
-        lv_obj_set_style_bg_opa(a->chip, opa, 0);
+    lv_border_side_t side = waiting ? LV_BORDER_SIDE_FULL : LV_BORDER_SIDE_LEFT;
+    int width = waiting ? SESSION_FRAME_W : SESSION_STRIPE_W;
+    if (lv_obj_get_style_border_side(card, 0) != side || lv_obj_get_style_border_width(card, 0) != width) {
+        lv_obj_set_style_border_side(card, side, 0);
+        lv_obj_set_style_border_width(card, width, 0);
+        lv_obj_set_style_pad_left(card, SESSION_TEXT_X - width, 0); /* the text starts at the same place in each card */
     }
-    set_bg(a->chip, data->model_color);
-    set_border_color(a->chip, data->running ? data->model_color : COLOR_DONE_LINE);
-    set_text(a->tokens, data->tokens);
-    set_color(a->tokens, text);
+    set_border_color(card, color);
+}
+
+static void render_session(session_card_t *c, const frame_session_t *s)
+{
+    bool done = strcmp(s->badge, "KLAAR") == 0;
+    render_session_frame(c->card, s->badge_color, s->detail[0] != '\0');
+    set_text(c->client, s->client);
+    set_color(c->client, done ? COLOR_LABEL : COLOR_WHITE);
+    set_text(c->title, s->title);
+    set_text(c->badge, s->badge);
+    set_bg(c->badge, s->badge_color);
+    bool has_model = s->model[0] != '\0';
+    set_hidden(c->model_dot, !has_model);
+    set_hidden(c->model, !has_model);
+    set_text(c->model, s->model);
+    set_color(c->model, s->model_color);
+    set_bg(c->model_dot, s->model_color);
+    char meta[sizeof(s->meta) + 8];
+    snprintf(meta, sizeof(meta), has_model ? "· %s" : "%s", s->meta);
+    set_text(c->meta_text, meta);
+    set_hidden(c->detail, s->detail[0] == '\0');
+    set_text(c->detail, s->detail);
+    render_task(c, s);
+    for (int j = 0; j < FRAME_AGENTS; j++) {
+        set_hidden(c->agents[j].row, j >= s->agent_count);
+        if (j < s->agent_count) {
+            render_agent(&c->agents[j], &s->agents[j]);
+        }
+    }
 }
 
 static void render_sessions(void)
@@ -1362,22 +1424,9 @@ static void render_sessions(void)
     style_bar(LIST_PAD, COLOR_LABEL, COLOR_LIME, ui.frame.sessions.head);
     int count = ui.frame.sessions.count;
     for (int i = 0; i < FRAME_SESSIONS; i++) {
-        session_card_t *c = &ui.ss_cards[i];
-        set_hidden(c->card, i >= count);
-        if (i >= count) {
-            continue;
-        }
-        const frame_session_t *s = &ui.frame.sessions.items[i];
-        set_text(c->client, s->client);
-        set_text(c->title, s->title);
-        set_text(c->badge, s->badge);
-        set_bg(c->badge, s->badge_color);
-        render_task(c, s);
-        for (int j = 0; j < FRAME_AGENTS; j++) {
-            set_hidden(c->agents[j].row, j >= s->agent_count);
-            if (j < s->agent_count) {
-                render_agent(&c->agents[j], &s->agents[j], s->badge_color);
-            }
+        set_hidden(ui.ss_cards[i].card, i >= count);
+        if (i < count) {
+            render_session(&ui.ss_cards[i], &ui.frame.sessions.items[i]);
         }
     }
     set_hidden(ui.ss_empty, count > 0);

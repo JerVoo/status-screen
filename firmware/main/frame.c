@@ -146,7 +146,8 @@ static void parse_agent(const cJSON *agent, frame_agent_t *dst)
     COPY(dst->tokens, at(agent, 4));
 }
 
-/* {h, f: [left, right], r: [[client, title, badge, badge colour, [agent, ...], [done, total, step, eta]], ...]} */
+/* {h, f: [left, right], r: [[client, title, badge, badge colour, [subagent, ...], [done, total, step, eta],
+ *                            [model, model colour, meta], waits for], ...]} */
 static void parse_sessions(const cJSON *ss, frame_t *out)
 {
     COPY(out->sessions.head, get(ss, "h"));
@@ -172,6 +173,11 @@ static void parse_sessions(const cJSON *ss, frame_t *out)
         s->task_done = clamp(parse_int(at(task, 0), 0), 0, s->task_total);
         COPY(s->task_step, at(task, 2));
         COPY(s->task_eta, at(task, 3));
+        const cJSON *meta = at(row, 6);
+        COPY(s->model, at(meta, 0));
+        s->model_color = parse_color(at(meta, 1));
+        COPY(s->meta, at(meta, 2));
+        COPY(s->detail, at(row, 7));
     }
 }
 
