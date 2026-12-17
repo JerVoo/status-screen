@@ -116,12 +116,16 @@ static void parse_limit(const cJSON *lm, frame_t *out)
     COPY(out->limit.line, at(lm, 2));
 }
 
-/* [pct, reset text, high] */
+/* [pct, reset text, high, elapsed %, projected %, pace text, pace colour] */
 static void parse_bar(const cJSON *bar, frame_bar_t *dst)
 {
     dst->pct = parse_int(at(bar, 0), -1);
     COPY(dst->reset, at(bar, 1));
     dst->high = parse_int(at(bar, 2), 0) != 0;
+    dst->elapsed = clamp(parse_int(at(bar, 3), -1), -1, 100);
+    dst->projected = clamp(parse_int(at(bar, 4), -1), -1, 199);
+    COPY(dst->pace, at(bar, 5));
+    dst->pace_color = parse_color(at(bar, 6));
 }
 
 static void parse_usage(const cJSON *us, frame_t *out)

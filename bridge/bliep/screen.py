@@ -490,19 +490,65 @@ def _reset_text(window: str, resets_at: int, now: float, tz: ZoneInfo) -> str:
     return f"reset {WEEKDAYS[moment.weekday()][:2]} {moment:%H:%M}"
 
 
+PACE_AFTER = 0.1  # part of a window that must have passed before the board extrapolates the use
+PACE_EASY = 60  # every window ends below this at the pace so far: Termi is happy
+
+
+def _elapsed(entry: dict, window: str, now: float) -> float:
+    """Part of the window that has passed (0..1); -1 without a reset moment."""
+    if not entry.get("resets_at"):
+        return -1.0
+    left = (entry["resets_at"] - now) / WINDOW_SECONDS[window]
+    return min(1.0, max(0.0, 1 - left))
+
+
+def _runs_out(entry: dict, window: str, now: float) -> float:
+    """When the limit is reached at the pace so far, if that is before the reset; 0 otherwise."""
+    elapsed = _elapsed(entry, window, now)
+    if elapsed < PACE_AFTER or elapsed >= 1 or not 0 < entry["pct"] < 100 or entry["pct"] / elapsed < 100:
+        return 0.0  # too early, past the reset, nothing used or all used already, or it lasts
+    per_second = entry["pct"] / (elapsed * WINDOW_SECONDS[window])
+    return now + max(0, 100 - entry["pct"]) / per_second
+
+
 def _bar(entry: dict | None, window: str, now: float, tz: ZoneInfo) -> list:
+    """[pct, reset, warn, part of the window passed (%), pct at the reset at this pace, pace text, pace colour]"""
     if not entry:
-        return [-1, "geen data", 0]
-    return [entry["pct"], _reset_text(window, entry["resets_at"], now, tz), int(entry["pct"] >= USAGE_WARN)]
+        return [-1, "geen data", 0, -1, -1, "", LABEL]
+    elapsed = _elapsed(entry, window, now)
+    pace_known = elapsed >= PACE_AFTER
+    projected = min(199, round(entry["pct"] / elapsed)) if pace_known else -1
+    pace, color = "", LABEL
+    if pace_known:
+        pace = f"~{projected}% bij reset"
+        exact = entry["pct"] / elapsed  # unrounded, as _runs_out decides
+        color = RED if exact >= 100 else ORANGE if exact >= USAGE_WARN else LIME
+    return [entry["pct"], _reset_text(window, entry["resets_at"], now, tz), int(entry["pct"] >= USAGE_WARN),
+            round(elapsed * 100) if elapsed >= 0 else -1, projected, pace, color]
 
 
 def _usage_block(state: dict, now: float, tz: ZoneInfo) -> dict:
     five = state["usage"].get("five_hour")
     week = state["usage"].get("seven_day")
     msg, mood = "Alles onder controle", "idle"
-    if week and week["pct"] >= USAGE_WARN:
+    known = [(e, w) for e, w in ((five, "five_hour"), (week, "seven_day")) if e and _elapsed(e, w, now) >= PACE_AFTER]
+    if known:
+        msg = "Op dit tempo haal je de reset"
+    windows = [e for e in (five, week) if e]
+    # Happy only when the pace of every window is known: early in a window its pace says nothing yet.
+    if known and len(known) == len(windows) and all(e["pct"] / _elapsed(e, w, now) < PACE_EASY for e, w in known):
+        msg, mood = "Lekker bezig: ruim binnen je limieten", "happy"
+    # The limit that runs out first, before its reset, says more than a general warning.
+    outs = sorted((out, window) for entry, window in known if (out := _runs_out(entry, window, now)))
+    if outs:
+        out, window = outs[0]
+        moment = datetime.fromtimestamp(out, tz)
+        name = "5-uurslimiet" if window == "five_hour" else "weeklimiet"
+        when = f"{moment:%H:%M}" if window == "five_hour" else f"{WEEKDAYS[moment.weekday()][:2]} {moment:%H:%M}"
+        msg, mood = f"Op dit tempo is je {name} om {when} op", "sweat"
+    if week and week["pct"] >= USAGE_WARN and not outs:
         msg, mood = f"Rustig aan: nog {max(0, 100 - week['pct'])}% deze week", "sweat"
-    if five and five["pct"] >= USAGE_WARN:
+    if five and five["pct"] >= USAGE_WARN and not outs:
         msg, mood = f"Rustig aan: nog {max(0, 100 - five['pct'])}% in dit venster", "sweat"
     if not five and not week:
         msg = "Nog geen usage ontvangen"

@@ -50,6 +50,10 @@ typedef struct {
     int pct; /* -1: no data */
     char reset[32];
     bool high;
+    int elapsed;   /* part of the window passed, in %; -1: unknown */
+    int projected; /* use at the reset at the pace so far, in %; -1: too early to tell */
+    char pace[40]; /* "~102% bij reset" */
+    uint32_t pace_color;
 } frame_bar_t;
 
 typedef struct {

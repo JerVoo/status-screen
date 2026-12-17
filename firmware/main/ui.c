@@ -305,11 +305,13 @@ typedef struct {
 } hour_col_t;
 
 typedef struct {
-    lv_obj_t *label;
-    lv_obj_t *reset;
+    lv_obj_t *ring; /* two rings: the time passed outside, the use inside */
     lv_obj_t *pct;
-    lv_obj_t *fill;
-    lv_obj_t *track;
+    lv_obj_t *time; /* "tijd 84%": names the outer ring */
+    lv_obj_t *reset;
+    lv_obj_t *pace; /* a chip: where the use ends up at the reset at this pace */
+    lv_obj_t *pace_text;
+    frame_bar_t data; /* what the rings draw */
 } usage_bar_t;
 
 static struct {
@@ -1548,38 +1550,112 @@ static void render_weather_detail(void)
 
 /* --- usage --------------------------------------------------------------------------- */
 
-#define USAGE_TRACK_W (SCREEN_SIZE - 2 * PAD - 36)
-#define USAGE_CARD_H 126
-#define USAGE_WARN_PCT 80 /* the marker on the track */
+#define USAGE_GAP 12
+#define USAGE_CARD_Y (PAD + BAR_H + USAGE_GAP)
+#define USAGE_CARD_W ((SCREEN_SIZE - 2 * PAD - USAGE_GAP) / 2)
+#define USAGE_CARD_H (SCREEN_SIZE - PAD - USAGE_BOX_H - USAGE_GAP - USAGE_CARD_Y)
+#define USAGE_CARD_PAD 14
+#define RING_Y 26
+#define RING_SIZE (USAGE_CARD_W - 2 * USAGE_CARD_PAD) /* the box the rings and the "now" dot are drawn in */
+#define RING_TIME_W 6 /* the outer ring: how much of the window has passed */
+#define RING_USE_GAP 4
+#define RING_USE_W 18 /* the inner ring: the use, and faint behind it where it ends up at this pace */
+#define RING_GHOST_OPA 90
+#define RING_DOT 14 /* "now" on the time ring */
+#define USAGE_FULL_PCT 95 /* red from here */
 
-static void build_usage_bar(lv_obj_t *root, usage_bar_t *b, int y, const char *name)
+/* An arc from the top, clockwise, over `pct` of the circle. */
+static void ring_arc(lv_layer_t *layer, lv_point_t centre, int radius, int width, int pct, uint32_t color, lv_opa_t opa)
 {
-    lv_obj_t *card = tile(root, PAD, y, SCREEN_SIZE - 2 * PAD, USAGE_CARD_H);
+    if (pct <= 0) {
+        return;
+    }
+    lv_draw_arc_dsc_t arc;
+    lv_draw_arc_dsc_init(&arc);
+    arc.center = centre;
+    arc.radius = radius;
+    arc.width = width;
+    arc.color = lv_color_hex(color);
+    arc.opa = opa;
+    arc.rounded = pct < 100;
+    int end = 270 + pct * 360 / 100;
+    arc.start_angle = pct < 100 ? 270 : 0;
+    arc.end_angle = pct < 100 ? (end >= 360 ? end - 360 : end) : 360;
+    lv_draw_arc(layer, &arc);
+}
+
+static uint32_t usage_color(const frame_bar_t *data)
+{
+    return data->pct >= USAGE_FULL_PCT ? COLOR_RED : data->high ? COLOR_ORANGE : COLOR_LIME;
+}
+
+/* "Now": a dot at the end of the time ring. Is the use ring past it, the use runs ahead of the time. */
+static void ring_now(lv_layer_t *layer, lv_point_t centre, int radius, int elapsed)
+{
+    int16_t angle = (int16_t)(270 + elapsed * 360 / 100);
+    int x = centre.x + ((radius * lv_trigo_cos(angle)) >> LV_TRIGO_SHIFT);
+    int y = centre.y + ((radius * lv_trigo_sin(angle)) >> LV_TRIGO_SHIFT);
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.radius = LV_RADIUS_CIRCLE;
+    dsc.bg_color = lv_color_hex(COLOR_WHITE);
+    dsc.border_color = lv_color_hex(COLOR_TILE);
+    dsc.border_width = 3;
+    lv_area_t spot = {x - RING_DOT / 2, y - RING_DOT / 2, x + RING_DOT / 2, y + RING_DOT / 2};
+    lv_draw_rect(layer, &dsc, &spot);
+}
+
+static void ring_draw(lv_event_t *event)
+{
+    const frame_bar_t *data = &((const usage_bar_t *)lv_event_get_user_data(event))->data;
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t a;
+    lv_obj_get_coords(lv_event_get_target_obj(event), &a);
+    lv_point_t centre = {a.x1 + RING_SIZE / 2, a.y1 + RING_SIZE / 2}; /* an arc covers centre - r .. centre + r - 1 */
+    int outer = RING_SIZE / 2 - RING_DOT / 2; /* room for the dot outside the ring */
+    int inner = outer - RING_TIME_W - RING_USE_GAP;
+    int use = data->pct < 0 ? 0 : data->pct > 100 ? 100 : data->pct;
+    int ahead = data->projected > 100 ? 100 : data->projected;
+    ring_arc(layer, centre, outer, RING_TIME_W, 100, COLOR_TRACK, LV_OPA_COVER);
+    ring_arc(layer, centre, outer, RING_TIME_W, data->elapsed, COLOR_LABEL, LV_OPA_COVER);
+    ring_arc(layer, centre, inner, RING_USE_W, 100, COLOR_TRACK, LV_OPA_COVER);
+    if (ahead > use) {
+        ring_arc(layer, centre, inner, RING_USE_W, ahead, data->pace_color, RING_GHOST_OPA);
+    }
+    ring_arc(layer, centre, inner, RING_USE_W, use, usage_color(data), LV_OPA_COVER);
+    if (data->elapsed >= 0) {
+        ring_now(layer, centre, outer - RING_TIME_W / 2, data->elapsed);
+    }
+}
+
+static void build_usage_bar(lv_obj_t *root, usage_bar_t *b, int x, const char *name)
+{
+    lv_obj_t *card = tile(root, x, USAGE_CARD_Y, USAGE_CARD_W, USAGE_CARD_H);
     lv_obj_set_style_radius(card, 22, 0);
-    lv_obj_set_style_pad_hor(card, 18, 0);
-    lv_obj_set_style_pad_top(card, 14, 0);
-    b->label = label(card, &nunito_15, COLOR_LABEL);
-    lv_obj_set_style_text_letter_space(b->label, 1, 0);
-    lv_label_set_text(b->label, name);
-    b->reset = label(card, &nunito_15, COLOR_LIME);
-    lv_obj_align(b->reset, LV_ALIGN_TOP_RIGHT, 0, 0);
-    b->pct = label(card, &outfit_46, COLOR_WHITE);
-    lv_obj_set_pos(b->pct, 0, 28);
-    b->track = filled(card, COLOR_TRACK, 9);
-    lv_obj_set_size(b->track, USAGE_TRACK_W, 18);
-    lv_obj_set_pos(b->track, 0, 80);
-    b->fill = filled(b->track, COLOR_LIME, 9);
-    lv_obj_set_height(b->fill, 18);
-    lv_obj_t *marker = filled(card, COLOR_LABEL, 2);
-    lv_obj_set_size(marker, 3, 26);
-    lv_obj_set_pos(marker, USAGE_TRACK_W * USAGE_WARN_PCT / 100 - 1, 76);
+    lv_obj_set_style_pad_all(card, USAGE_CARD_PAD, 0);
+    lv_obj_align(caps(card, name), LV_ALIGN_TOP_MID, 0, 0);
+    b->ring = box(card);
+    lv_obj_set_size(b->ring, RING_SIZE, RING_SIZE);
+    lv_obj_align(b->ring, LV_ALIGN_TOP_MID, 0, RING_Y);
+    lv_obj_add_event_cb(b->ring, ring_draw, LV_EVENT_DRAW_MAIN, b);
+    b->pct = label(b->ring, &outfit_38, COLOR_WHITE);
+    lv_obj_align(b->pct, LV_ALIGN_CENTER, 0, -8);
+    b->time = label(b->ring, &nunito7_15, COLOR_LABEL); /* in the colour of the time ring, so it names that ring */
+    lv_obj_align(b->time, LV_ALIGN_CENTER, 0, 22);
+    b->reset = label(card, &nunito7_15, COLOR_WHITE);
+    lv_obj_align(b->reset, LV_ALIGN_TOP_MID, 0, RING_Y + RING_SIZE + 10);
+    b->pace = pill(card, COLOR_LIME, COLOR_INK, "", &b->pace_text);
+    lv_obj_set_style_pad_ver(b->pace, 5, 0);
+    lv_obj_set_style_pad_hor(b->pace, 12, 0);
+    lv_obj_set_style_text_font(b->pace_text, &nunito7_15, 0);
+    lv_obj_align(b->pace, LV_ALIGN_BOTTOM_MID, 0, 0);
 }
 
 static void build_usage(void)
 {
     lv_obj_t *root = ui.views[VIEW_USAGE] = view(COLOR_BG);
-    build_usage_bar(root, &ui.us_bars[0], PAD + BAR_H + 10, "5-UURSVENSTER");
-    build_usage_bar(root, &ui.us_bars[1], PAD + BAR_H + 20 + USAGE_CARD_H, "DEZE WEEK");
+    build_usage_bar(root, &ui.us_bars[0], PAD, "5 UUR");
+    build_usage_bar(root, &ui.us_bars[1], PAD + USAGE_CARD_W + USAGE_GAP, "DEZE WEEK");
     ui.us_box = tile(root, PAD, SCREEN_SIZE - PAD - USAGE_BOX_H, SCREEN_SIZE - 2 * PAD, USAGE_BOX_H);
     lv_obj_set_style_radius(ui.us_box, 22, 0);
     lv_obj_set_style_pad_left(ui.us_box, 6, 0);
@@ -1595,17 +1671,22 @@ static void build_usage(void)
 
 static void render_bar(usage_bar_t *b, const frame_bar_t *data)
 {
-    char pct[8];
-    snprintf(pct, sizeof(pct), data->pct >= 0 ? "%d%%" : "–", data->pct);
-    set_text(b->pct, pct);
+    if (memcmp(&b->data, data, sizeof(*data)) != 0) { /* render() runs every second: draw the rings only on a change */
+        b->data = *data;
+        lv_obj_invalidate(b->ring);
+    }
+    char text[24];
+    snprintf(text, sizeof(text), data->pct >= 0 ? "%d%%" : "–", data->pct);
+    set_text(b->pct, text);
+    set_color(b->pct, data->pct >= USAGE_FULL_PCT ? COLOR_RED : COLOR_WHITE);
+    snprintf(text, sizeof(text), "tijd %d%%", data->elapsed);
+    set_text(b->time, text);
+    set_hidden(b->time, data->elapsed < 0);
     set_text(b->reset, data->reset);
-    uint32_t accent = data->high ? COLOR_ORANGE : COLOR_LIME;
-    set_color(b->reset, accent);
-    int value = data->pct < 0 ? 0 : data->pct > 100 ? 100 : data->pct;
-    int width = value * USAGE_TRACK_W / 100;
-    set_hidden(b->fill, value == 0);
-    lv_obj_set_width(b->fill, width < 18 ? 18 : width); /* never thinner than its rounded ends */
-    set_bg(b->fill, accent);
+    set_color(b->reset, data->high ? COLOR_ORANGE : COLOR_WHITE);
+    set_text(b->pace_text, data->pace);
+    set_bg(b->pace, data->pace_color);
+    set_hidden(b->pace, data->pace[0] == '\0');
 }
 
 static void render_usage(void)

@@ -165,8 +165,25 @@ class PriorityTest(unittest.TestCase):
         frame = screen.build_frame(state, CFG, WORKTIME)
         self.assertEqual((frame["s"], frame["al"]), ("overview", 1))
         self.assertEqual(frame["lm"], [86, "5-uurslimiet bijna op", "86% gebruikt · reset over 47 min"])
-        self.assertEqual(frame["us"]["a"], [86, "reset over 47 min", 1])
-        self.assertEqual(frame["us"]["m"], "Rustig aan: nog 14% in dit venster")
+        # 84 % of the window passed: at this pace 102 % by the reset, so it runs out before
+        self.assertEqual(frame["us"]["a"], [86, "reset over 47 min", 1, 84, 102, "~102% bij reset",
+                                            screen.RED])
+        self.assertEqual(frame["us"]["m"], "Op dit tempo is je 5-uurslimiet om 13:50 op")
+
+    def test_usage_pace(self) -> None:
+        state = state_with(WORKTIME)
+        state["usage"]["five_hour"] = {"pct": 20, "resets_at": int(WORKTIME + 2.5 * 3600)}  # half the window passed
+        state["usage"]["seven_day"] = {"pct": 30, "resets_at": int(WORKTIME + 6.9 * 86400)}  # too early to tell
+        usage = screen.build_frame(state, CFG, WORKTIME)["us"]
+        self.assertEqual(usage["a"][3:], [50, 40, "~40% bij reset", screen.LIME])
+        self.assertEqual(usage["b"][3:], [1, -1, "", screen.LABEL])
+        self.assertEqual((usage["m"], usage["mood"]), ("Op dit tempo haal je de reset", "idle"))  # week: no pace yet
+        state["usage"]["seven_day"] = {"pct": 10, "resets_at": int(WORKTIME + 3.5 * 86400)}  # 20 % at the reset
+        usage = screen.build_frame(state, CFG, WORKTIME)["us"]
+        self.assertEqual((usage["m"], usage["mood"]), ("Lekker bezig: ruim binnen je limieten", "happy"))
+        state["usage"]["five_hour"]["pct"] = 35  # 70 % at the reset: fine, but not easy
+        usage = screen.build_frame(state, CFG, WORKTIME)["us"]
+        self.assertEqual((usage["m"], usage["mood"]), ("Op dit tempo haal je de reset", "idle"))
 
     def test_limit_card_returns_at_urgent_level(self) -> None:
         state = state_with(WORKTIME)
