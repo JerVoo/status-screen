@@ -76,6 +76,7 @@ class ClaudeEventTest(unittest.TestCase):
         claude.handle_event(self.store, event("Stop"), now=130)
         self.assertEqual(self.session()["status"], "done")
         self.assertEqual(self.session()["since"], 130)
+        self.assertEqual(self.session()["started"], 100)  # the start stays, whatever the status does
         claude.handle_event(self.store, event("SessionEnd"), now=140)
         self.assertNotIn("s1", self.store.data["sessions"])
 

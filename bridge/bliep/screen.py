@@ -619,8 +619,11 @@ def _session_meta(session: dict, status: str, now: float) -> list:
     """[model of the main agent, its colour, 'tokens · how long']"""
     main = _main_agent(session)
     model = main["model"]
+    # working counts from the start of the session, not from the last permission; waiting and done from the change
+    since = session.get("since", now)
+    began = session.get("started", since) if status == "working" else since
     parts = [f"{tokens_text(int(main['tokens'] or 0))} tokens" if main["tokens"] else "",
-             _since_text(status, now - session.get("since", now))]
+             _since_text(status, now - began)]
     return [model, MODEL_COLOR.get(model.split(" ")[0], LILAC), _joined(*parts)]
 
 

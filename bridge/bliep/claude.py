@@ -104,7 +104,9 @@ def handle_event(store: Store, payload: dict, now: float | None = None) -> None:
             changed = sessions.pop(sid, None) is not None
             _finish(store, changed)
             return
-        session = sessions.setdefault(sid, {"project": project, "status": "", "detail": "", "since": now, "files": []})
+        # "since": the last change of status; "started": the first event of the session, it stays
+        session = sessions.setdefault(sid, {"project": project, "status": "", "detail": "", "since": now, "started": now,
+                                            "files": []})
         session["project"] = project
         session["folder"] = folder
         session["updated"] = now

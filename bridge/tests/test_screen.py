@@ -381,6 +381,9 @@ class SessionsTest(unittest.TestCase):
         self.assertEqual(meta, ["Opus 5.5", screen.MODEL_COLOR["Opus"], "48,2k tokens · al 6 min bezig"])
         # only the subagents that still run: Explore is done
         self.assertEqual(agents, [["Plan", 1, "Sonnet 5.5", screen.MODEL_COLOR["Sonnet"], "21,0k"]])
+        state["sessions"]["a"].update(since=WORKTIME - 30, started=WORKTIME - 1800)  # a permission 30 s ago
+        meta = screen.build_frame(state, CFG, WORKTIME)["ss"]["r"][0][6]
+        self.assertEqual(meta[2], "48,2k tokens · al 30 min bezig")  # counted from the start of the session
         state["sessions"]["a"].update(status="waiting", detail="wil een commando uitvoeren", since=WORKTIME - 30)
         row = screen.build_frame(state, CFG, WORKTIME)["ss"]["r"][0]
         self.assertEqual((row[2], row[6][2], row[7]), ("WACHT", "48,2k tokens · wacht net", "wil een commando uitvoeren"))
